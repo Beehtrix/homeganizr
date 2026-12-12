@@ -26,6 +26,11 @@
 -- psql does not substitute variables inside a DO block, so each statement is
 -- built with format() and run with \gexec.
 
+-- The superuser runs this in a database whose owner can create objects in
+-- public: resolve every name in pg_catalog only, so nothing planted there can
+-- stand in for format() and the like.
+SET search_path = pg_catalog, pg_temp;
+
 SELECT format(
   'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
   :'app_user', :'app_password')
