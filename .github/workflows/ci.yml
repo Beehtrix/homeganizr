@@ -122,10 +122,14 @@ jobs:
       # Throwaway credentials for the job's own database container, which is
       # discarded with the job. Read by the tests (internal/testdb) and by
       # `mise run migrate`; mise.toml leaves a variable already set alone.
-      # Two roles, as in every deployment: the admin runs the migrations and
-      # owns the tables; the application role (created below) is what serve
-      # and the tenancy tests connect as.
-      HOMEGANIZR_MIGRATE_DATABASE_URL: postgres://homeganizr_ci:ci-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
+      # Three roles. The container's POSTGRES_USER (homeganizr_ci) is the
+      # bootstrap superuser: it creates the roles below, creates and drops the
+      # tests' databases, and seeds rows past row-level security on purpose.
+      # The owner role is NOT a superuser: it owns the database and runs the
+      # migrations, so forced row-level security binds it as in production. The
+      # application role is what serve and the tenancy tests connect as.
+      HOMEGANIZR_MIGRATE_DATABASE_URL: postgres://homeganizr_owner:ci-owner-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
+      HOMEGANIZR_TEST_SUPERUSER_URL: postgres://homeganizr_ci:ci-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
       HOMEGANIZR_DATABASE_URL: postgres://homeganizr_app:ci-app-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
       HOMEGANIZR_MIGRATE_APP_ROLE: homeganizr_app
       # A restored Go build cache also holds test results: without this, go test would print "(cached)" and skip a
@@ -152,14 +156,21 @@ jobs:
         id: tools
         with:
           go-cache: test
-      - name: Create the application role
+      - name: Create the application and owner roles
         # The service container starts before the checkout, so it cannot run
-        # the compose init script: the same SQL runs here, in the container.
-        run: >-
-          docker exec -i "${{ job.services.postgres.id }}"
-          psql -v ON_ERROR_STOP=1 -q -U homeganizr_ci -d homeganizr_ci
-          -v app_user=homeganizr_app -v app_password=ci-app-only-not-a-secret
-          -f - < ops/postgres/app-role.sql
+        # the compose init script: the same SQL runs here, in the container,
+        # as the bootstrap superuser, then the CI database is handed to the
+        # owner role (ops/postgres/handover.sql), as `mise run db:up` does.
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" \
+            psql -v ON_ERROR_STOP=1 -q -U homeganizr_ci -d homeganizr_ci \
+            -v app_user=homeganizr_app -v app_password=ci-app-only-not-a-secret \
+            -v owner_user=homeganizr_owner -v owner_password=ci-owner-only-not-a-secret \
+            -f - < ops/postgres/roles.sql
+          docker exec -i "${{ job.services.postgres.id }}" \
+            psql -v ON_ERROR_STOP=1 -q -U homeganizr_ci -d homeganizr_ci \
+            -v owner_user=homeganizr_owner \
+            -f - < ops/postgres/handover.sql
       - name: Migrations apply, revert and apply again
         run: |
           mise run migrate
