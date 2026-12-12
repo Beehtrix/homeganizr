@@ -9,7 +9,7 @@ Read these before working in this repository.
 - **Install nothing globally.** Tools come from `mise`, services from Docker.
 - The owner merges pull requests. Agents must leave them open for the owner. Authors never review their own changes.
 - Never write an issue or pull request number anywhere: not in files, commit messages, pull request or issue text, or comments. Refer to work by its title. One exception, and it is required: every pull request description ends with a `Fixes #<number>` line for its issue, so the issue closes when the pull request merges.
-- Review reports follow the template in `docs/review-report.md`, without exception. Reviewers write their report to the file they are given and return only its path and verdict; the `review-summarizer` reads the files and posts the single consolidated report.
+- Review reports follow the template in `docs/review-report.md`, without exception. Reviewers write their report to the file they are given and return only its path and verdict; the `review-summarizer` reads the files and submits the round's single review, with each finding commented on the line it concerns.
 - `docs/product.md` is the source of truth for behaviour. `docs/design-brief.md` is the source of truth for look and feel. If the code and a doc disagree, report it; do not pick a side yourself.
 - The orchestrator owns `docs/`, `AGENTS.md`, `README.md`, the role definitions and the orchestrator skill. Other roles report needed documentation changes, including links and diagrams. Follow the vault rules in `docs/index.md`.
 - **No blame in the UI.** Never display missed, discarded, expired or superseded occurrences, nor any count, statistic or streak derived from them. They are stored in the database only.
