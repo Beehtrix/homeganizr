@@ -50,9 +50,13 @@ run = [
   "git config core.hooksPath .githooks",
   "git lfs install --local --skip-repo",
   "git lfs pull",
-  "npm --prefix web ci",
+  "mise run setup:web",
   "mise run worktree:env",
 ]
+
+[tasks."setup:web"]
+description = "Install the web dependencies (npm ci). The part of setup that CI jobs without Go and without hooks run on their own"
+run = "npm --prefix web ci"
 
 [tasks."worktree:env"]
 description = "In a linked git worktree, write or repair its block in .env (Compose project, ports); does nothing in the main checkout"
@@ -132,21 +136,41 @@ sh -c 'trap "kill 0" EXIT INT TERM; npm --prefix web run dev -- --strictPort & (
 description = "Build backend binary and web bundle"
 run = [
   "cd backend && go build -ldflags \"-X main.version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)\" -o ../bin/homeganizr ./cmd/homeganizr",
-  "npm --prefix web run build",
+  # No tsc here: mise run lint type-checks (npm run build still does, for anyone who calls it directly).
+  "npm --prefix web run build:bundle",
 ]
 
 [tasks.test]
-description = "Run backend and web tests"
-depends = ["worktree:guard"]
+description = "Run backend and web tests (test:go, then test:web; the first failure stops the run)"
+# A run list, not depends: depends would run both at once with their output mixed. Same order and failure semantics as before.
 run = [
-  "cd backend && gotestsum --format pkgname -- ./...",
-  "npm --prefix web test",
+  { task = "test:go" },
+  { task = "test:web" },
 ]
 
+[tasks."test:go"]
+description = "Run the backend tests (against the PostgreSQL that mise run db:up starts)"
+depends = ["worktree:guard"]
+run = "cd backend && gotestsum --format pkgname -- ./..."
+
+[tasks."test:web"]
+description = "Run the web unit tests"
+run = "npm --prefix web test"
+
 [tasks.lint]
-description = "Lint backend and web"
+description = "Lint backend and web (lint:go, then lint:web; the first failure stops the run)"
 run = [
-  "cd backend && golangci-lint run ./...",
+  { task = "lint:go" },
+  { task = "lint:web" },
+]
+
+[tasks."lint:go"]
+description = "Lint the backend"
+run = "cd backend && golangci-lint run ./..."
+
+[tasks."lint:web"]
+description = "Lint the web code and type-check it"
+run = [
   "npm --prefix web run lint",
   "npm --prefix web run typecheck",
 ]
@@ -189,9 +213,12 @@ run = "npm --prefix web run e2e:install"
 [tasks.e2e]
 description = "Run the Playwright end-to-end specs against the web dev server and a real backend on a scratch database (starts Docker services; the run creates, migrates and drops its own database and never touches the development one)"
 depends = ["worktree:guard"]
+# Extra arguments go on to playwright test: mise run e2e -- --shard=1/6
+usage = 'arg "[playwright_args]..." var=#true help="Passed to playwright test"'
 run = [
   "mise run db:up",
-  "node web/scripts/e2e.mjs",
+  # mise hands the arguments over already shell-quoted, so eval gives back one word per argument.
+  "eval \"node web/scripts/e2e.mjs $usage_playwright_args\"",
 ]
 
 [tasks.screenshots]

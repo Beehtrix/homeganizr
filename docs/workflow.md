@@ -107,8 +107,31 @@ The repository is public, under the MIT licence.
 
 | Setting | State |
 |---|---|
-| `main` | The "Protect main" ruleset requires a pull request and blocks force pushes and branch deletion. GitHub requires zero approvals. **The `ci` check must be green before a pull request can merge** (owner's decision, 2026-12-11), and nobody can bypass the ruleset, the owner included: if GitHub Actions is down, merging waits. The branch does not have to be up to date with `main`. The browser tests are not a required check; they stay a rule the team follows before handover. |
+| `main` | The "Protect main" ruleset requires a pull request and blocks force pushes and branch deletion. GitHub requires zero approvals. **The `ci` check must be green before a pull request can merge** (owner's decision, 2026-12-11), and nobody can bypass the ruleset, the owner included: if GitHub Actions is down, merging waits. The branch does not have to be up to date with `main`. The browser tests are not a required check; they stay a rule the team follows before handover. A check named exactly `ci` must therefore report on every pull request, whatever files it changes. |
 | Secret scanning and push protection | On. GitHub blocks a push that contains a recognised secret. |
-| Browser tests | The `e2e` workflow runs the Playwright specs on every push to `main`. On a pull request they run only on request: add the label `run-e2e`; the workflow removes the label and runs the tests once. Add it again to run them again. (Owner's rule, 2026-12-05.) |
+| Browser tests | The `e2e` workflow runs the Playwright specs on every push to `main`. On a pull request they run only on request: add the label `run-e2e`; the workflow removes the label and runs the tests once. Add it again to run them again; a second request cancels a run still in progress. (Owner's rule, 2026-12-05.) A push to `main` that changes only `docs/`, `AGENTS.md`, `README.md`, `CLAUDE.md` or `.claude/` does not start them. Runs on `main` never cancel each other, so each remaining merged commit gets a result. The specs run in six shards, after a first job that removes the label once. The last job, named `e2e`, is the one to read: it is green only when every shard passed, and it merges the shards' reports into the `e2e-report` artifact (HTML and JSON, kept 7 days, also for a green run). In CI a failed spec is retried once. A spec that passed only on its retry is named in the summary of the `e2e` job, and its trace is in that shard's `e2e-shard-N` artifact. |
 | Dependabot alerts | On. Automatic security updates are off. |
-| CI | The `ci` workflow runs lint, tests, build, the generated-code check, the secret scan and the [[development#Local tooling\|Go vulnerability check]] once per pull request update and on every push to `main`. A newer push cancels the previous run. It starts a PostgreSQL service, runs the migrations up, down and up again, and runs the database tests against it. The Go test results appear in the job summary, and the JUnit report is kept as an artifact. In CI (`CI=true`) a database test that cannot reach PostgreSQL fails; locally, without Docker, it is skipped. |
+| CI | The `ci` workflow runs as parallel jobs: `secrets` (the secret scan), `checks` (the [[development#Local tooling\|Go vulnerability check]], the generated-code check and the build), `go-lint`, `go-test` and `web` (lint, type check and unit tests). The last job, named `ci`, is the gate and the required check: it always runs and is red unless every other job succeeded. Only that job may carry the name `ci`, and the workflow has no path or branch filter; see [[#The ci gate]]. On a pull request that changes only `docs/`, `.claude/`, or the root `AGENTS.md`, `README.md` or `CLAUDE.md`, the four heavy jobs are skipped; the secret scan still runs and `ci` still reports. Any other path, and every push to `main`, runs everything. The workflow runs once per pull request update and on every push to `main`. On a pull request a newer push cancels the previous run; runs on `main` never cancel each other, so every merged commit gets a full result (owner's decision, 2026-12-11). The `go-test` job starts a PostgreSQL service, runs the migrations up, down and up again, and runs the database tests against it. The Go test results appear in the job summary, and the JUnit report is kept as an artifact. In CI (`CI=true`) a database test that cannot reach PostgreSQL fails; locally, without Docker, it is skipped. Both workflows restore a cache of Go's build output, modules and lint results. Only the `ci` workflow on `main` writes it, one entry per kind of job, at most once a week or after a tool or dependency change, so a pull request cannot plant a cache that another run restores. The Go tests run with `GOFLAGS=-count=1`, so a restored cache never stands in for running a test. |
+
+### The ci gate
+
+```mermaid
+flowchart LR
+    changes[changes: only documents?] --> checks
+    changes --> golint[go-lint]
+    changes --> gotest[go-test]
+    changes --> web
+    secrets --> gate
+    changes --> gate
+    checks --> gate
+    golint --> gate
+    gotest --> gate
+    web --> gate
+    gate{{ci: the required check}}
+```
+
+The gate passes only when `changes` and `secrets` succeeded and each of `checks`, `go-lint`, `go-test` and `web` succeeded. A failed or cancelled job makes it red. A skipped job is accepted in one case: `changes` succeeded and found documents only. GitHub treats a skipped required check as passed, so the gate itself must never be skipped, renamed, or put behind a filter: a pull request whose `ci` check does not report cannot merge, and neither can the pull request that would repair it.
+
+The list of what counts as documents is in `.github/scripts/docs-only.sh`. It names the document paths; every other path counts as code, as does a change it cannot read. A moved or renamed file counts under both its old and its new path, so moving code into `docs/` is a code change. To see its answer for a branch, run `git diff --no-renames --name-only origin/main...HEAD | sh .github/scripts/docs-only.sh`.
+
+A pull request runs its own copy of the workflow and of that script. The control for a change under `.github/` is the owner's review before merging, as for any other code.

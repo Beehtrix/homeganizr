@@ -24,6 +24,8 @@ process.env.E2E_RELEASE_WEB_PORT ??= String(await freePort());
 const backendPort = process.env.E2E_BACKEND_PORT;
 const closedPort = process.env.E2E_CLOSED_BACKEND_PORT;
 const releasePort = process.env.E2E_RELEASE_WEB_PORT;
+// The backend scripts/e2e.mjs builds before every run (one binary: the specs only look at the version of the first server).
+const backendBinary = "../bin/homeganizr-e2e";
 
 // The backend as the specs need it, on top of the database and ports mise already provides (see the e2e task in mise.toml):
 // - plain-HTTP cookie, as in development;
@@ -50,8 +52,14 @@ export default defineConfig({
   outputDir: "./test-results",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  reporter: [["list"]],
+  // In CI one retry, so that a timing flake does not cost a whole re-run. A spec that passed only on its retry stays
+  // visible: the merged report names it (the workflow puts it in the job summary) and its trace is kept. Locally: no retries.
+  retries: process.env.CI ? 1 : 0,
+  // In CI each shard writes a blob report (blob-report/); the e2e workflow merges the shards' blobs into one HTML and JSON
+  // report. Locally only the list.
+  reporter: process.env.CI ? [["list"], ["blob"]] : [["list"]],
   use: {
+    trace: process.env.CI ? "on-first-retry" : "off",
     baseURL: `http://localhost:${port}`,
     ...devices["Desktop Chrome"],
     // The browser language is pinned, so the specs read English whatever the machine is set to.
@@ -59,8 +67,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'go run -ldflags "-X main.version=v1.1.0" ./cmd/homeganizr serve',
-      cwd: "../backend",
+      command: `${backendBinary} serve`,
       url: `http://localhost:${backendPort}/api/v1/health`,
       env: {
         ...backendEnv,
@@ -73,8 +80,7 @@ export default defineConfig({
     },
     {
       // A second server with household creation closed by the operator, for the specs that check what a person sees then.
-      command: "go run ./cmd/homeganizr serve",
-      cwd: "../backend",
+      command: `${backendBinary} serve`,
       url: `http://localhost:${closedPort}/api/v1/health`,
       env: {
         ...backendEnv,

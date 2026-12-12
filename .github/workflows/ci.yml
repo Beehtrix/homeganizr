@@ -1,18 +1,122 @@
 name: ci
+# The required status check is the job named `ci` at the end of this file (the gate). It must report on every pull
+# request and every push to main, so this workflow has no paths, paths-ignore or branch filter, and the gate is never
+# skipped. Do not name any other job `ci`, and do not turn the gate into a matrix or a reusable workflow: its check
+# name would change and every pull request would wait for a check that never reports.
 on:
   push:
     branches: [main]
   pull_request:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A pull request has one group, so a newer push cancels the older run. A push to main has a group of its own per
+  # commit: GitHub keeps only one pending run per group and cancels the older pending ones, so a shared main group would
+  # drop results. Every commit on main gets a full run.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  ci:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.decide.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # On a pull request this checks out the merge commit of the pull request into its base; depth 2 brings its two parents.
+          fetch-depth: 2
+      - name: Decide whether only documents changed
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -u
+          decision=code
+          if [ "$EVENT" != pull_request ]; then
+            echo "Not a pull request ($EVENT): everything runs."
+          # The merge commit has two parents: the base branch tip (first) and the pull request head (second).
+          elif [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -ne 3 ]; then
+            echo "HEAD is not a merge commit of two parents: everything runs."
+          # --no-renames: a moved file is listed twice (the old path as a deletion, the new path as an addition), so
+          # moving a code file into docs/ is not hidden. It also turns off copy detection, and overrides diff.renames from
+          # any configuration; --ignore-submodules=none overrides diff.ignoreSubmodules; --no-ext-diff ignores diff drivers.
+          elif ! files=$(git diff --no-renames --ignore-submodules=none --no-ext-diff --name-only HEAD^1 HEAD); then
+            echo "git diff failed: everything runs."
+          else
+            echo "Changed files (merge commit against its base):"
+            printf '%s\n' "$files" | sed 's/^/  /'
+            decision=$(printf '%s\n' "$files" | sh .github/scripts/docs-only.sh) || decision=code
+          fi
+          echo "Decision: $decision"
+          if [ "$decision" = docs-only ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  secrets:
+    # Always runs, documents included: a document or an agent file can hold a leaked secret. Needs nothing, starts at once.
+    name: secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # gitleaks scans history
+      - uses: ./.github/actions/setup-tools
+      - run: mise run secrets
+
+  checks:
+    name: checks
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-tools
+        id: tools
+        with:
+          go-cache: checks
+      # The generators read the web dependencies; nothing here reads the Git LFS files (the design screenshots).
+      - run: mise run setup:web
+      - run: mise run govulncheck
+      - run: mise run check-generated
+      - run: mise run build
+      # Only main writes the cache, so a pull request cannot plant one that main or another pull request restores.
+      # This entry holds the Go build of the backend; the e2e workflow restores it.
+      - name: Save the Go caches
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outputs.go-cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.tools.outputs.go-cache-dirs }}
+          key: ${{ steps.tools.outputs.go-cache-key }}
+
+  go-lint:
+    name: go-lint
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-tools
+        id: tools
+        with:
+          go-cache: lint
+      - run: mise run lint:go
+      - name: Save the Go caches
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outputs.go-cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.tools.outputs.go-cache-dirs }}
+          key: ${{ steps.tools.outputs.go-cache-key }}
+
+  go-test:
+    name: go-test
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     env:
       # Throwaway credentials for the job's own database container, which is
@@ -24,6 +128,10 @@ jobs:
       HOMEGANIZR_MIGRATE_DATABASE_URL: postgres://homeganizr_ci:ci-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
       HOMEGANIZR_DATABASE_URL: postgres://homeganizr_app:ci-app-only-not-a-secret@localhost:5432/homeganizr_ci?sslmode=disable
       HOMEGANIZR_MIGRATE_APP_ROLE: homeganizr_app
+      # A restored Go build cache also holds test results: without this, go test would print "(cached)" and skip a
+      # package whose inputs look unchanged. The database tests must run against PostgreSQL in every run. Flags that a
+      # go command does not know (build, run, vet, govulncheck) are ignored; a local `mise run test` is not affected.
+      GOFLAGS: -count=1
     services:
       postgres:
         image: postgres:18.7 # same version as compose.yaml
@@ -40,11 +148,10 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-tools
+        id: tools
         with:
-          fetch-depth: 0 # gitleaks scans history
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
-        with:
-          version: 2026.12.3 # keep in step with the mise that wrote mise.lock; with mise.lock present the action installs tools with --locked
+          go-cache: test
       - name: Create the application role
         # The service container starts before the checkout, so it cannot run
         # the compose init script: the same SQL runs here, in the container.
@@ -53,8 +160,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -q -U homeganizr_ci -d homeganizr_ci
           -v app_user=homeganizr_app -v app_password=ci-app-only-not-a-secret
           -f - < ops/postgres/app-role.sql
-      - run: mise run setup
-      - run: mise run lint
       - name: Migrations apply, revert and apply again
         run: |
           mise run migrate
@@ -62,7 +167,7 @@ jobs:
           (cd backend && go build -o "$RUNNER_TEMP/homeganizr" ./cmd/homeganizr)
           for _ in backend/db/migrations/*.sql; do "$RUNNER_TEMP/homeganizr" migrate down; done
           mise run migrate
-      - run: mise run test
+      - run: mise run test:go
         env:
           # gotestsum writes the reports outside the checkout (check-generated and the secret scan read the tree).
           GOTESTSUM_JUNITFILE: ${{ runner.temp }}/go-tests.xml
@@ -128,7 +233,71 @@ jobs:
           path: ${{ runner.temp }}/go-tests.xml
           if-no-files-found: ignore
           retention-days: 7
-      - run: mise run build
-      - run: mise run check-generated
-      - run: mise run secrets
-      - run: mise run govulncheck
+      - name: Save the Go caches
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outputs.go-cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.tools.outputs.go-cache-dirs }}
+          key: ${{ steps.tools.outputs.go-cache-key }}
+
+  web:
+    name: web
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-tools
+      - run: mise run setup:web
+      - run: mise run lint:web
+      - run: mise run test:web
+
+  ci:
+    # THE REQUIRED CHECK. The job id is the check name: keep it `ci`, with no `name:` override, and never skip it.
+    # It runs whatever happened before (always) and fails unless every job it needs ended as it should.
+    needs: [changes, secrets, checks, go-lint, go-test, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    env:
+      # Results go through env, never into the script text.
+      CHANGES: ${{ needs.changes.result }}
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      SECRETS: ${{ needs.secrets.result }}
+      CHECKS: ${{ needs.checks.result }}
+      GO_LINT: ${{ needs.go-lint.result }}
+      GO_TEST: ${{ needs.go-test.result }}
+      WEB: ${{ needs.web.result }}
+    steps:
+      - name: Every job succeeded (or the heavy ones were skipped for a docs-only change)
+        run: |
+          fail=0
+          {
+            echo "### ci gate"
+            echo ""
+            echo "| Job | Result | Verdict |"
+            echo "|---|---|---|"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          row() { printf '| %s | %s | %s |\n' "$1" "$2" "$3" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          # changes and secrets must succeed, always.
+          for pair in "changes=$CHANGES" "secrets=$SECRETS"; do
+            name=${pair%%=*}; result=${pair#*=}
+            if [ "$result" = success ]; then row "$name" "$result" ok; else row "$name" "${result:-none}" "FAIL"; fail=1; fi
+          done
+          # The heavy jobs must succeed. They may be skipped only when changes itself succeeded and said "docs only".
+          for pair in "checks=$CHECKS" "go-lint=$GO_LINT" "go-test=$GO_TEST" "web=$WEB"; do
+            name=${pair%%=*}; result=${pair#*=}
+            if [ "$result" = success ]; then
+              row "$name" "$result" ok
+            elif [ "$result" = skipped ] && [ "$CHANGES" = success ] && [ "$DOCS_ONLY" = true ]; then
+              row "$name" "$result" "ok (docs only)"
+            else
+              row "$name" "${result:-none}" "FAIL"; fail=1
+            fi
+          done
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "docs_only: ${DOCS_ONLY:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$fail" -ne 0 ]; then
+            echo "ci gate: FAILED" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "ci gate: passed" | tee -a "$GITHUB_STEP_SUMMARY"
