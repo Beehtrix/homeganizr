@@ -12,16 +12,20 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-homeganizr}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-homeganizr}
       POSTGRES_DB: ${POSTGRES_DB:-homeganizr}
-      # The application role `serve` connects as: created by the init script
-      # below on a new volume, and by `mise run db:up` on an existing one.
+      # The application role `serve` connects as, and the owner role that owns
+      # and migrates the development and test databases (not a superuser): created by the init
+      # script below on a new volume, and by `mise run db:up` on an existing one.
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:-homeganizr_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-homeganizr_app}
+      POSTGRES_OWNER_USER: ${POSTGRES_OWNER_USER:-homeganizr_owner}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-homeganizr_owner}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
       - ./ops/postgres/init:/docker-entrypoint-initdb.d:ro
-      - ./ops/postgres/app-role.sql:/homeganizr/app-role.sql:ro
+      - ./ops/postgres/roles.sql:/homeganizr/roles.sql:ro
+      - ./ops/postgres/handover.sql:/homeganizr/handover.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -135,9 +139,9 @@ services:
       # Metrics are not published to the host: 0.0.0.0 here is the compose network only,
       # where Prometheus scrapes backend:9090.
       HOMEGANIZR_METRICS_ADDR: "0.0.0.0:9090"
-      # serve connects as the application role; migrate as the admin, which owns the tables.
+      # serve connects as the application role; migrate as the owner role, which owns the tables.
       HOMEGANIZR_DATABASE_URL: postgres://${POSTGRES_APP_USER:-homeganizr_app}:${POSTGRES_APP_PASSWORD:-homeganizr_app}@postgres:5432/${POSTGRES_DB:-homeganizr}?sslmode=disable
-      HOMEGANIZR_MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-homeganizr}:${POSTGRES_PASSWORD:-homeganizr}@postgres:5432/${POSTGRES_DB:-homeganizr}?sslmode=disable
+      HOMEGANIZR_MIGRATE_DATABASE_URL: postgres://${POSTGRES_OWNER_USER:-homeganizr_owner}:${POSTGRES_OWNER_PASSWORD:-homeganizr_owner}@postgres:5432/${POSTGRES_DB:-homeganizr}?sslmode=disable
       HOMEGANIZR_MIGRATE_APP_ROLE: ${POSTGRES_APP_USER:-homeganizr_app}
       HOMEGANIZR_VALKEY_URL: redis://valkey:6379/0
       HOMEGANIZR_PUBLIC_WEB_ORIGIN: ${HOMEGANIZR_PUBLIC_WEB_ORIGIN:-http://localhost:${WEB_PORT:-5173}}

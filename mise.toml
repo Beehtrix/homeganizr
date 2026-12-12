@@ -18,10 +18,18 @@ POSTGRES_USER = "{{ env.POSTGRES_USER | default(value='homeganizr') }}"
 POSTGRES_PASSWORD = "{{ env.POSTGRES_PASSWORD | default(value='homeganizr') }}"
 POSTGRES_DB = "{{ env.POSTGRES_DB | default(value='homeganizr') }}"
 POSTGRES_PORT = "{{ env.POSTGRES_PORT | default(value='5432') }}"
+# POSTGRES_USER above is the server's bootstrap superuser: it creates the roles and hands the development database to
+# POSTGRES_OWNER_USER (db:role, db:handover), creates and drops the tests' databases and arranges rows in the browser
+# tests' scratch database. Nothing the app does runs as it.
 # The application role `serve` connects as (not a superuser, owns nothing, cannot
-# bypass row-level security). POSTGRES_USER above is the migration role: it owns the tables.
+# bypass row-level security).
 POSTGRES_APP_USER = "{{ env.POSTGRES_APP_USER | default(value='homeganizr_app') }}"
 POSTGRES_APP_PASSWORD = "{{ env.POSTGRES_APP_PASSWORD | default(value='homeganizr_app') }}"
+# The owner role: it owns and migrates the development database and every test database (also the browser tests' and
+# the screenshots' scratch database). Not a superuser and no BYPASSRLS, so forced row-level security binds it as it
+# binds the migration role in production.
+POSTGRES_OWNER_USER = "{{ env.POSTGRES_OWNER_USER | default(value='homeganizr_owner') }}"
+POSTGRES_OWNER_PASSWORD = "{{ env.POSTGRES_OWNER_PASSWORD | default(value='homeganizr_owner') }}"
 # Host ports. A linked git worktree gets its own block in .env from `mise run worktree:env`;
 # the main checkout keeps these defaults.
 VALKEY_PORT = "{{ env.VALKEY_PORT | default(value='6379') }}"
@@ -38,9 +46,13 @@ HOMEGANIZR_VALKEY_URL = "{{ env.HOMEGANIZR_VALKEY_URL | default(value='redis://l
 # The Vite dev server proxies /api to the backend.
 HOMEGANIZR_BACKEND_URL = "{{ env.HOMEGANIZR_BACKEND_URL | default(value='http://localhost:' ~ env.BACKEND_PORT) }}"
 # Built from the POSTGRES_* values above, so changing a password or the port in .env is enough.
-# serve connects as the application role; migrate (and the tests, to create their databases) as the admin.
+# serve connects as the application role; migrate as the owner role, which owns the development database.
 HOMEGANIZR_DATABASE_URL = "{{ env.HOMEGANIZR_DATABASE_URL | default(value='postgres://' ~ env.POSTGRES_APP_USER ~ ':' ~ env.POSTGRES_APP_PASSWORD ~ '@localhost:' ~ env.POSTGRES_PORT ~ '/' ~ env.POSTGRES_DB ~ '?sslmode=disable') }}"
-HOMEGANIZR_MIGRATE_DATABASE_URL = "{{ env.HOMEGANIZR_MIGRATE_DATABASE_URL | default(value='postgres://' ~ env.POSTGRES_USER ~ ':' ~ env.POSTGRES_PASSWORD ~ '@localhost:' ~ env.POSTGRES_PORT ~ '/' ~ env.POSTGRES_DB ~ '?sslmode=disable') }}"
+HOMEGANIZR_MIGRATE_DATABASE_URL = "{{ env.HOMEGANIZR_MIGRATE_DATABASE_URL | default(value='postgres://' ~ env.POSTGRES_OWNER_USER ~ ':' ~ env.POSTGRES_OWNER_PASSWORD ~ '@localhost:' ~ env.POSTGRES_PORT ~ '/' ~ env.POSTGRES_DB ~ '?sslmode=disable') }}"
+# What the Go tests read besides the two above: the bootstrap superuser, which creates and drops their databases and
+# seeds rows on purpose past row-level security. The owner role is HOMEGANIZR_MIGRATE_DATABASE_URL's; only the user and
+# password of both are used, on each test's own database.
+HOMEGANIZR_TEST_SUPERUSER_URL = "{{ env.HOMEGANIZR_TEST_SUPERUSER_URL | default(value='postgres://' ~ env.POSTGRES_USER ~ ':' ~ env.POSTGRES_PASSWORD ~ '@localhost:' ~ env.POSTGRES_PORT ~ '/' ~ env.POSTGRES_DB ~ '?sslmode=disable') }}"
 # The role migrations grant their rights to.
 HOMEGANIZR_MIGRATE_APP_ROLE = "{{ env.HOMEGANIZR_MIGRATE_APP_ROLE | default(value=env.POSTGRES_APP_USER) }}"
 
@@ -87,17 +99,23 @@ run = [
 ]
 
 [tasks."db:up"]
-description = "Start PostgreSQL, Valkey and Mailpit, wait until ready, and make sure the application role exists"
+description = "Start PostgreSQL, Valkey and Mailpit, wait until ready, make sure the application and owner roles exist and the development database belongs to the owner"
 depends = ["worktree:guard"]
 run = [
   "docker compose up -d --wait postgres valkey mailpit",
   "mise run db:role",
+  "mise run db:handover",
 ]
 
 [tasks."db:role"]
-description = "Create the application role in this checkout's database if it is missing (the init script does it on a new volume; this covers an older one)"
+description = "Create the application and owner roles in this checkout's database if they are missing (the init script does it on a new volume; this covers an older one)"
 depends = ["worktree:guard"]
-run = "docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -q --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\" -v app_user=\"$POSTGRES_APP_USER\" -v app_password=\"$POSTGRES_APP_PASSWORD\" -f /homeganizr/app-role.sql'"
+run = "docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -q --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\" -v app_user=\"$POSTGRES_APP_USER\" -v app_password=\"$POSTGRES_APP_PASSWORD\" -v owner_user=\"$POSTGRES_OWNER_USER\" -v owner_password=\"$POSTGRES_OWNER_PASSWORD\" -f /homeganizr/roles.sql'"
+
+[tasks."db:handover"]
+description = "Bootstrap step, needs the superuser: hand the development database and everything in it to the owner role (idempotent, one transaction; a no-op once done)"
+depends = ["worktree:guard"]
+run = "docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -q --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\" -v owner_user=\"$POSTGRES_OWNER_USER\" -f /homeganizr/handover.sql'"
 
 [tasks."db:down"]
 description = "Stop this checkout's compose services (keeps the data volumes; in a worktree only that worktree's, and it refuses without a valid worktree block)"
