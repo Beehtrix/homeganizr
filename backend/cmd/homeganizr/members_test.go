@@ -35,7 +35,7 @@ import (
 func (s appStack) alignInviteClock(t *testing.T) {
 	t.Helper()
 	var now time.Time
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT clock_timestamp()").Scan(&now))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT clock_timestamp()").Scan(&now))
 	s.clock.set(now.UTC().Truncate(time.Second))
 }
 
@@ -159,7 +159,7 @@ func TestInviteFromSendingToJoining(t *testing.T) {
 
 	// Stored: only the hash of the token.
 	var stored []byte
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT token_hash FROM invites").Scan(&stored))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT token_hash FROM invites").Scan(&stored))
 	assert.Len(t, stored, 32)
 	assert.NotContains(t, string(stored), token)
 
@@ -298,7 +298,7 @@ func TestUnusableInviteLinksGetOneAnswer(t *testing.T) {
 	assert.NotEqual(t, withdrawn.Id, replacement.Id)
 	s.join(t, inviteToken(t, s.mailbox.receive(t)), testPassword)
 	var marked bool
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT deleted_at > expires_at AND deleted_by IS NOT NULL
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT deleted_at > expires_at AND deleted_by IS NOT NULL
 		FROM invites WHERE id = $1`, withdrawn.Id).Scan(&marked))
 	assert.True(t, marked, "an expired withdrawal stays marked")
 }
@@ -502,7 +502,7 @@ func TestInviteExpiresWhileAcceptanceWaitsForMembersLock(t *testing.T) {
 	token := inviteToken(t, s.mailbox.receive(t))
 	ctx := t.Context()
 
-	lock, err := s.admin.Begin(ctx)
+	lock, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = lock.Rollback(context.WithoutCancel(ctx)) }()
 	_, err = lock.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('homeganizr.members:' || $1::text, 0))`, decodeMe(t, owner.do(t, http.MethodGet, "/api/v1/me", "")).Household.Id.String())
@@ -520,7 +520,7 @@ func TestInviteExpiresWhileAcceptanceWaitsForMembersLock(t *testing.T) {
 	// Bring expiry close only after the acceptance is waiting, then keep
 	// the advisory lock until the database clock has crossed that expiry.
 	var expiry time.Time
-	require.NoError(t, s.admin.QueryRow(ctx, `UPDATE invites SET expires_at = clock_timestamp() + interval '100 milliseconds'
+	require.NoError(t, s.superuser.QueryRow(ctx, `UPDATE invites SET expires_at = clock_timestamp() + interval '100 milliseconds'
 		WHERE id = $1 RETURNING expires_at`, invite.Id).Scan(&expiry))
 	require.True(t, s.clock.Now().Before(expiry), "the app clock still sees a live link")
 	_, err = lock.Exec(ctx, `SELECT pg_sleep_until($1)`, expiry)
@@ -556,12 +556,12 @@ func TestAJoinDuringTheCountLeavesTheHouseholdFull(t *testing.T) {
 	ctx := t.Context()
 	rollback := func(tx pgx.Tx) { _ = tx.Rollback(context.WithoutCancel(ctx)) }
 
-	busy, err := s.admin.Begin(ctx)
+	busy, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer rollback(busy)
 	_, err = busy.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('homeganizr.members:' || $1::text, 0))`, household.String())
 	require.NoError(t, err)
-	join, err := s.admin.Begin(ctx)
+	join, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer rollback(join)
 	_, err = join.Exec(ctx, `LOCK TABLE invites IN ACCESS EXCLUSIVE MODE`)
@@ -573,7 +573,7 @@ func TestAJoinDuringTheCountLeavesTheHouseholdFull(t *testing.T) {
 	}()
 	require.Eventually(t, func() bool {
 		var waiting int
-		// From the join's own transaction: the stack's admin pool has no
+		// From the join's own transaction: the stack's superuser pool has no
 		// third connection, and pg_locks shows the live locks anyway.
 		require.NoError(t, join.QueryRow(ctx, `SELECT count(*) FROM pg_locks
 			WHERE NOT granted AND relation = 'invites'::regclass`).Scan(&waiting))
@@ -705,7 +705,7 @@ func TestARefusedInviteCostsNoMail(t *testing.T) {
 	ada := membersAPI{s, cookie}
 	household := decodeMe(t, s.call(t, http.MethodGet, "/api/v1/me", "", "Cookie", cookieHeader(cookie))).Household.Id
 
-	tx, err := s.admin.Begin(t.Context())
+	tx, err := s.superuser.Begin(t.Context())
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
 	_, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(hashtextextended('homeganizr.members:' || $1::text, 0))`, household.String())
@@ -739,10 +739,10 @@ func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 	// The deployment-wide counter for Kim's address is gone (swept), and
 	// the table is full.
 	key := sha256.Sum256([]byte("homeganizr rate limit\x00invite_recipient\x00kim@example.com"))
-	tag, err := s.admin.Exec(t.Context(), `DELETE FROM rate_limits WHERE key = $1`, key[:])
+	tag, err := s.superuser.Exec(t.Context(), `DELETE FROM rate_limits WHERE key = $1`, key[:])
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tag.RowsAffected())
-	_, err = s.admin.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits)
+	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits)
 		SELECT sha256(convert_to('filler ' || i, 'UTF8')), $1, 1 FROM generate_series(1, $2::int) i`,
 		s.clock.Now(), 50-s.rows(t, "rate_limits"))
 	require.NoError(t, err)
@@ -755,7 +755,7 @@ func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 
 	// Once the table has room again (joining needs counters of its own),
 	// the first link works.
-	_, err = s.admin.Exec(t.Context(), `DELETE FROM rate_limits
+	_, err = s.superuser.Exec(t.Context(), `DELETE FROM rate_limits
 		WHERE key IN (SELECT sha256(convert_to('filler ' || i, 'UTF8')) FROM generate_series(1, 50) i)`)
 	require.NoError(t, err)
 	s.clock.Advance(time.Minute)
@@ -803,7 +803,7 @@ func TestRemovingAMember(t *testing.T) {
 	var email string
 	var retired time.Time
 	var erased bool
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT email, retired_at, password_hash IS NULL
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT email, retired_at, password_hash IS NULL
 		FROM credentials WHERE member_id = $1`, kimMe.Member.Id).Scan(&email, &retired, &erased))
 	assert.Equal(t, "kim@example.com", email)
 	assert.Equal(t, s.clock.Now(), retired.UTC())
@@ -816,7 +816,7 @@ func TestRemovingAMember(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &task))
 	assert.Nil(t, task.AssigneeID, "the task stays, unassigned")
 	var states []string
-	rows, err := s.admin.Query(t.Context(), `SELECT state FROM occurrences WHERE task_id = $1`, done.ID)
+	rows, err := s.superuser.Query(t.Context(), `SELECT state FROM occurrences WHERE task_id = $1`, done.ID)
 	require.NoError(t, err)
 	for rows.Next() {
 		var st string

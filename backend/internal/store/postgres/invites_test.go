@@ -128,7 +128,7 @@ func TestTheHeadcount(t *testing.T) {
 
 	assert.Equal(t, store.Headcount{People: 1}, headcount("lee@example.com"), "the owner alone")
 	d.addInvite(t, hh, "kim@example.com", inviteHash("kim"))
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at)
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at)
 		VALUES ($1, $2, $3, 'old@example.com', 'Old', $4, $4, $5)`, newID(), hh, inviteHash("old"), at.Add(-30*24*time.Hour), at.Add(-23*24*time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, store.Headcount{People: 3}, headcount("lee@example.com"), "an expired invite still counts")
@@ -157,7 +157,7 @@ func TestAnInviteIsClaimedOnceWhileItLasts(t *testing.T) {
 	}
 	setExpiry := func(offsetSeconds int) {
 		t.Helper()
-		_, err := d.admin.Exec(t.Context(), `UPDATE invites SET created_at = clock_timestamp() - interval '1 day',
+		_, err := d.superuser.Exec(t.Context(), `UPDATE invites SET created_at = clock_timestamp() - interval '1 day',
 			sent_at = clock_timestamp() - interval '1 day',
 			expires_at = clock_timestamp() + make_interval(secs => $2) WHERE id = $1`, inv.ID, offsetSeconds)
 		require.NoError(t, err)
@@ -174,7 +174,7 @@ func TestAnInviteIsClaimedOnceWhileItLasts(t *testing.T) {
 	assert.ErrorIs(t, claim(other, inviteProof("kim")), store.ErrNotFound, "another household's")
 	require.NoError(t, claim(hh, inviteProof("kim")))
 	assert.ErrorIs(t, claim(hh, inviteProof("kim")), store.ErrNotFound, "used up")
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM invites`))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM invites`))
 }
 
 // Invites are household data, and the token lookup is an identity question:
@@ -246,7 +246,7 @@ func TestInvitesStayInTheirHousehold(t *testing.T) {
 		require.NoError(t, err)
 		return nil
 	}))
-	assert.Equal(t, 2, count(t, ctx, d.admin, `SELECT count(*) FROM invites`), "an identity transaction cannot write invites")
+	assert.Equal(t, 2, count(t, ctx, d.superuser, `SELECT count(*) FROM invites`), "an identity transaction cannot write invites")
 	_, err := d.findByToken(t, inviteHash("a"), inviteHash("b"))
 	assert.ErrorIs(t, err, store.ErrNotFound, "asking for another hash than the one presented finds nothing")
 	_, err = d.findByToken(t, nil, inviteHash("a"))
@@ -262,7 +262,7 @@ func TestInviteTableRules(t *testing.T) {
 	d := newTenancyDB(t)
 	ctx := t.Context()
 	hh, _ := d.household(t, "a@example.com")
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM pg_class
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM pg_class
 		WHERE oid = 'invites'::regclass AND relrowsecurity AND relforcerowsecurity`))
 	insert := `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $6, $7)`
 	for name, args := range map[string][]any{
@@ -272,15 +272,15 @@ func TestInviteTableRules(t *testing.T) {
 		"a short hash":           {newID(), hh, []byte("short"), "kim@example.com", "Kim", at, at.Add(time.Hour)},
 		"an end before sending":  {newID(), hh, inviteHash("4"), "kim@example.com", "Kim", at, at},
 	} {
-		_, err := d.admin.Exec(ctx, insert, args...)
+		_, err := d.superuser.Exec(ctx, insert, args...)
 		assert.Equal(t, "23514", pgCode(err), name)
 	}
-	_, err := d.admin.Exec(ctx, `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at)
+	_, err := d.superuser.Exec(ctx, `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at)
 		VALUES ($1, $2, $3, 'kim@example.com', 'Kim', $4, $5, $6)`, newID(), hh, inviteHash("5"), at, at.Add(-time.Second), at.Add(time.Hour))
 	assert.Equal(t, "23514", pgCode(err), "sent before it was created")
 	d.addInvite(t, hh, "kim@example.com", inviteHash("same"))
 	other, _ := d.household(t, "b@example.com")
-	_, err = d.admin.Exec(ctx, insert, newID(), other, inviteHash("same"), "lee@example.com", "Lee", at, at.Add(time.Hour))
+	_, err = d.superuser.Exec(ctx, insert, newID(), other, inviteHash("same"), "lee@example.com", "Lee", at, at.Add(time.Hour))
 	assert.Equal(t, codeUniqueViolation, pgCode(err), "a token hash is unique across the deployment")
 
 	// The application role changes only what sending again changes.
@@ -306,9 +306,9 @@ func TestInviteTableRules(t *testing.T) {
 	assert.Equal(t, insufficientPrivilege, pgCode(err))
 
 	// A household's removal takes its invites with it.
-	_, err = d.admin.Exec(ctx, `DELETE FROM households WHERE id = $1`, hh)
+	_, err = d.superuser.Exec(ctx, `DELETE FROM households WHERE id = $1`, hh)
 	require.NoError(t, err)
-	assert.Zero(t, count(t, ctx, d.admin, `SELECT count(*) FROM invites`))
+	assert.Zero(t, count(t, ctx, d.superuser, `SELECT count(*) FROM invites`))
 }
 
 func TestRemovingAMemberThroughTheRepository(t *testing.T) {
@@ -337,7 +337,7 @@ func TestRemovingAMemberThroughTheRepository(t *testing.T) {
 		_, err = tx.Exec(ctx, `DELETE FROM members WHERE owner`)
 		return err
 	})))
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM members WHERE id = $1 AND deleted_at IS NULL`, owner))
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM members WHERE id = $1 AND deleted_at IS NULL`, owner))
 
 	// Another household cannot remove Kim, nor see that Kim exists.
 	err = d.inHousehold(t, other, func(ctx context.Context) error { return members.Delete(ctx, kim, otherOwner, at) })
@@ -349,8 +349,8 @@ func TestRemovingAMemberThroughTheRepository(t *testing.T) {
 		}
 		return members.Delete(ctx, kim, owner, at)
 	}))
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM credentials WHERE member_id = $1 AND retired_at = $2`, kim, at))
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions WHERE token_hash = $1`, kimHash))
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM credentials WHERE member_id = $1 AND retired_at = $2`, kim, at))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE token_hash = $1`, kimHash))
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		got, err := NewTaskRepository().Get(ctx, assigned.ID)
 		require.NoError(t, err)
@@ -369,7 +369,7 @@ func TestRemovingAMemberThroughTheRepository(t *testing.T) {
 		assert.ErrorIs(t, members.Delete(ctx, kim, owner, at), store.ErrNotFound)
 		return nil
 	}))
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM members WHERE id = $1`, otherOwner))
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM members WHERE id = $1`, otherOwner))
 }
 
 // While a member completes a task given to them, removing that member waits
@@ -422,7 +422,7 @@ func TestRemovingAMemberWaitsForTheirCompletion(t *testing.T) {
 // lockWaiters counts the connections waiting for a lock.
 func lockWaiters(t *testing.T, d tenancyDB) int {
 	t.Helper()
-	return count(t, t.Context(), d.admin, `SELECT count(*) FROM pg_stat_activity
+	return count(t, t.Context(), d.superuser, `SELECT count(*) FROM pg_stat_activity
 		WHERE datname = current_database() AND wait_event_type = 'Lock'`)
 }
 
@@ -530,10 +530,10 @@ func TestInviteClaimChecksExpiryAfterWaitingForTheRow(t *testing.T) {
 	ctx := t.Context()
 
 	var expiry time.Time
-	require.NoError(t, d.admin.QueryRow(ctx, `UPDATE invites SET created_at = clock_timestamp() - interval '1 day',
+	require.NoError(t, d.superuser.QueryRow(ctx, `UPDATE invites SET created_at = clock_timestamp() - interval '1 day',
 		sent_at = clock_timestamp() - interval '1 day', expires_at = clock_timestamp() + interval '2 seconds'
 		WHERE id = $1 RETURNING expires_at`, invite.ID).Scan(&expiry))
-	lock, err := d.admin.Begin(ctx)
+	lock, err := d.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = lock.Rollback(context.WithoutCancel(ctx)) }()
 	_, err = lock.Exec(ctx, `SELECT id FROM invites WHERE id = $1 FOR UPDATE`, invite.ID)
@@ -554,7 +554,7 @@ func TestInviteClaimChecksExpiryAfterWaitingForTheRow(t *testing.T) {
 	require.NoError(t, lock.Commit(ctx))
 
 	require.ErrorIs(t, <-claimed, store.ErrNotFound)
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM invites WHERE id = $1 AND deleted_at IS NULL`, invite.ID))
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM invites WHERE id = $1 AND deleted_at IS NULL`, invite.ID))
 }
 
 func TestWithdrawalWinsAgainstAWaitingClaim(t *testing.T) {
@@ -563,7 +563,7 @@ func TestWithdrawalWinsAgainstAWaitingClaim(t *testing.T) {
 	hash := inviteHash("waiting claim")
 	invites := NewInviteRepository()
 	var now time.Time
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT clock_timestamp()`).Scan(&now))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT clock_timestamp()`).Scan(&now))
 	var invite store.Invite
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		var err error
@@ -602,7 +602,7 @@ func TestWithdrawalWinsAgainstAWaitingClaim(t *testing.T) {
 	require.True(t, waiting, "the competing claim waits for the withdrawal")
 	require.NoError(t, <-withdrawn)
 	require.ErrorIs(t, <-claimed, store.ErrNotFound)
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM invites
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM invites
 		WHERE id = $1 AND deleted_by = $2 AND expires_at > clock_timestamp()`, invite.ID, owner),
 		"the withdrawn invite was live throughout the race")
 
@@ -622,7 +622,7 @@ func TestInviteClaimBindsProofWithSimpleProtocolDefault(t *testing.T) {
 	const label = "extended protocol"
 	invites := NewInviteRepository()
 	var now time.Time
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT clock_timestamp()`).Scan(&now))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT clock_timestamp()`).Scan(&now))
 	id := newID()
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		_, err := invites.Create(ctx, store.NewInvite{

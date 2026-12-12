@@ -29,7 +29,7 @@ func resetHash(label string) []byte {
 func (d tenancyDB) issueReset(t *testing.T, email string, hash []byte) (store.PasswordReset, error) {
 	t.Helper()
 	var hh, member uuid.UUID
-	err := d.admin.QueryRow(t.Context(), `SELECT household_id, member_id FROM credentials WHERE email = $1`, email).Scan(&hh, &member)
+	err := d.superuser.QueryRow(t.Context(), `SELECT household_id, member_id FROM credentials WHERE email = $1`, email).Scan(&hh, &member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.PasswordReset{}, store.ErrNotFound
 	}
@@ -81,7 +81,7 @@ func (d tenancyDB) addCredential(t *testing.T, hh, member uuid.UUID, email strin
 
 func (d tenancyDB) resetRows(t *testing.T) int {
 	t.Helper()
-	return count(t, t.Context(), d.admin, `SELECT count(*) FROM password_resets`)
+	return count(t, t.Context(), d.superuser, `SELECT count(*) FROM password_resets`)
 }
 
 // A link is stored only for a member's live credential, and only the
@@ -99,7 +99,7 @@ func TestPasswordResetsShowOnlyWhatIsPresented(t *testing.T) {
 	assert.Equal(t, memberA, reset.MemberID)
 	assert.Equal(t, a, reset.HouseholdID)
 	var lifetime time.Duration
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT expires_at - created_at FROM password_resets`).Scan(&lifetime))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT expires_at - created_at FROM password_resets`).Scan(&lifetime))
 	assert.Equal(t, time.Hour, lifetime, "the database's clock sets the end")
 
 	t.Run("an address without a member stores nothing", func(t *testing.T) {
@@ -254,7 +254,7 @@ func TestAResetLinkLastsAtMostADay(t *testing.T) {
 		return err
 	})
 	assert.Equal(t, checkViolation, pgCode(err))
-	_, err = d.admin.Exec(t.Context(), `INSERT INTO password_resets (token_hash, member_id, household_id, expires_at)
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO password_resets (token_hash, member_id, household_id, expires_at)
 		VALUES ($1, $2, $3, 'infinity')`, resetHash("forever"), memberA, a)
 	assert.Equal(t, checkViolation, pgCode(err))
 	err = d.inHousehold(t, a, func(ctx context.Context) error {
@@ -291,23 +291,23 @@ func TestRedeemingAPasswordReset(t *testing.T) {
 
 	// Expired by the database's clock: refused, and the refusal changes
 	// nothing.
-	_, err = d.admin.Exec(t.Context(), `UPDATE password_resets SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1`, second)
+	_, err = d.superuser.Exec(t.Context(), `UPDATE password_resets SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1`, second)
 	require.NoError(t, err)
 	_, err = d.findReset(t, second, second)
 	assert.ErrorIs(t, err, store.ErrNotFound, "an expired link is not found")
 	assert.ErrorIs(t, d.redeem(t, a, memberA, second, "$argon2id$new"), store.ErrNotFound)
 	assert.Equal(t, 3, d.resetRows(t))
-	assert.Equal(t, 3, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions`))
+	assert.Equal(t, 3, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`))
 
 	require.NoError(t, d.redeem(t, a, memberA, first, "$argon2id$new"))
 	var verifier string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, memberA).Scan(&verifier))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, memberA).Scan(&verifier))
 	assert.Equal(t, "$argon2id$new", verifier)
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, kim).Scan(&verifier))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, kim).Scan(&verifier))
 	assert.Equal(t, "$argon2id$member", verifier, "another member's password stays")
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions WHERE member_id = $1`, memberA))
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions WHERE member_id = $1`, kim))
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM password_resets WHERE member_id = $1`, memberA),
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE member_id = $1`, memberA))
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE member_id = $1`, kim))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM password_resets WHERE member_id = $1`, memberA),
 		"the member's other links went with it")
 	assert.Equal(t, 1, d.resetRows(t), "Kim's link stays")
 
@@ -364,7 +364,7 @@ func TestSupersedingAndRemovalDeleteAMembersLinks(t *testing.T) {
 	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error {
 		return NewMemberRepository().Delete(ctx, kim, owner, at)
 	}))
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM password_resets WHERE member_id = $1`, kim))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM password_resets WHERE member_id = $1`, kim))
 	assert.Equal(t, 1, d.resetRows(t), "the owner's link stays")
 }
 
@@ -378,7 +378,7 @@ func TestTheSweepDeletesOnlyExpiredResets(t *testing.T) {
 		_, err := d.issueReset(t, "a@example.com", h)
 		require.NoError(t, err)
 	}
-	_, err := d.admin.Exec(t.Context(), `UPDATE password_resets SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1`, ended)
+	_, err := d.superuser.Exec(t.Context(), `UPDATE password_resets SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE token_hash = $1`, ended)
 	require.NoError(t, err)
 	var swept int64
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {

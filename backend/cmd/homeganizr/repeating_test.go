@@ -27,7 +27,7 @@ func repeatingBody(t *testing.T, title string, n int, unit, firstDue, end string
 func (s appStack) openOccurrence(t *testing.T, task string) string {
 	t.Helper()
 	var id string
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT id FROM occurrences WHERE task_id = $1 AND state = 'open'`, task).Scan(&id))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT id FROM occurrences WHERE task_id = $1 AND state = 'open'`, task).Scan(&id))
 	return id
 }
 
@@ -62,7 +62,7 @@ func TestRepeatingTasksFromCreationToUndo(t *testing.T) {
 	assert.JSONEq(t, `{"next_date":"2026-12-12"}`, rec.Body.String())
 	assert.Equal(t, []string{"done", "open"}, s.occurrenceStates(t, task.ID))
 	var follows string
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT follows_id FROM occurrences WHERE task_id = $1 AND state = 'open'`, task.ID).Scan(&follows))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT follows_id FROM occurrences WHERE task_id = $1 AND state = 'open'`, task.ID).Scan(&follows))
 	assert.Equal(t, first, follows)
 	now = api.now(t)
 	assert.Empty(t, now.DueToday, "the next one is not on Now before its day")

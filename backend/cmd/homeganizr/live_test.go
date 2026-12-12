@@ -234,7 +234,7 @@ func (s liveStack) signIn(t *testing.T, email string) *http.Cookie {
 func (s liveStack) lastUsed(t *testing.T, member string) time.Time {
 	t.Helper()
 	var at time.Time
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT last_used_at FROM sessions WHERE member_id = $1", member).Scan(&at))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT last_used_at FROM sessions WHERE member_id = $1", member).Scan(&at))
 	return at.UTC()
 }
 
@@ -361,7 +361,7 @@ func TestLiveNoticesASessionThatEndedElsewhere(t *testing.T) {
 	beaID := decodeMe(t, s.call(t, http.MethodGet, "/api/v1/me", "", "Cookie", cookieHeader(bea))).Member.Id
 
 	// Another instance signed bea out: her session row is gone.
-	_, err := s.admin.Exec(t.Context(), "DELETE FROM sessions WHERE member_id = $1", beaID)
+	_, err := s.superuser.Exec(t.Context(), "DELETE FROM sessions WHERE member_id = $1", beaID)
 	require.NoError(t, err)
 	s.liveChecks.Tick(t)
 	assert.Equal(t, "session.ended", deleted.next(t).typ)

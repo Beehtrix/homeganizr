@@ -155,12 +155,12 @@ func TestADeletedTaskIsKeptButHidden(t *testing.T) {
 
 	var deletedAt *time.Time
 	var deletedBy *uuid.UUID
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT deleted_at, deleted_by FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt, &deletedBy))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT deleted_at, deleted_by FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt, &deletedBy))
 	require.NotNil(t, deletedAt, "the row is kept")
 	assert.True(t, at.Equal(*deletedAt))
 	assert.Equal(t, &member, deletedBy)
 	var state string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, occ.ID).Scan(&state))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, occ.ID).Scan(&state))
 	assert.Equal(t, "discarded", state, "its history is kept")
 }
 
@@ -179,7 +179,7 @@ func TestRemovingAMemberKeepsTheTasksTheyDeleted(t *testing.T) {
 	}))
 	var deletedAt *time.Time
 	var deletedBy *uuid.UUID
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT deleted_at, deleted_by FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt, &deletedBy))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT deleted_at, deleted_by FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt, &deletedBy))
 	assert.NotNil(t, deletedAt, "the task stays deleted")
 	assert.Nil(t, deletedBy)
 }
@@ -213,7 +213,7 @@ func TestOneHouseholdCannotPauseOrDeleteAnothersTasks(t *testing.T) {
 		return nil
 	}))
 	var deletedAt *time.Time
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT deleted_at FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT deleted_at FROM tasks WHERE id = $1`, task.ID).Scan(&deletedAt))
 	assert.Nil(t, deletedAt)
 }
 
@@ -255,8 +255,8 @@ func TestTheOccurrencesOfADeletedTaskAreLeftAlone(t *testing.T) {
 	}), errRollback)
 
 	var firstState, nextState string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, first.ID).Scan(&firstState))
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, next.ID).Scan(&nextState))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, first.ID).Scan(&firstState))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT state FROM occurrences WHERE id = $1`, next.ID).Scan(&nextState))
 	assert.Equal(t, "done", firstState)
 	assert.Equal(t, "open", nextState)
 }

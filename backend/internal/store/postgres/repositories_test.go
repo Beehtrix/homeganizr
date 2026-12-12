@@ -207,8 +207,8 @@ func TestSessionRepository(t *testing.T) {
 		assert.Zero(t, n, "called again, it finds nothing more")
 		return nil
 	}))
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions WHERE token_hash = $1`, stale))
-	assert.Equal(t, 2, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions`), "the live sessions are kept")
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE token_hash = $1`, stale))
+	assert.Equal(t, 2, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`), "the live sessions are kept")
 
 	// A device signs out through its household.
 	b, _ := d.household(t, "b@example.com")
@@ -275,7 +275,7 @@ func TestThrottleRepository(t *testing.T) {
 		assert.Zero(t, th.Failures, "a fresh throttle")
 		return boom
 	}), boom)
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM sign_in_throttles`))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sign_in_throttles`))
 
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		th, created, err := throttles.Create(ctx, key)
@@ -337,7 +337,7 @@ func TestThrottleRepository(t *testing.T) {
 		assert.Equal(t, int64(2), n)
 		return nil
 	}))
-	assert.Equal(t, 3, count(t, t.Context(), d.admin, `SELECT count(*) FROM sign_in_throttles`))
+	assert.Equal(t, 3, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sign_in_throttles`))
 
 	require.NoError(t, d.inHousehold(t, uuid.Must(uuid.NewV7()), func(ctx context.Context) error {
 		_, err := throttles.Lock(ctx, key)
@@ -357,7 +357,7 @@ func TestTheSweepPassesOverWhatASignInHolds(t *testing.T) {
 	held[0], next[0] = 1, 2
 	// Two stale rows: untouched for two hours, not paused.
 	for _, k := range [][]byte{held, next} {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO sign_in_throttles (key, failures, updated_at) VALUES ($1, 1, $2)`, k, at.Add(-2*time.Hour))
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO sign_in_throttles (key, failures, updated_at) VALUES ($1, 1, $2)`, k, at.Add(-2*time.Hour))
 		require.NoError(t, err)
 	}
 
@@ -395,7 +395,7 @@ func TestTheSweepPassesOverWhatASignInHolds(t *testing.T) {
 	close(swept)
 	assert.Equal(t, int64(1), n, "the held row is passed over, the other deleted")
 	require.NoError(t, <-signIn)
-	assert.Equal(t, 2, count(t, t.Context(), d.admin, `SELECT count(*) FROM sign_in_throttles`), "the held row, and the one the sign-in made again")
+	assert.Equal(t, 2, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sign_in_throttles`), "the held row, and the one the sign-in made again")
 }
 
 func TestRateLimitRepository(t *testing.T) {
@@ -469,7 +469,7 @@ func TestRateLimitRepository(t *testing.T) {
 		assert.Equal(t, int64(2), n)
 		return nil
 	}))
-	assert.Equal(t, 3, count(t, t.Context(), d.admin, `SELECT count(*) FROM rate_limits`))
+	assert.Equal(t, 3, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
 }
 
 // The sweep of the creation counters never waits for a row a household
@@ -480,7 +480,7 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	held, other := make([]byte, 32), make([]byte, 32)
 	held[0], other[0] = 1, 2
 	for _, k := range [][]byte{held, other} {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, k, at.Add(-2*time.Hour))
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, k, at.Add(-2*time.Hour))
 		require.NoError(t, err)
 	}
 
@@ -510,5 +510,5 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	close(swept)
 	assert.Equal(t, int64(1), n, "the held row is passed over, the other deleted")
 	require.NoError(t, <-creation)
-	assert.Equal(t, 1, count(t, t.Context(), d.admin, `SELECT count(*) FROM rate_limits`))
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
 }

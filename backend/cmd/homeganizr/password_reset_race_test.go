@@ -17,7 +17,7 @@ import (
 func (s appStack) resetDuring(t *testing.T, household, member, verifier string, write func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx := t.Context()
-	tx, err := s.admin.Begin(ctx)
+	tx, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `SELECT set_config('app.household_id', $1, true)`, household)
@@ -40,7 +40,7 @@ func (s appStack) resetDuring(t *testing.T, household, member, verifier string, 
 		default:
 		}
 		var waiting int
-		err := s.admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+		err := s.superuser.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting)
 		return err == nil && waiting > 0
 	}, 5*time.Second, 5*time.Millisecond, "the write waits for the reset, or answers")
@@ -75,7 +75,7 @@ func TestASignInWithTheOldPasswordRacingAReset(t *testing.T) {
 	assert.Zero(t, s.rows(t, "sessions"), "no session made from the old password outlives the reset")
 	assert.Empty(t, s.logs.Find("handler failed"))
 	var failures int
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT coalesce(sum(failures), 0) FROM sign_in_throttles`).Scan(&failures))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT coalesce(sum(failures), 0) FROM sign_in_throttles`).Scan(&failures))
 	assert.Positive(t, failures, "counted as a wrong try")
 
 	assert.Equal(t, http.StatusOK, s.signInFrom(t, home, "ada@example.com", newPassword))

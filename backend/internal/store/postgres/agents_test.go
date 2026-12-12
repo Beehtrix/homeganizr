@@ -120,7 +120,7 @@ func TestAgentTokenRepository(t *testing.T) {
 	}))
 	var revokedAt time.Time
 	var revokedBy uuid.UUID
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT revoked_at, revoked_by FROM agent_tokens WHERE id = $1`, first.ID).Scan(&revokedAt, &revokedBy))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT revoked_at, revoked_by FROM agent_tokens WHERE id = $1`, first.ID).Scan(&revokedAt, &revokedBy))
 	assert.Equal(t, at.Add(time.Hour), revokedAt.UTC(), "revoked once, at the first time")
 	assert.Equal(t, member, revokedBy)
 
@@ -262,7 +262,7 @@ func TestTheTokenCapHoldsUnderConcurrency(t *testing.T) {
 		}
 	}
 	assert.Equal(t, limit, n)
-	assert.Equal(t, limit, count(t, t.Context(), d.admin, `SELECT count(*) FROM agent_tokens`))
+	assert.Equal(t, limit, count(t, t.Context(), d.superuser, `SELECT count(*) FROM agent_tokens`))
 }
 
 // A household transaction sees its own tokens only; nothing without a
@@ -312,7 +312,7 @@ func TestTokensStayInTheirHousehold(t *testing.T) {
 		assert.Equal(t, 1, count(t, ctx, tx, `SELECT count(*) FROM agent_tokens`))
 		_, err = tx.Exec(ctx, `UPDATE agent_tokens SET revoked_at = now(), revoked_by = member_id`)
 		require.NoError(t, err)
-		assert.Zero(t, count(t, ctx, d.admin, `SELECT count(*) FROM agent_tokens WHERE revoked_at IS NOT NULL`), "it cannot change the token it reads")
+		assert.Zero(t, count(t, ctx, d.superuser, `SELECT count(*) FROM agent_tokens WHERE revoked_at IS NOT NULL`), "it cannot change the token it reads")
 		return nil
 	}))
 }
@@ -321,7 +321,7 @@ func TestAgentTokenTableRules(t *testing.T) {
 	d := newTenancyDB(t)
 	ctx := t.Context()
 	hh, member := d.household(t, "a@example.com")
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM pg_class
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM pg_class
 		WHERE oid = 'agent_tokens'::regclass AND relrowsecurity AND relforcerowsecurity`))
 	insert := `INSERT INTO agent_tokens (id, household_id, member_id, token_hash, name, access, tools, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
@@ -341,18 +341,18 @@ func TestAgentTokenTableRules(t *testing.T) {
 		"a tool name, spelled otherwise": {newID(), hh, member, tokenHash("12"), "t", "read", []string{"Get-Now"}, at, at.Add(time.Hour)},
 		"a comma in a tool":              {newID(), hh, member, tokenHash("13"), "t", "read", []string{"get_now,get_me"}, at, at.Add(time.Hour)},
 	} {
-		_, err := d.admin.Exec(ctx, insert, args...)
+		_, err := d.superuser.Exec(ctx, insert, args...)
 		assert.Equal(t, "23514", pgCode(err), name)
 	}
 	tok := d.addToken(t, hh, member, tokenHash("same"), at)
 	other, otherMember := d.household(t, "b@example.com")
-	_, err := d.admin.Exec(ctx, insert, newID(), other, otherMember, tokenHash("same"), "t", "read", []string{"get_now"}, at, at.Add(time.Hour))
+	_, err := d.superuser.Exec(ctx, insert, newID(), other, otherMember, tokenHash("same"), "t", "read", []string{"get_now"}, at, at.Add(time.Hour))
 	assert.Equal(t, codeUniqueViolation, pgCode(err), "a token hash is unique across the deployment")
-	_, err = d.admin.Exec(ctx, insert, newID(), other, member, tokenHash("pair"), "t", "read", []string{"get_now"}, at, at.Add(time.Hour))
+	_, err = d.superuser.Exec(ctx, insert, newID(), other, member, tokenHash("pair"), "t", "read", []string{"get_now"}, at, at.Add(time.Hour))
 	assert.Equal(t, "23503", pgCode(err), "a member of another household")
-	_, err = d.admin.Exec(ctx, `UPDATE agent_tokens SET revoked_by = $2 WHERE id = $1`, tok.ID, member)
+	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_by = $2 WHERE id = $1`, tok.ID, member)
 	assert.Equal(t, "23514", pgCode(err), "revoked by someone, but not revoked")
-	_, err = d.admin.Exec(ctx, insert, newID(), hh, member, tokenHash("longest"), "t", "read", []string{strings.Repeat("a", 64)}, at, at.Add(365*24*time.Hour))
+	_, err = d.superuser.Exec(ctx, insert, newID(), hh, member, tokenHash("longest"), "t", "read", []string{strings.Repeat("a", 64)}, at, at.Add(365*24*time.Hour))
 	require.NoError(t, err, "a 64-character tool name and a 365-day lifetime are allowed")
 	for name, value := range map[string]string{
 		"more than 200":     `array_fill('x'::text, ARRAY[201])`,
@@ -362,10 +362,10 @@ func TestAgentTokenTableRules(t *testing.T) {
 		"another spelling":  `'{GET_NOW}'`,
 		"a comma in a name": `'{"get_now,get_me"}'`,
 	} {
-		_, err = d.admin.Exec(ctx, `UPDATE households SET agent_disabled_tools = `+value+` WHERE id = $1`, hh)
+		_, err = d.superuser.Exec(ctx, `UPDATE households SET agent_disabled_tools = `+value+` WHERE id = $1`, hh)
 		assert.Equal(t, "23514", pgCode(err), "switched-off tools: "+name)
 	}
-	_, err = d.admin.Exec(ctx, `UPDATE households SET agent_settings_version = -1 WHERE id = $1`, hh)
+	_, err = d.superuser.Exec(ctx, `UPDATE households SET agent_settings_version = -1 WHERE id = $1`, hh)
 	assert.Equal(t, "23514", pgCode(err), "the version is never negative")
 
 	// The application role changes only the last use and the revocation:
@@ -396,7 +396,7 @@ func TestAgentTokenTableRules(t *testing.T) {
 	// A revocation is final: neither the application role nor the
 	// migrations' role can clear it, move it, or change who revoked it.
 	third := d.addMember(t, hh, "Lou", "violet")
-	_, err = d.admin.Exec(ctx, `UPDATE agent_tokens SET revoked_at = $2, revoked_by = member_id WHERE id = $1`, tok.ID, at.Add(time.Minute))
+	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_at = $2, revoked_by = member_id WHERE id = $1`, tok.ID, at.Add(time.Minute))
 	require.NoError(t, err)
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		tx, err := householdTx(ctx)
@@ -416,9 +416,9 @@ func TestAgentTokenTableRules(t *testing.T) {
 		}
 		return nil
 	}))
-	_, err = d.admin.Exec(ctx, `UPDATE agent_tokens SET revoked_at = NULL, revoked_by = NULL WHERE id = $1`, tok.ID)
+	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_at = NULL, revoked_by = NULL WHERE id = $1`, tok.ID)
 	assert.Equal(t, "23514", pgCode(err), "not even the table's owner")
-	_, err = d.admin.Exec(ctx, `UPDATE agent_tokens SET revoked_by = $2 WHERE id = $1`, tok.ID, third)
+	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_by = $2 WHERE id = $1`, tok.ID, third)
 	assert.Equal(t, "23514", pgCode(err), "who revoked it: not even the table's owner")
 
 	// Removing the member, as the app does (the application role, in a
@@ -435,10 +435,10 @@ func TestAgentTokenTableRules(t *testing.T) {
 		require.NoError(t, err)
 		return NewMemberRepository().Delete(ctx, second, member, at.Add(time.Hour))
 	}))
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND owner_removed AND revoked_at = $2 AND revoked_by = $3`, kims.ID, at.Add(time.Hour), member))
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND revoked_by IS NULL AND revoked_at IS NOT NULL`, byKim.ID),
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND owner_removed AND revoked_at = $2 AND revoked_by = $3`, kims.ID, at.Add(time.Hour), member))
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND revoked_by IS NULL AND revoked_at IS NOT NULL`, byKim.ID),
 		"removal still clears who revoked it")
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND revoked_by = $2`, tok.ID, member))
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM agent_tokens WHERE id = $1 AND revoked_by = $2`, tok.ID, member))
 }
 
 func TestTheHouseholdsLimitsOnAgents(t *testing.T) {

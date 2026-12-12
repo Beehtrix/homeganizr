@@ -47,7 +47,7 @@ func (s appStack) rollForward(t *testing.T) {
 // is due by the database's clock already: the job then visits them all.)
 func (s appStack) markDue(t *testing.T) {
 	t.Helper()
-	_, err := s.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() - interval '1 millisecond' WHERE roll_forward_at <= $1 AND roll_forward_at > now()`, s.clock.Now())
+	_, err := s.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() - interval '1 millisecond' WHERE roll_forward_at <= $1 AND roll_forward_at > now()`, s.clock.Now())
 	require.NoError(t, err)
 }
 
@@ -55,7 +55,7 @@ func (s appStack) markDue(t *testing.T) {
 func (s appStack) databaseNow(t *testing.T) time.Time {
 	t.Helper()
 	var now time.Time
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT now()`).Scan(&now))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT now()`).Scan(&now))
 	return now
 }
 
@@ -63,7 +63,7 @@ func (s appStack) databaseNow(t *testing.T) time.Time {
 // returned release.
 func (s appStack) holdTask(t *testing.T, task string) (release func()) {
 	t.Helper()
-	tx, err := s.admin.Begin(t.Context())
+	tx, err := s.superuser.Begin(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 	_, err = tx.Exec(t.Context(), `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, task)
@@ -78,7 +78,7 @@ func (s appStack) waitForLockWaiters(t *testing.T, n int) {
 	deadline := time.Now().Add(1500 * time.Millisecond)
 	for {
 		var waiting int
-		require.NoError(t, s.admin.QueryRow(t.Context(),
+		require.NoError(t, s.superuser.QueryRow(t.Context(),
 			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
 		if waiting >= n {
 			return
@@ -172,7 +172,7 @@ type occRow struct {
 // read as the database's owner.
 func (s appStack) occurrenceRows(t *testing.T, task string) []occRow {
 	t.Helper()
-	rows, err := s.admin.Query(t.Context(), `
+	rows, err := s.superuser.Query(t.Context(), `
 		SELECT id::text, state, COALESCE(due::text, ''), COALESCE(acted_on::text, ''), acted_by IS NOT NULL
 		FROM occurrences WHERE task_id = $1 ORDER BY created_at, id`, task)
 	require.NoError(t, err)
@@ -217,7 +217,7 @@ func (a tasksAPI) householdID(t *testing.T) string {
 func (s appStack) rollForwardAt(t *testing.T, household string) time.Time {
 	t.Helper()
 	var at time.Time
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, household).Scan(&at))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, household).Scan(&at))
 	return at
 }
 
@@ -371,7 +371,7 @@ func TestTheDayTurnsOnceAcrossDaylightSavingChanges(t *testing.T) {
 	n := 0
 	for _, w := range windows {
 		// Earlier windows' households are left out of the job from here on.
-		_, err := s.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() + interval '100 years'`)
+		_, err := s.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() + interval '100 years'`)
 		require.NoError(t, err)
 		var hs []dailyHousehold
 		var turns []time.Time
@@ -695,7 +695,7 @@ func TestTheJobRacingItselfAndMembers(t *testing.T) {
 func TestTheCeilingStaysRightThroughTheJob(t *testing.T) {
 	s := newAppStack(t, appConfig(testHTTPConfig()))
 	api := tasksAPI{s, s.createHousehold(t, "ada@example.com", "en")}
-	_, err := s.admin.Exec(t.Context(), `WITH t AS (
+	_, err := s.superuser.Exec(t.Context(), `WITH t AS (
 			INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode)
 			SELECT gen_random_uuid(), $1, 'Task ' || n, 'one_off', 'no_date' FROM generate_series(1, 998) AS n
 			RETURNING id, household_id)
@@ -708,7 +708,7 @@ func TestTheCeilingStaysRightThroughTheJob(t *testing.T) {
 	s.clock.set(time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC))
 	s.rollForward(t)
 	var open int
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT count(*) FROM occurrences WHERE state = 'open'`).Scan(&open))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM occurrences WHERE state = 'open'`).Scan(&open))
 	assert.Equal(t, 999, open, "the calendar task still has one, the one-off has none")
 	api.create(t, taskBody(t, "Its place", "noDate", "", nil))
 	requireRefusal(t, api.do(t, http.MethodPost, "/api/v1/tasks", taskBody(t, "One more", "noDate", "", nil)), http.StatusConflict, "too_many_tasks")

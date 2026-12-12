@@ -160,7 +160,7 @@ func TestRoomsAreHiddenWithoutATenant(t *testing.T) {
 	assert.Equal(t, "42501", pgCode(err), "row-level security refuses the row")
 	_, err = d.app.Exec(t.Context(), `DELETE FROM rooms`)
 	assert.Equal(t, "42501", pgCode(err))
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT count(*) FROM rooms`).Scan(&n))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rooms`).Scan(&n))
 	assert.Equal(t, 1, n, "the delete reached no row")
 
 	// A household's transaction cannot write a row for another household.
@@ -177,7 +177,7 @@ func TestRoomsAreHiddenWithoutATenant(t *testing.T) {
 	}))
 	// Row-level security is on and forced.
 	var enabled, forced bool
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'rooms'`).Scan(&enabled, &forced))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'rooms'`).Scan(&enabled, &forced))
 	assert.True(t, enabled)
 	assert.True(t, forced)
 }
@@ -196,7 +196,7 @@ func TestRoomTableRules(t *testing.T) {
 	a, _ := d.household(t, "a@example.com")
 	d.addRoom(t, a, "Kitchen")
 	insert := func(name string, position int) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO rooms (id, household_id, name, name_key, position) VALUES ($1, $2, $3, $4, $5)`, uuid.Must(uuid.NewV7()), a, name, strings.ToLower(name), position)
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rooms (id, household_id, name, name_key, position) VALUES ($1, $2, $3, $4, $5)`, uuid.Must(uuid.NewV7()), a, name, strings.ToLower(name), position)
 		return err
 	}
 	assert.Equal(t, "23514", pgCode(insert("", 5)), "a name has at least one character")
@@ -233,7 +233,7 @@ func TestRoomsAddedAtOnceKeepDistinctPlaces(t *testing.T) {
 	for err := range errs {
 		require.NoError(t, err)
 	}
-	rows, err := d.admin.Query(t.Context(), `SELECT position FROM rooms WHERE household_id = $1 AND deleted_at IS NULL ORDER BY position`, hh)
+	rows, err := d.superuser.Query(t.Context(), `SELECT position FROM rooms WHERE household_id = $1 AND deleted_at IS NULL ORDER BY position`, hh)
 	require.NoError(t, err)
 	positions, err := pgx.CollectRows(rows, pgx.RowTo[int])
 	require.NoError(t, err)

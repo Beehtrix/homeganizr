@@ -65,7 +65,7 @@ func TestTheProductionHashingParameters(t *testing.T) {
 	s := newAppStackHashing(t, appConfig(httpCfg), service.DefaultPasswordConfig)
 	s.createHousehold(t, "ada@example.com", "en")
 	var hash string
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT password_hash FROM credentials").Scan(&hash))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT password_hash FROM credentials").Scan(&hash))
 	assert.True(t, strings.HasPrefix(hash, "$argon2id$v=19$m=19456,t=2,p=1$"), "stored with the production parameters")
 	assert.Equal(t, http.StatusOK, s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", testPassword)).Code)
 	assert.Equal(t, http.StatusUnauthorized, s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", "wrong password")).Code)

@@ -39,7 +39,7 @@ func (a tasksAPI) changeZone(t *testing.T, zone string) gen.Household {
 func (a tasksAPI) taskRow(t *testing.T, s appStack, title string) []occRow {
 	t.Helper()
 	var id string
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT id::text FROM tasks WHERE title = $1 AND household_id = $2`, title, a.householdID(t)).Scan(&id))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT id::text FROM tasks WHERE title = $1 AND household_id = $2`, title, a.householdID(t)).Scan(&id))
 	return s.occurrenceRows(t, id)
 }
 
@@ -303,7 +303,7 @@ func finish(t *testing.T, s appStack, ada tasksAPI, household string) {
 	// ("now", by the database) is later than any day start by the test's clock,
 	// and the job's write never moves it back: put it where the two clocks
 	// agreeing would have it.
-	_, err := s.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = '2026-12-01T00:00:00Z' WHERE id = $1`, household)
+	_, err := s.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = '2026-12-01T00:00:00Z' WHERE id = $1`, household)
 	require.NoError(t, err)
 	s.rollForward(t)
 	assert.True(t, firstMomentOf(t, "2026-12-07", mustZone(t, "Pacific/Auckland")).Equal(s.rollForwardAt(t, household)))
@@ -316,7 +316,7 @@ func TestTheTimeZoneChangeStandsWhenTheWalkIsBusy(t *testing.T) {
 	s, ada, household := walkCannotRun(t)
 
 	// Another instance's walk: the session-level lock the walk asks for.
-	conn, err := s.admin.Acquire(t.Context())
+	conn, err := s.superuser.Acquire(t.Context())
 	require.NoError(t, err)
 	released := false
 	release := func() {
@@ -352,7 +352,7 @@ func TestTheTimeZoneChangeStandsWhenATaskFails(t *testing.T) {
 		`CREATE FUNCTION fail_expiry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot expire'; END $$`,
 		`CREATE TRIGGER fail_expiry BEFORE UPDATE ON occurrences FOR EACH ROW WHEN (NEW.state = 'expired') EXECUTE FUNCTION fail_expiry()`,
 	} {
-		_, err := s.admin.Exec(t.Context(), sql)
+		_, err := s.superuser.Exec(t.Context(), sql)
 		require.NoError(t, err)
 	}
 
@@ -365,7 +365,7 @@ func TestTheTimeZoneChangeStandsWhenATaskFails(t *testing.T) {
 	assert.Equal(t, "WARN", warn.Level)
 	assert.InDelta(t, 1, warn.Attrs["tasks_failed"], 0)
 
-	_, err := s.admin.Exec(t.Context(), `DROP TRIGGER fail_expiry ON occurrences; DROP FUNCTION fail_expiry()`)
+	_, err := s.superuser.Exec(t.Context(), `DROP TRIGGER fail_expiry ON occurrences; DROP FUNCTION fail_expiry()`)
 	require.NoError(t, err)
 	finish(t, s, ada, household)
 }
