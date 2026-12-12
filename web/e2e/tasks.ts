@@ -113,8 +113,8 @@ export async function createRoom(request: APIRequestContext, name: string): Prom
 }
 
 /**
- * Runs SQL as the bootstrap superuser in this run's own scratch database (it needs the superuser on purpose: it arranges past
- * rows directly, which the owner role could not do, row-level security being forced on it), after the guards `letDaysPass` describes: the database
+ * Runs SQL as the bootstrap superuser (on purpose: the owner role is bound by row-level security) in this run's own
+ * scratch database, after the guards `letDaysPass` describes: the database
  * is the scratch one the application backend is connected to, never the development database, and lives in this
  * checkout's Compose PostgreSQL. `statements` gets the database's name so the SQL can check it again. Returns psql's stdout.
  */
@@ -151,7 +151,7 @@ export function inScratchDatabase(statements: (database: string) => string): str
  * Moves a task's day (and its single open occurrence's) `days` earlier, in the test database, so that its day has
  * passed. The app refuses a day in the past and the specs do not move the server's clock, so this is the one honest way
  * to get a task into "Still open": the state a task is in after its day goes by. It writes into the scratch database
- * that `scripts/e2e.mjs` made, through the same Compose PostgreSQL, as the admin role, and only
+ * that `scripts/e2e.mjs` made, through the same Compose PostgreSQL, as the bootstrap superuser, and only
  * - when that database is the run's own scratch one (its name has the scratch form, is the one the application backend
  *   is connected to, and is not the development database);
  * - for the signed-in member's own household and the given task;
