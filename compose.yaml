@@ -24,8 +24,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
       - ./ops/postgres/init:/docker-entrypoint-initdb.d:ro
-      - ./ops/postgres/roles.sql:/homeganizr/roles.sql:ro
-      - ./ops/postgres/handover.sql:/homeganizr/handover.sql:ro
+      # A directory, not single files: git replaces a file with a new inode, and
+      # a single-file mount keeps the old one (the file then looks missing).
+      - ./ops/postgres:/homeganizr:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
