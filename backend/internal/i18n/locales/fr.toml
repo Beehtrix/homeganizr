@@ -910,3 +910,31 @@ other = "Un outil ne peut pas être désactivé et activé en même temps. Rien 
 
 ["error.unavailable.tool_check"]
 other = "Cet outil n'est pas disponible pour le moment. Rien n'a été fait. Réessaie dans un instant."
+
+["error.password_reset.link_unusable"]
+other = "Ce lien est inutilisable. Demandes-en un nouveau."
+
+["error.password_reset.already_signed_in"]
+other = "Ta session est déjà ouverte. Déconnecte-toi et rouvre le même lien pour choisir un nouveau mot de passe."
+
+["error.password_reset.delivery_unavailable"]
+other = "Nous n'avons pas pu accepter ta demande pour le moment. Attends un peu et réessaie."
+
+["error.too_many_requests.password_reset"]
+other = "Trop d'essais. Attends un peu, puis réessaie."
+
+["mail.password_reset.subject"]
+other = "Choisis un nouveau mot de passe pour Homeganizr"
+
+["mail.password_reset.body_hours"]
+one = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} heure.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+many = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} heures.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+other = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} heures.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+
+["mail.password_reset.body_minutes"]
+one = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} minute.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+many = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} minutes.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+other = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Homeganizr de cette adresse e-mail. Ça arrive : ouvre le lien pour en choisir un. Le lien ne fonctionne qu'une fois et expire dans {{.Count}} minutes.\n\nSi tu n'as rien demandé, il n'y a rien à faire : ton mot de passe reste le même."
+
+["mail.password_reset.link"]
+other = "Choisis un nouveau mot de passe"

@@ -1,46 +1,27 @@
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Navigate } from "react-router";
 import { ServerMessage } from "../../api/serverMessage";
 import { Button, ButtonLink } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { AuthHeading, AuthLayout, authStyles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
+import { useLinkEntry } from "../Auth/emailLink";
 import { maxPasswordLength } from "../Auth/password";
 import { RedirectIfMember, SessionStatus } from "../../session/RequireMember";
 import { useConfirmHousehold, useCookieRequest, useMe } from "../../session/queries";
 import { ConfirmationNotice } from "./ConfirmationNotice";
 
-function readToken(hash: string) {
-  const [token, duplicate] = new URLSearchParams(hash.slice(1)).getAll("token");
-  return token && duplicate === undefined && [...token].length <= 256 ? token : null;
-}
-
 type ConfirmationLinks = Map<string, string | null>;
-type ConfirmationHistoryState = { confirmationEntry?: string };
 
 export function ConfirmHouseholdScreen({ links, setLinks }: {
   links: ConfirmationLinks;
   setLinks: Dispatch<SetStateAction<ConfirmationLinks>>;
 }) {
-  const location = useLocation();
-  const { hash, pathname, search, state } = location;
-  const navigate = useNavigate();
-  const scrubbed = useRef<typeof location | null>(null);
-
-  useEffect(() => {
-    if (!hash || scrubbed.current === location) return;
-    scrubbed.current = location;
-    // Native fragment navigation can reuse a router key. Give each replacement its own ID and keep the token in memory.
-    const confirmationEntry = crypto.getRandomValues(new Uint32Array(4)).join("-");
-    const token = readToken(hash);
-    if (token) setLinks((current) => new Map(current).set(confirmationEntry, token));
-    void navigate({ pathname, search }, { replace: true, state: { ...state, confirmationEntry } });
-  }, [hash, location, navigate, pathname, search, setLinks, state]);
+  const { cleaning, entry } = useLinkEntry("confirmationEntry", setLinks);
 
   // Clean the address before mounting the auth gate, which may itself redirect an already signed-in member.
-  if (hash) return null;
-  const entry = (state as ConfirmationHistoryState | null)?.confirmationEntry;
+  if (cleaning) return null;
   const token = entry === undefined ? undefined : links.get(entry);
   if (entry !== undefined) {
     return (

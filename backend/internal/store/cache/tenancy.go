@@ -107,3 +107,12 @@ type PendingConfirmationRepository struct {
 func NewPendingConfirmationRepository(next store.PendingConfirmationRepository) *PendingConfirmationRepository {
 	return &PendingConfirmationRepository{next: next}
 }
+
+// PasswordResetRepository wraps a store.PasswordResetRepository.
+type PasswordResetRepository struct {
+	next store.PasswordResetRepository
+}
+
+func NewPasswordResetRepository(next store.PasswordResetRepository) *PasswordResetRepository {
+	return &PasswordResetRepository{next: next}
+}

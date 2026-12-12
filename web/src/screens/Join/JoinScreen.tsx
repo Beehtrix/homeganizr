@@ -1,26 +1,16 @@
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router";
-import { ServerMessage } from "../../api/serverMessage";
 import { Button, ButtonLink } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { AuthHeading, AuthLayout, authStyles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
+import { forgetLink, linkFailure, newPasswordProblem, useLinkEntry, useOpenAccount, type LinkMap } from "../Auth/emailLink";
 import { maxPasswordLength } from "../Auth/password";
 import { RedirectIfMember, SessionStatus } from "../../session/RequireMember";
 import { useAcceptInvite, useCookieRequest, useMe } from "../../session/queries";
 
-/** The password must have at least this many characters (counted as characters, as the server does). */
-const minPasswordLength = 10;
-
-function readToken(hash: string) {
-  const [token, duplicate] = new URLSearchParams(hash.slice(1)).getAll("token");
-  return token && duplicate === undefined && [...token].length <= 256 ? token : null;
-}
-
-export type JoinLinks = Map<string, string>;
+export type JoinLinks = LinkMap;
 type Phase = "idle" | "working" | "entered";
-type JoinHistoryState = { joinEntry?: string };
 
 /**
  * The page the invite email opens (`/join#token=...`). The token is read from the fragment, taken off the visible
@@ -28,20 +18,7 @@ type JoinHistoryState = { joinEntry?: string };
  * in the body of the request the person starts by pressing Join.
  */
 export function JoinScreen({ links, setLinks }: { links: JoinLinks; setLinks: Dispatch<SetStateAction<JoinLinks>> }) {
-  const location = useLocation();
-  const { hash, pathname, search, state } = location;
-  const navigate = useNavigate();
-  const scrubbed = useRef<typeof location | null>(null);
-
-  useEffect(() => {
-    if (!hash || scrubbed.current === location) return;
-    scrubbed.current = location;
-    // Native fragment navigation can reuse a router key: give each replacement its own id and keep the token in memory.
-    const joinEntry = crypto.getRandomValues(new Uint32Array(4)).join("-");
-    const token = readToken(hash);
-    if (token) setLinks((current) => new Map(current).set(joinEntry, token));
-    void navigate({ pathname, search }, { replace: true, state: { ...state, joinEntry } });
-  }, [hash, location, navigate, pathname, search, setLinks, state]);
+  const { cleaning, entry } = useLinkEntry("joinEntry", setLinks);
 
   // A session is sent on to Now only when this screen's own action confirmed it ("entered": Join was accepted, or the
   // person asked to open the account and the read found it). One found any other way, however late and even while an
@@ -50,8 +27,7 @@ export function JoinScreen({ links, setLinks }: { links: JoinLinks; setLinks: Di
   const me = useMe();
 
   // Clean the address before mounting the auth gate, which may itself redirect an already signed-in member.
-  if (hash) return null;
-  const entry = (state as JoinHistoryState | null)?.joinEntry;
+  if (cleaning) return null;
   const token = entry === undefined ? undefined : links.get(entry);
   if (me.data === undefined) return <SessionStatus />;
   if (me.data && phase === "idle" && token) return <JoinSignedIn />;
@@ -61,13 +37,7 @@ export function JoinScreen({ links, setLinks }: { links: JoinLinks; setLinks: Di
         key={entry}
         token={token}
         setPhase={setPhase}
-        forgetLink={() =>
-          setLinks((current) => {
-            const remaining = new Map(current);
-            remaining.delete(entry);
-            return remaining;
-          })
-        }
+        forgetLink={() => forgetLink(setLinks, entry)}
       />
     ) : (
       <JoinUnusable />
@@ -117,7 +87,7 @@ type Note = { field?: "password" } & (
   | { kind: "server"; message: string }
 );
 
-function JoinForm({ token, setPhase, forgetLink }: { token: string; setPhase: (phase: Phase) => void; forgetLink: () => void }) {
+function JoinForm({ token, setPhase, forgetLink: forget }: { token: string; setPhase: (phase: Phase) => void; forgetLink: () => void }) {
   const { t } = useTranslation();
   const passwordField = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -125,31 +95,19 @@ function JoinForm({ token, setPhase, forgetLink }: { token: string; setPhase: (p
   const join = useAcceptInvite();
   const me = useMe();
   const once = useCookieRequest();
+  const openAccount = useOpenAccount(setPhase, clear);
   const passwordId = "join-password";
   const passwordMark = about("password");
   const conflict = note?.kind === "conflict";
-
-  function openAccount() {
-    setPhase("working");
-    void once(async () => {
-      const refreshed = await me.refetch();
-      // Only this read's own success lets RedirectIfMember open the account.
-      if (refreshed.isSuccess && refreshed.data) setPhase("entered");
-      else {
-        setPhase("idle");
-        if (refreshed.isSuccess) clear();
-      }
-    });
-  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const field = passwordField.current;
     if (!field?.value) return;
     const password = field.value;
-    const length = [...password].length;
-    if (length < minPasswordLength || length > maxPasswordLength) {
-      show({ kind: length < minPasswordLength ? "passwordShort" : "passwordLong", field: "password" });
+    const problem = newPasswordProblem(password);
+    if (problem) {
+      show({ kind: problem, field: "password" });
       field.focus();
       return;
     }
@@ -161,19 +119,13 @@ function JoinForm({ token, setPhase, forgetLink }: { token: string; setPhase: (p
         // null: the server cannot use the link. Either way the link is not needed any more: the person is in, or told.
         const joined = await join.submit({ token, password });
         setPhase(joined === null ? "idle" : "entered");
-        if (joined !== undefined) forgetLink();
+        if (joined !== undefined) forget();
       } catch (error) {
         setPhase("idle");
         field.value = "";
-        if (error instanceof ServerMessage && error.status === 409) {
-          show({ kind: "conflict" });
-        } else if (error instanceof ServerMessage) {
-          const short = error.code === "password_too_short";
-          show({ kind: "server", message: error.message, field: short ? "password" : undefined }, { inLanguage: true });
-          if (short) field.focus();
-        } else {
-          show({ kind: "unavailable" });
-        }
+        const failure = linkFailure(error, "password_too_short");
+        show(failure.note, { inLanguage: failure.inLanguage });
+        if (failure.focusPassword) field.focus();
       }
     });
   }

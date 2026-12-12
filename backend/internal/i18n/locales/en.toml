@@ -1210,3 +1210,37 @@ other = "A tool can't be switched off and on at once. Nothing changed."
 ["error.unavailable.tool_check"]
 description = "Agent endpoint: an agent called a tool, and whether it may use it could not be checked just now (the household's limits could not be read). Nothing was done; trying again works."
 other = "This tool can't be used right now. Nothing was done. Try again in a moment."
+
+["error.password_reset.link_unusable"]
+description = "New-password screen, opened from a password reset email: the link cannot be used. The same text whatever the reason (unknown, already used, replaced by a newer email, too old, or the member was removed), so it says nothing about which. The screen offers to ask for a new link."
+other = "This link can't be used any more. Ask for a new one."
+
+["error.password_reset.already_signed_in"]
+description = "New-password screen, opened from a password reset email: this browser is already signed in to an account. Nothing changed, and the link still works; the person can sign out and open the same link again."
+other = "You're already signed in. Sign out and reopen the same link to choose a new password."
+
+["error.password_reset.delivery_unavailable"]
+description = "Forgot-your-password screen: the request for a link could not be accepted right now because many emails are waiting to go out. Nothing changed. The same text whatever the email."
+other = "We couldn't accept your request right now. Wait a little and try again."
+
+["error.too_many_requests.password_reset"]
+description = "Forgot-your-password screen and new-password screen: too many requests for a link from one network, or too many tries at using links, so they are refused for a while. The same text whatever the email. It is the sign-in screen's wait note."
+other = "Too many tries. Wait a little and try again."
+
+["mail.password_reset.subject"]
+description = "Subject of the password reset email, sent in the member's saved language to the member's sign-in address after someone asked for a new password for it on the Forgot-your-password screen."
+other = "Choose a new password for Homeganizr"
+
+["mail.password_reset.body_hours"]
+description = "Body of the password reset email, above the link, when the link lasts a whole number of hours. {{.Count}} is how many hours the link lasts (1 by default). It never blames the person (no \"you forgot\"): asking happens. It carries no text anyone typed. Blank lines separate paragraphs."
+one = "Hello,\n\nA new password was asked for the Homeganizr account of this email address. It happens: open the link to choose one. The link works once and expires in {{.Count}} hour.\n\nIf you didn't ask for it, there's nothing to do: your password stays as it is."
+other = "Hello,\n\nA new password was asked for the Homeganizr account of this email address. It happens: open the link to choose one. The link works once and expires in {{.Count}} hours.\n\nIf you didn't ask for it, there's nothing to do: your password stays as it is."
+
+["mail.password_reset.body_minutes"]
+description = "Body of the password reset email, above the link, when the operator made the link last a time that is not a whole number of hours. {{.Count}} is how many minutes the link lasts. Otherwise the same text as mail.password_reset.body_hours."
+one = "Hello,\n\nA new password was asked for the Homeganizr account of this email address. It happens: open the link to choose one. The link works once and expires in {{.Count}} minute.\n\nIf you didn't ask for it, there's nothing to do: your password stays as it is."
+other = "Hello,\n\nA new password was asked for the Homeganizr account of this email address. It happens: open the link to choose one. The link works once and expires in {{.Count}} minutes.\n\nIf you didn't ask for it, there's nothing to do: your password stays as it is."
+
+["mail.password_reset.link"]
+description = "Password reset email: the text of the link that opens the new-password screen."
+other = "Choose a new password"

@@ -29,3 +29,9 @@ func (r *CredentialRepository) FindByEmail(ctx context.Context, email string) (s
 func (r *CredentialRepository) GetByMember(ctx context.Context, memberID uuid.UUID) (store.Credential, error) {
 	return r.next.GetByMember(ctx, memberID)
 }
+
+// HoldVerifier passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *CredentialRepository) HoldVerifier(ctx context.Context, memberID uuid.UUID, passwordHash string) error {
+	return r.next.HoldVerifier(ctx, memberID, passwordHash)
+}

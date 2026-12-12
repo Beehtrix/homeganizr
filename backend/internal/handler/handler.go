@@ -30,6 +30,8 @@ type Handler struct {
 	membership    Membership
 	agents        Agents
 	households    Households
+	// passwordResets is the forgotten password flow; nil answers 503.
+	passwordResets PasswordResets
 }
 
 var _ gen.StrictServerInterface = (*Handler)(nil)

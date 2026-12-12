@@ -378,6 +378,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/password-reset-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a password reset link
+         * @description Public. Asks for an email with a link to choose a new password. The answer is 202 with no body and no information about the address: it is identical, in content and in time taken, whether or not the email belongs to a member, and whether or not a message was sent (an address with no account, a removed member, an address with only a waiting invite, or one on its cooldown get the same answer). Only a member's address is sent a message. The link works once and lasts one hour; a newer link replaces the earlier ones only once the mail server has accepted the new message. One address is sent at most one message a minute and five an hour. Rate limits apply per network address and per IPv6 network block and never depend on the email. A full delivery queue returns 503 whatever the email. Browser requests from another site or origin are refused before anything is done. The request does not read or change the session.
+         */
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose a new password with a reset link
+         * @description Public. Opening the reset link only renders the new-password screen; the person explicitly submits this POST with the opaque token from the link and the new password. The token is passed only in the request body. On success the link is used up, the member's password changes, every session of that member ends (their other open windows receive session.ended), and a new session is created for this browser. Agent tokens are left as they are. An unknown, used, replaced or expired link, and a link whose member has since been removed, all get the same answer. A valid session cookie prevents the reset and leaves the session and the link untouched: sign out and reopen the link. Browser requests from another site or origin are refused before anything is changed. Attempts are limited per network address, per IPv6 network block and per link. The sign-in pause for wrong passwords is neither counted nor cleared by this request.
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/household": {
         parameters: {
             query?: never;
@@ -1146,6 +1186,22 @@ export interface components {
              */
             password: string;
         };
+        PasswordResetRequest: {
+            /** @description The email the member signs in with. Only its shape is checked; the answer never says whether it belongs to a member. */
+            email: string;
+        };
+        PasswordResetCompletion: {
+            /**
+             * Format: password
+             * @description Opaque single-use token from the reset link.
+             */
+            token: string;
+            /**
+             * Format: password
+             * @description The new password: at least 10 characters, counted as characters and not bytes, with no other rule. A shorter one is refused with 422 and code password_too_short.
+             */
+            password: string;
+        };
         /** @description What the household has to do now. Only open occurrences: nothing that was done, discarded or replaced. */
         Now: {
             /**
@@ -1641,6 +1697,15 @@ export interface components {
         };
         /** @description Invite emails cannot be accepted for delivery right now, or other requests are adding people to the household and this one could not take its turn within a few seconds (code unavailable). Nothing was changed: try again shortly. */
         InviteUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Password reset emails cannot be accepted for delivery right now, or the request could not complete in time (code unavailable). The answer is the same whatever the email. Nothing was changed: try again shortly. */
+        PasswordResetUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2602,6 +2667,129 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["MembersBusy"];
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted. No body and no session cookie, whatever the address. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request does not match the contract (code invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The browser says the request comes from another site or origin (code cross_origin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The email is not written as an email address (code invalid_email). Only the shape is checked; the message is translated. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["PasswordResetUnavailable"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetCompletion"];
+            };
+        };
+        responses: {
+            /** @description The password is changed and the member is signed in. */
+            201: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description The request does not match the contract (code invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The browser says the request comes from another site or origin (code cross_origin). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The browser is already signed in (code password_reset_already_signed_in). The existing session and the link remain as they were. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The link cannot be used (code password_reset_link_unusable): unknown, used, replaced or too old, or its member has been removed. One translated message for every reason. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The password is shorter than 10 characters (code password_too_short). The link stays usable. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["PasswordResetUnavailable"];
         };
     };
     updateHousehold: {

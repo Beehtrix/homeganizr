@@ -912,3 +912,31 @@ other = "Una herramienta no puede desactivarse y activarse a la vez. No se ha ca
 
 ["error.unavailable.tool_check"]
 other = "Esta herramienta no está disponible en este momento. No se hizo nada. Inténtalo de nuevo en un momento."
+
+["error.password_reset.link_unusable"]
+other = "Este enlace ya no se puede usar. Pide uno nuevo."
+
+["error.password_reset.already_signed_in"]
+other = "Ya tienes una sesión abierta. Cierra sesión y vuelve a abrir el mismo enlace para elegir una contraseña nueva."
+
+["error.password_reset.delivery_unavailable"]
+other = "No pudimos aceptar tu solicitud en este momento. Espera un poco y vuelve a intentarlo."
+
+["error.too_many_requests.password_reset"]
+other = "Demasiados intentos. Espera un poco e inténtalo de nuevo."
+
+["mail.password_reset.subject"]
+other = "Elige una contraseña nueva para Homeganizr"
+
+["mail.password_reset.body_hours"]
+one = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} hora.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+many = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} horas.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+other = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} horas.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+
+["mail.password_reset.body_minutes"]
+one = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} minuto.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+many = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} minutos.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+other = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr de esta dirección de correo. Son cosas que pasan: abre el enlace para elegir una. El enlace funciona una sola vez y caduca en {{.Count}} minutos.\n\nSi no lo pediste, no tienes que hacer nada: tu contraseña sigue siendo la misma."
+
+["mail.password_reset.link"]
+other = "Elige una contraseña nueva"

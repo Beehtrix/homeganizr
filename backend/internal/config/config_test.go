@@ -241,3 +241,41 @@ func TestTheAppRoleNameIsAPlainIdentifier(t *testing.T) {
 		assert.ErrorContains(t, cfg.ValidateMigrate(), "migrate.app-role", bad)
 	}
 }
+
+// A password reset link lasts an hour by default, and only a whole number of
+// minutes from five minutes to a day; its limits must be positive.
+func TestPasswordResetSettings(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("HOMEGANIZR_DATABASE_URL", "postgres://env")
+	cfg, err := config.Load(newFlags(t))
+	require.NoError(t, err)
+	assert.Equal(t, config.PasswordResetsConfig{Lifetime: time.Hour, RequestLimit: 5, RequestNetworkLimit: 50, RecipientLimit: 5}, cfg.PasswordResets)
+
+	t.Setenv("HOMEGANIZR_PASSWORD_RESETS_LIFETIME", "90m")
+	cfg, err = config.Load(newFlags(t))
+	require.NoError(t, err)
+	assert.Equal(t, 90*time.Minute, cfg.PasswordResets.Lifetime)
+
+	for _, lifetime := range []string{"5m", "24h"} {
+		_, err := config.Load(newFlags(t, "--password-resets.lifetime", lifetime))
+		require.NoError(t, err, "the bound itself is allowed: %s", lifetime)
+	}
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"too short":          {[]string{"--password-resets.lifetime", "4m"}, "password-resets.lifetime must be a whole number of minutes"},
+		"too long":           {[]string{"--password-resets.lifetime", "25h"}, "password-resets.lifetime must be a whole number of minutes"},
+		"part of a minute":   {[]string{"--password-resets.lifetime", "10m30s"}, "password-resets.lifetime must be a whole number of minutes"},
+		"no lifetime":        {[]string{"--password-resets.lifetime", "0s"}, "password-resets.lifetime must be positive"},
+		"no requests":        {[]string{"--password-resets.request-limit", "0"}, "password-resets.request-limit must be positive"},
+		"no network":         {[]string{"--password-resets.request-network-limit", "0"}, "password-resets.request-network-limit must be positive"},
+		"no recipient mails": {[]string{"--password-resets.recipient-limit", "-1"}, "password-resets.recipient-limit must be positive"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Load(newFlags(t, c.args...))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.want)
+		})
+	}
+}

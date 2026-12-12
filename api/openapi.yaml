@@ -1011,6 +1011,151 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/MembersBusy"
+  # Forgotten password. Public, like household confirmation and invite
+  # acceptance; reserved for the app (x-mcp: false).
+  /api/v1/password-reset-requests:
+    post:
+      operationId: requestPasswordReset
+      x-same-origin: true
+      x-ignore-session: true
+      summary: Ask for a password reset link
+      description: >-
+        Public. Asks for an email with a link to choose a new password. The
+        answer is 202 with no body and no information about the address: it is
+        identical, in content and in time taken, whether or not the email
+        belongs to a member, and whether or not a message was sent (an address
+        with no account, a removed member, an address with only a waiting
+        invite, or one on its cooldown get the same answer). Only a member's
+        address is sent a message. The link works once and lasts one hour; a
+        newer link replaces the earlier ones only once the mail server has
+        accepted the new message. One address is sent at most one message a
+        minute and five an hour. Rate limits apply per network address and per
+        IPv6 network block and never depend on the email. A full delivery
+        queue returns 503 whatever the email. Browser requests from another
+        site or origin are refused before anything is done. The request does
+        not read or change the session.
+      tags: [session]
+      x-mcp: false
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+      responses:
+        "202":
+          description: >-
+            Accepted. No body and no session cookie, whatever the address.
+        "400":
+          description: The request does not match the contract (code invalid_request).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: >-
+            The browser says the request comes from another site or origin
+            (code cross_origin).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >-
+            The email is not written as an email address (code invalid_email).
+            Only the shape is checked; the message is translated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/PasswordResetUnavailable"
+  /api/v1/password-resets:
+    post:
+      operationId: resetPassword
+      x-check-session-only: true
+      summary: Choose a new password with a reset link
+      description: >-
+        Public. Opening the reset link only renders the new-password screen;
+        the person explicitly submits this POST with the opaque token from the
+        link and the new password. The token is passed only in the request
+        body. On success the link is used up, the member's password changes,
+        every session of that member ends (their other open windows receive
+        session.ended), and a new session is created for this browser. Agent
+        tokens are left as they are. An unknown, used, replaced or expired
+        link, and a link whose member has since been removed, all get the same
+        answer. A valid session cookie prevents the reset and leaves the
+        session and the link untouched: sign out and reopen the link. Browser
+        requests from another site or origin are refused before anything is
+        changed. Attempts are limited per network address, per IPv6 network
+        block and per link. The sign-in pause for wrong passwords is neither
+        counted nor cleared by this request.
+      tags: [session]
+      x-mcp: false
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetCompletion"
+      responses:
+        "201":
+          description: The password is changed and the member is signed in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "400":
+          description: The request does not match the contract (code invalid_request).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: >-
+            The browser says the request comes from another site or origin
+            (code cross_origin).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >-
+            The browser is already signed in (code
+            password_reset_already_signed_in). The existing session and the
+            link remain as they were.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: >-
+            The link cannot be used (code password_reset_link_unusable):
+            unknown, used, replaced or too old, or its member has been removed.
+            One translated message for every reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >-
+            The password is shorter than 10 characters (code
+            password_too_short). The link stays usable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/PasswordResetUnavailable"
   # The household's own settings. Reserved for the app (x-mcp: false), like the
   # household's limits on agents.
   /api/v1/household:
@@ -2128,6 +2273,15 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    PasswordResetUnavailable:
+      description: >-
+        Password reset emails cannot be accepted for delivery right now, or
+        the request could not complete in time (code unavailable). The answer
+        is the same whatever the email. Nothing was changed: try again shortly.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     MembersBusy:
       description: >-
         Other requests are adding people to the household, and this one could
@@ -2986,6 +3140,38 @@ components:
             The password the new member chooses: at least 10 characters,
             counted as characters and not bytes, with no other rule. A shorter
             one is refused with 422 and code password_too_short.
+          minLength: 1
+          maxLength: 256
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: >-
+            The email the member signs in with. Only its shape is checked; the
+            answer never says whether it belongs to a member.
+          minLength: 1
+          maxLength: 254
+    PasswordResetCompletion:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          format: password
+          description: Opaque single-use token from the reset link.
+          minLength: 1
+          maxLength: 256
+        password:
+          type: string
+          format: password
+          description: >-
+            The new password: at least 10 characters, counted as characters
+            and not bytes, with no other rule. A shorter one is refused with
+            422 and code password_too_short.
           minLength: 1
           maxLength: 256
     Now:

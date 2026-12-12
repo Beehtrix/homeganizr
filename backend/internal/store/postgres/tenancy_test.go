@@ -87,6 +87,7 @@ func pgCode(err error) string {
 const (
 	insufficientPrivilege = "42501"
 	codeUniqueViolation   = "23505"
+	checkViolation        = "23514"
 )
 
 func count(t *testing.T, ctx context.Context, q interface {

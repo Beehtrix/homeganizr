@@ -441,6 +441,15 @@ export const zAcceptInviteRequest = z.object({
     password: z.string().check(z.minLength(1), z.maxLength(256))
 });
 
+export const zPasswordResetRequest = z.object({
+    email: z.string().check(z.minLength(1), z.maxLength(254))
+});
+
+export const zPasswordResetCompletion = z.object({
+    token: z.string().check(z.minLength(1), z.maxLength(256)),
+    password: z.string().check(z.minLength(1), z.maxLength(256))
+});
+
 /**
  * An open occurrence on Now, with what its row shows.
  */
@@ -885,6 +894,15 @@ export const zAcceptInviteBody = zAcceptInviteRequest;
  * The person is now a member and is signed in.
  */
 export const zAcceptInviteResponse = zMe;
+
+export const zRequestPasswordResetBody = zPasswordResetRequest;
+
+export const zResetPasswordBody = zPasswordResetCompletion;
+
+/**
+ * The password is changed and the member is signed in.
+ */
+export const zResetPasswordResponse = zMe;
 
 export const zUpdateHouseholdBody = zUpdateHouseholdRequest;
 

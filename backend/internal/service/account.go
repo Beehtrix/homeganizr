@@ -123,6 +123,7 @@ const (
 	keyLimit              = "limit"
 	keyPauseMS            = "pause_ms"
 	keySweptConfirmations = "swept_confirmations"
+	keySweptResets        = "swept_password_resets"
 	keySweptSessions      = "swept_sessions"
 	keySweptThrottles     = "swept_throttles"
 	keySweptRateLimits    = "swept_rate_limits"
@@ -164,6 +165,8 @@ type AccountDeps struct {
 	RateLimits           store.RateLimitRepository
 	PendingConfirmations store.PendingConfirmationRepository
 	ConfirmationTx       ConfirmationTransactor
+	// PasswordResets is swept with the rest; nil sweeps none.
+	PasswordResets store.PasswordResetRepository
 	// HouseholdTx scopes household work to the context's tenant; IdentityTx
 	// runs the lookups made before a household is known.
 	HouseholdTx Transactor
@@ -491,12 +494,6 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		return SignedIn{}, ErrInvalidCredentials
 	}
 
-	// A right password: the pair starts again from zero, and the try is
-	// given back to the address and to the email.
-	if err := s.settle(ctx, keys, before, after, now, true); err != nil {
-		return SignedIn{}, err
-	}
-
 	token, tokenHash, err := newSessionToken()
 	if err != nil {
 		return SignedIn{}, err
@@ -512,6 +509,16 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		} else if err != nil {
 			return err
 		}
+		// The password may have been changed (a reset) since it was
+		// checked: the old password no longer opens a session, so the try
+		// is refused as for a wrong password. Holding the credential until
+		// commit makes a reset that starts now wait, and then end this
+		// session with the others.
+		if err := s.Credentials.HoldVerifier(ctx, cred.MemberID, cred.PasswordHash); errors.Is(err, store.ErrNotFound) {
+			return ErrInvalidCredentials
+		} else if err != nil {
+			return err
+		}
 		if err := s.Sessions.Create(ctx, store.Session{
 			TokenHash: tokenHash, MemberID: cred.MemberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
 		}); err != nil {
@@ -522,12 +529,40 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		return err
 	})
 	if err != nil {
+		// Refused here as for a wrong password (removed, or the password
+		// changed since it was checked), the try stays counted, as a wrong
+		// password's does. Any other failure (the database, the client
+		// gone) says nothing against the password: the try is given back.
+		if !errors.Is(err, ErrInvalidCredentials) {
+			s.settleRight(ctx, cred, keys, before, after, now)
+		}
 		return SignedIn{}, err
 	}
+	// The session is committed: the sign-in has succeeded, whatever becomes
+	// of giving the try back.
+	s.settleRight(ctx, cred, keys, before, after, now)
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "member signed in",
 		slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()))
 	return SignedIn{Me: me, Token: token}, nil
 }
+
+// settleRight settles a try whose password was right: the pair starts again
+// from zero, and the try is given back to the address and to the email. It
+// runs even when the client has gone away, within settleTimeout; a failure is
+// logged at Warn (the try then simply stays counted) and fails nothing.
+func (s *AccountService) settleRight(ctx context.Context, cred store.Credential, keys []throttleKeyed, before, after []store.Throttle, now time.Time) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	if err := s.settle(ctx, keys, before, after, now, true); err != nil {
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back",
+			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
+			observability.Err(err))
+	}
+}
+
+// settleTimeout bounds giving back a right password's try, which runs
+// whether or not the client is still there.
+const settleTimeout = 5 * time.Second
 
 // settle gives back a counted try whose password turned out right (right)
 // or was never checked because the hashing queue refused it. For a right
@@ -891,13 +926,14 @@ func (s *AccountService) load(ctx context.Context, memberID uuid.UUID, member *s
 
 // SweepResult is what one sweep deleted.
 type SweepResult struct {
-	Sessions, Throttles, RateLimits, Confirmations int64
+	Sessions, Throttles, RateLimits, Confirmations, PasswordResets int64
 }
 
 // sweepBatch is how many stale counters one sweep transaction deletes.
 const sweepBatch = 1000
 
-// Sweep deletes expired sessions and the counters that no longer count
+// Sweep deletes expired sessions, household confirmations and password
+// reset links, and the counters that no longer count
 // anything: a throttle untouched for ForgetAfter and not paused (its next
 // wrong try would start from zero anyway), a household-creation window that
 // is over. Each kind is deleted in its own transactions, the counters in
@@ -937,7 +973,7 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 		var n int64
 		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
 			var err error
-			n, err = s.RateLimits.DeleteStale(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow)), sweepBatch)
+			n, err = s.RateLimits.DeleteStale(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow, passwordResetWindow)), sweepBatch)
 			return err
 		})
 		if err != nil {
@@ -959,6 +995,21 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 			return SweepResult{}, err
 		}
 		r.Confirmations += n
+		if n < sweepBatch {
+			break
+		}
+	}
+	for s.PasswordResets != nil {
+		var n int64
+		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+			var err error
+			n, err = s.PasswordResets.DeleteExpired(ctx)
+			return err
+		})
+		if err != nil {
+			return SweepResult{}, err
+		}
+		r.PasswordResets += n
 		if n < sweepBatch {
 			break
 		}
@@ -1002,12 +1053,12 @@ func (w Sweeper) sweepOnce(ctx context.Context) {
 		log.LogAttrs(ctx, slog.LevelError, "sweeping expired sessions and counters failed", observability.Err(err))
 	default:
 		level := slog.LevelDebug
-		if r.Sessions+r.Throttles+r.RateLimits+r.Confirmations > 0 {
+		if r.Sessions+r.Throttles+r.RateLimits+r.Confirmations+r.PasswordResets > 0 {
 			level = slog.LevelInfo
 		}
 		log.LogAttrs(ctx, level, "expired sessions and counters swept",
 			slog.Int64(keySweptSessions, r.Sessions), slog.Int64(keySweptThrottles, r.Throttles), slog.Int64(keySweptRateLimits, r.RateLimits),
-			slog.Int64(keySweptConfirmations, r.Confirmations))
+			slog.Int64(keySweptConfirmations, r.Confirmations), slog.Int64(keySweptResets, r.PasswordResets))
 	}
 }
 

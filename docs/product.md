@@ -1,6 +1,6 @@
 # Homeganizr — product specification
 
-Status: Members can create or join a household, sign in, manage rooms and members, and use Now, Upcoming, All tasks and the task editor, pausing and deleting included. A member's agent can use the household with a personal access token ([[#Agent access]]). See [[#Screens in v1]] for the remaining scope.
+Status: Members can create or join a household, sign in, choose a new password from an emailed link, manage rooms and members, and use Now, Upcoming, All tasks and the task editor, pausing and deleting included. A member's agent can use the household with a personal access token ([[#Agent access]]). See [[#Screens in v1]] for the remaining scope.
 
 Homeganizr is a web app for running a house. Version 1 covers household tasks and their scheduling. The purpose is to get things done; the app never judges.
 
@@ -9,7 +9,7 @@ Homeganizr is a web app for running a house. Version 1 covers household tasks an
 1. **No blame.** Misses and discards are stored in the database and shown nowhere. No statistics, streaks, miss counts or guilt copy. A task that is past its date is shown plainly, without alarm styling.
 2. **Assignment is optional.** A task may be given to a person, a room, both or neither.
 3. **Scheduling flexibility comes first.** The schedule rules below are the heart of v1 and must be exact.
-4. **Deletion is final in the app** (owner's decision, 2026-12-08). When a member deletes a task or room, removes a member, or withdraws an invite, the database keeps the row with the time and who did it. The app and agents treat the row as absent, including in lists, counts and filters. There is no restore action. [[#Tokens|Agent token revocation]] also keeps the row and ends access. The member's own token list has the status described there. Housekeeping records such as sessions, throttles, rate-limit counters and expired confirmation links can be cleared from the database. See [[tenancy#Rooms]] and [[tenancy#Members and invites]].
+4. **Deletion is final in the app** (owner's decision, 2026-12-08). When a member deletes a task or room, removes a member, or withdraws an invite, the database keeps the row with the time and who did it. The app and agents treat the row as absent, including in lists, counts and filters. There is no restore action. [[#Tokens|Agent token revocation]] also keeps the row and ends access. The member's own token list has the status described there. Housekeeping records such as sessions, throttles, rate-limit counters and expired confirmation or password links can be cleared from the database. See [[tenancy#Rooms]] and [[tenancy#Members and invites]].
 
 ## Vocabulary
 
@@ -617,7 +617,7 @@ Members are managed on the House screen (see [[#Screens in v1]]), in its Members
 - **Removing a member** (main orchestrator) asks for confirmation, naming them. It cannot be undone. Their sign-in stops working. Open windows with a live connection go straight to sign-in. A window still connecting returns to sign-in when it rechecks the session ([[#Live updates]]). Their tasks keep going, assigned to nobody. Nothing they did is shown differently, and nothing about past work is listed ([[#Principles]], principle 1). Their email is free again: they can be invited again, as a new member.
 - **Live.** A member who joins or is removed appears on, or leaves, every open House screen and the task editor's person choice without a reload; the owner's list of waiting invites follows too.
 - **Agents.** The member list has a generated MCP tool. Invitations, removals and household signup stay in the app because they control who can sign in or send mail outside the household. A member's agent can read the member list with a token ([[#Agent access]]).
-- **Not in this slice:** changing a member's name or colour, and forgotten passwords ("Forgotten password: reset link by email"). The owner marker and the household's settings are in [[#The household]].
+- **Not in this slice:** changing a member's name or colour. Forgotten passwords are in [[#Forgotten password]]. The owner marker and the household's settings are in [[#The household]].
 
 ```mermaid
 stateDiagram-v2
@@ -665,9 +665,45 @@ What belongs to the household as a whole is in one panel on House, "Household", 
 - **Wrong email or password** shows one plain note, the same whether the email exists or not: "That email and password don't go together. Check them and try again."
 - **Too many wrong tries** (owner chose "slow down, never lock"; details set by the orchestrator after the security review, 2026-12-05). Wrong tries are counted for one email from one network address together, so a stranger guessing at someone's email does not hold that person up on their own connection. After 5 wrong tries in a row, further tries are refused for 1 minute; once that pause is over, each further wrong try starts the next pause, doubled: 2, 4, 8, then 15 minutes at most. A right password, or an hour without a wrong try, starts the count again. Separately, 20 wrong tries from one network address, whatever the emails, pause that address, and 50 wrong tries for one email in an hour from anywhere pause that email. The note is plain: "Too many tries. Wait a little and try again." The same wait note is the answer in three rarer cases: 200 wrong tries in an hour from one IPv6 network block pause that block; when the counters themselves are full, a sign-in from a network or for an email not seen in the last hour is told how long to wait for the next clean-up, up to an hour; and when too many sign-ins arrive at once, the extra ones are told to wait. An account is never locked for good. What remains, stated plainly: someone who keeps sending wrong passwords for one email from many network addresses can keep that email from signing in on a new device for as long as they keep going. Devices already signed in keep working. Remembering trusted devices would remove this; it is not in v1.
 - **Invites.** The owner adds a member by name and email. The app sends a single-use invite to that address. The new member sets their password through the link. Redeeming it confirms the address it was sent to. The rules are in [[#Members and invites]].
-- **Forgotten passwords.** The app will send a single-use reset link to the member's email when password reset is built. It is its own issue, "Forgotten password: reset link by email".
+- **Forgotten passwords.** The sign-in screen offers "Forgot your password?". The app sends a single-use link to the member's email, and the link opens a screen to choose a new password. The rules are in [[#Forgotten password]].
 
 How the confirmation request becomes a signed-in household is in [[tenancy#Household email confirmation]].
+
+### Forgotten password
+
+A member who no longer knows their password gets back in by email. Orchestrator's decisions, 2026-12-12, unless marked otherwise; the link follows [[#Joining and signing in|email confirmation]] and [[#Members and invites|invites]].
+
+- **Asking.** The sign-in screen has one line under the form, "Forgot your password?". It opens a screen with one field, the email, and one key, "Send the link". An email already typed on the sign-in screen is carried over. The wording never blames: it happens.
+- **One answer, whatever the email** (owner's rule). After sending, the screen says: "If that email has an account, a link to choose a new password is on its way. It works for 1 hour." It says the same, and takes the same time, whether the email belongs to a member or not. An address written in a way no email can be is refused before that, as on every form. The screen offers "Back to sign in" and "Send it again". A browser that is already signed in is taken to Now instead of this screen.
+- **Who gets mail.** Only a member's address. Nothing is sent to an address that has no account, to a person who was removed from their household, or to an address with an invite still waiting (they have no password yet: the invite link is their way in).
+- **The email** is written in the member's own saved language. It says that a new password was asked for this address, carries one link, says how long the link works, and says that if they did not ask, there is nothing to do: the password stays as it is. It holds no text anyone typed.
+- **The link** works once and lasts 1 hour. It is shorter than a [[#Joining and signing in|confirmation link]] (24 hours) or an [[#Members and invites|invite]] (7 days) because it opens an account that already holds a household's data, and because the member is waiting for it. An email belongs to one member across the deployment, so a link always means exactly one member.
+- **Choosing the new password.** The link opens a screen that asks for the new password and nothing else, with the same rule as everywhere ([[#Joining and signing in]], "Passwords"), stated before the person types. Saving it signs the member in on that device and opens Now. The old password stops working.
+- **Any other link stops working.** If the member had asked several times, saving a new password with one link ends the others.
+- **Every other device is signed out.** Saving the new password ends every session of that member; open windows elsewhere go to sign-in ([[#Live updates]]). Only the device that used the link is signed in.
+- **Agent tokens stay** (owner's recommendation). They are separate credentials, not derived from the password. The member sees and revokes them on the House screen ([[#Agent access]]).
+- **A link that can't be used.** Unknown, used, replaced or too old: one plain screen, the same for all, "This link can't be used any more.", one line saying that a link works once and for 1 hour, and a key to ask for a new one. As for an invite, the app learns that a link can't be used only when the new password is sent, so the form shows first. 
+- **A browser that is already signed in** never gets the form, whatever the link: the screen says so and offers "Open signed-in account", as for confirming a household. Nothing changes, and the link stays usable after signing out.
+- **Asking again.** A newer link replaces the earlier ones only once the mail server has accepted the new message (owner's rule, as for invites). If that mail fails, the earlier link keeps working until its own hour is over.
+- **How often.** One address gets at most one such email a minute and 5 an hour; past that nothing is sent and the screen answers as always, so nothing is learnt about the address. One network address can ask 5 times an hour, and one IPv6 network block 50 times; past that the answer is the plain wait note, "Too many tries. Wait a little and try again.", whatever the email. Tries at saving a new password with a link are limited like tries at confirming a household.
+- **The sign-in pause** ([[#Joining and signing in]], "Too many wrong tries") is left alone. Asking for a link and using one neither count as sign-in tries nor clear any count: the counts run out on their own. A member who uses a link is signed in by it, so a pause on their email does not hold them up. This also softens the limit stated there: someone whose email is kept paused by a stranger can still get in on a new device by asking for a link.
+- **Agents.** None of this is a tool: it stays in the app, like sign-in ([[#What an agent can do]]).
+- **What remains, stated plainly.** The new-password screen does not say whose account the link is for: the app learns nothing from a link until the password is sent. Someone could mail a person a link to an account of their own; that person would set a password and land in a household that is not theirs. They gain nothing of the person's, and the screen after it is plainly someone else's household. Accepted after the security review.
+- **Not in this slice:** changing a password while signed in, changing the email, trusted devices, and a message telling the member that their password was changed.
+
+```mermaid
+flowchart TD
+    SignIn[Sign in] -- Forgot your password? --> Ask[Enter the email]
+    Ask --> Same[The same answer, whatever the email]
+    Same -. only if a member has that email .-> Mail[Email with a link, good for 1 hour]
+    Mail --> New[Choose a new password]
+    New -- saved --> Now[Signed in on this device, on Now]
+    New -- link used, replaced or too old --> Gone[This link can't be used any more]
+    Gone -- ask for a new one --> Ask
+    Now -.-> Others[Every other device is signed out]
+```
+
+How this is built is in [[tenancy#Password reset]].
 
 ## Live updates
 
@@ -699,6 +735,7 @@ How this is built, with the messages sent and a diagram of the path of a change,
 | Task editor | Create and edit a task: title, notes, schedule, optional [[#Time of day\|time of day]], miss policy, person, room. Restates the schedule in a plain sentence and [[#Next dates in the editor\|previews the next three dates]]. Built for all three kinds of task ([[#The editor, for a one-off task]], [[#Tasks that repeat after completion]], [[#Tasks that repeat on the calendar, and auto-discard]]), with [[#Done before\|completion history]], pause and delete ([[#All tasks]]). |
 | House | Manage the list of rooms (see [[#Rooms]]) and the household's members, with the owner marked. "Household" holds the household's time zone and its limits for agents, changed by the owner and read by everyone ([[#The household]]). Each member also chooses their own language and [[#Time format\|time format]] here. The last section, "Agents", holds the member's own tokens ([[#Agent access]]). The sections come in that order: rooms, members, household, language, time format, agents. All six are built; members and invites follow [[#Members and invites]]. |
 | Join a household | Opened from an invite email: set a password and become a member ([[#Members and invites]]). |
+| Forgot your password | Opened from sign-in: ask for a link by email, then choose a new password from the link ([[#Forgotten password]]). |
 | Crash recovery | When the app fails to render, it apologizes in the current language and offers to reload this page or go back to Now. The person chooses when to try either action. See [[frontend#Crash recovery]]. |
 
 Phone and computer layouts carry equal weight.

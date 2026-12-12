@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { ServerMessage } from "../../api/serverMessage";
 import { Button } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
@@ -24,6 +24,7 @@ export function SignInScreen() {
   const form = useRef<HTMLFormElement>(null);
   const [showPassword, setShowPassword] = useState(false);
   const { note, noteKey, noteId, show, clear, about } = useNote<Note>();
+  const navigate = useNavigate();
   const signIn = useSignIn();
   const once = useCookieRequest(); // one press, one request; confirmation also uses this slot
   const creationOpen = useHouseholdCreation().data?.open === true;
@@ -33,6 +34,16 @@ export function SignInScreen() {
 
   function focusField(name: "email" | "password") {
     (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.focus();
+  }
+
+  /** The email typed here goes along in memory (router state), never in the address. */
+  function openForgotPassword(event: MouseEvent<HTMLAnchorElement>) {
+    // A modified or non-primary click is the browser's own (new tab, new window): the plain link is followed.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const typed = form.current?.elements.namedItem("email");
+    const email = typed instanceof HTMLInputElement ? typed.value.trim() : "";
+    void navigate("/forgot-password", { state: email ? { email } : null });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -114,6 +125,16 @@ export function SignInScreen() {
         </Button>
       </div>
     </form>
+
+    <p className={styles.forgot}>
+      <Link
+        className={styles.link}
+        to="/forgot-password"
+        onClick={openForgotPassword}
+      >
+        {t("screens.signIn.forgot")}
+      </Link>
+    </p>
 
     <p className={styles.help}>{t("screens.signIn.help")}</p>
     {creationOpen ? (

@@ -340,6 +340,19 @@ const (
 	MailInviteExistingAccountBody MessageID = "mail.invite_existing_account.body"
 )
 
+// Forgotten password.
+const (
+	ErrorPasswordResetLink     MessageID = "error.password_reset.link_unusable"
+	ErrorPasswordResetSignedIn MessageID = "error.password_reset.already_signed_in"
+	ErrorPasswordResetDelivery MessageID = "error.password_reset.delivery_unavailable"
+	ErrorPasswordResetTooMany  MessageID = "error.too_many_requests.password_reset"
+
+	MailPasswordResetSubject     MessageID = "mail.password_reset.subject"
+	MailPasswordResetBodyHours   MessageID = "mail.password_reset.body_hours"
+	MailPasswordResetBodyMinutes MessageID = "mail.password_reset.body_minutes"
+	MailPasswordResetLink        MessageID = "mail.password_reset.link"
+)
+
 // Agent access: access tokens, the household's limits, and the agent
 // endpoint's refusals.
 const (

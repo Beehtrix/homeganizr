@@ -9,7 +9,7 @@ This folder is an [Obsidian](https://obsidian.md) vault: open `docs/` as a vault
 | [[product\|Product specification]] | What the app does, the scheduling rules, the screens. |
 | [[design-brief\|Design brief]] | The arcade look, its tokens and its constraints. |
 | [[architecture\|Architecture]] | Requirements, backend layers, stack and repository layout. |
-| [[tenancy\|Household data and tenancy]] | Database isolation, rooms, sessions and invites. |
+| [[tenancy\|Household data and tenancy]] | Database isolation, rooms, sessions, password reset and invites. |
 | [[scheduling\|Scheduling and storage]] | Task transactions, the scheduling engine and the roll-forward job. |
 | [[frontend\|Frontend architecture]] | Theming, query state and screen behaviour. |
 | [[live-updates\|Live updates over WebSocket]] | Event delivery, connection lifetime and reconnects. |

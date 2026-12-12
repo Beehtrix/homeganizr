@@ -54,6 +54,10 @@ func appConfig(httpCfg config.HTTPConfig) config.Config {
 		Rooms:      config.RoomsConfig{WriteRatePerMinute: 6000, WriteBurst: 1000},
 		Tasks:      config.TasksConfig{WriteRatePerMinute: 6000, WriteBurst: 1000, UndoWindow: service.DefaultUndoWindow, RollForwardInterval: time.Minute},
 		Invites:    config.InvitesConfig{Lifetime: 7 * 24 * time.Hour, HouseholdMailLimit: 20},
+		PasswordResets: config.PasswordResetsConfig{
+			Lifetime: service.DefaultPasswordResetLifetime, RequestLimit: service.DefaultPasswordResetRequestLimit,
+			RequestNetworkLimit: service.DefaultPasswordResetRequestNetworkLimit, RecipientLimit: service.DefaultPasswordResetRecipientLimit,
+		},
 		AgentTokens: config.AgentTokensConfig{
 			FailureLimit: service.DefaultAgentTokenFailureLimit, FailureNetworkLimit: service.DefaultAgentTokenFailureNetworkLimit,
 			WriteRatePerMinute: 6000, WriteBurst: 1000, CreationLimit: service.DefaultAgentTokenCreationLimit,
@@ -127,6 +131,13 @@ func newAppStackHashing(t *testing.T, cfg config.Config, hashing func(int, int, 
 
 func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, int, int) service.PasswordConfig, mailbox capturedMail) appStack {
 	t.Helper()
+	return newAppStackSending(t, cfg, hashing, mailbox, mailbox)
+}
+
+// newAppStackSending is the app stack whose delivery worker sends through
+// sender; mailbox is what the stack's tests read (sender may deliver to it).
+func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, int) service.PasswordConfig, mailbox capturedMail, sender service.ConfirmationSender) appStack {
+	t.Helper()
 	adminURL, appURL := testdb.Migrated(t)
 	logger, rec := logtest.New(t)
 	ctx := observability.WithLogger(t.Context(), logger)
@@ -155,7 +166,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 	a, err := wireApp(ctx, wiring{
 		pool: pool, health: p, cfg: cfg, reg: m.Registerer(), version: "t", now: c.Now, hashing: hashing,
 		liveChecks: checks.Ticker, livePings: pings.Ticker,
-		confirmationSender: mailbox, publicOrigin: "https://web.example.test",
+		confirmationSender: sender, publicOrigin: "https://web.example.test",
 	})
 	require.NoError(t, err)
 	mailCtx, stopMail := context.WithCancel(ctx)
@@ -206,7 +217,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 			other, err := wireApp(ctx, wiring{
 				pool: pool, health: &pinger{}, cfg: cfg, reg: observability.NewMetrics().Registerer(), version: "t", now: c.Now, hashing: hashing,
 				liveChecks: eventstest.NewTicks().Ticker, livePings: eventstest.NewTicks().Ticker,
-				confirmationSender: mailbox, publicOrigin: "https://web.example.test",
+				confirmationSender: sender, publicOrigin: "https://web.example.test",
 			})
 			require.NoError(t, err)
 			return other.rollForwarder

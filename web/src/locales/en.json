@@ -304,7 +304,8 @@
       "unavailable": "Sign-in is not available right now. Try again in a moment.",
       "help": "New here? Ask someone in your household to add you on the House screen. They will send you a link to set your password.",
       "startPrompt": "Starting a household of your own?",
-      "startLink": "Start a new household"
+      "startLink": "Start a new household",
+      "forgot": "Forgot your password?"
     },
     "create": {
       "kicker": "New game",
@@ -355,6 +356,28 @@
       "unusableIntro": "Ask the person who invited you to send it again.",
       "signIn": "Sign in",
       "unavailable": "We couldn’t add you right now. Try again in a moment."
+    },
+    "forgot": {
+      "title": "Forgot your password?",
+      "intro": "It happens. Enter the email you sign in with and we’ll send you a link to choose a new one.",
+      "submit": "Send the link",
+      "missing": "Enter your email so we know where to send the link.",
+      "unavailable": "We couldn’t send that right now. Try again in a moment.",
+      "sentTitle": "Check your inbox",
+      "sent": "If that email has an account, a link to choose a new password is on its way. It works for 1 hour.",
+      "backToSignIn": "Back to sign in",
+      "again": "Send it again"
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "password": "New password",
+      "submit": "Save and sign in",
+      "alreadySignedIn": "You’re already signed in. Sign out and reopen the same link to choose a new password.",
+      "openAccount": "Open signed-in account",
+      "unusableTitle": "This link can’t be used any more.",
+      "unusableIntro": "A link works once, and for 1 hour. Ask for a new one and it will be on its way.",
+      "newLink": "Ask for a new link",
+      "unavailable": "We couldn’t save your password right now. Try again in a moment."
     }
   },
   "time": {
