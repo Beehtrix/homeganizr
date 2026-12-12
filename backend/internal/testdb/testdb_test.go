@@ -2,6 +2,8 @@ package testdb
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"os"
@@ -20,21 +22,48 @@ import (
 
 const childEnv = "HOMEGANIZR_TESTDB_CHILD"
 
-// TestChildNew is the child: it only does something when a parent runs it.
-func TestChildNew(t *testing.T) {
-	if os.Getenv(childEnv) != "1" {
-		t.Skip("only run by the tests that check New's refusals")
+// TestMain turns a run started by child into the child: the one test it runs
+// calls New and nothing else, so the suite has no test that only skips.
+func TestMain(m *testing.M) {
+	if os.Getenv(childEnv) == "1" {
+		testing.Main(
+			func(_, _ string) (bool, error) { return true, nil },
+			[]testing.InternalTest{{Name: "ChildNew", F: func(t *testing.T) { New(t) }}},
+			nil, nil)
+		return
 	}
-	New(t)
+	os.Exit(m.Run())
 }
 
-// child runs TestChildNew with the given environment and returns its output
+// randomHex returns a random string, for role names and passwords that must
+// not collide between concurrent runs or be guessable.
+func randomHex(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 8)
+	_, err := rand.Read(b)
+	require.NoError(t, err)
+	return hex.EncodeToString(b)
+}
+
+// throwawayRole creates a role named hz_testdb_<kind>_<random> with the given
+// attributes and drops it when the test ends, failed or not. It returns the
+// name.
+func throwawayRole(ctx context.Context, t *testing.T, super *pgx.Conn, kind, attrs string) string {
+	t.Helper()
+	role := "hz_testdb_" + kind + "_" + randomHex(t)
+	t.Cleanup(func() { _, _ = super.Exec(context.WithoutCancel(ctx), "DROP ROLE IF EXISTS "+role) })
+	_, err := super.Exec(ctx, "CREATE ROLE "+role+" "+attrs)
+	require.NoError(t, err)
+	return role
+}
+
+// child runs New in a child process with the given environment and returns its output
 // and whether it exited successfully.
 func child(ctx context.Context, t *testing.T, env ...string) (string, bool) {
 	t.Helper()
 	exe, err := os.Executable()
 	require.NoError(t, err)
-	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestChildNew$", "-test.v")
+	cmd := exec.CommandContext(ctx, exe, "-test.v")
 	cmd.Env = append(os.Environ(), append([]string{childEnv + "=1", "CI="}, env...)...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -76,14 +105,10 @@ func TestNewRefusesAPrivilegedOwnerBeforeCreatingADatabase(t *testing.T) {
 	ctx := t.Context()
 	for name, attrs := range map[string]string{"superuser": "SUPERUSER", "bypassrls": "BYPASSRLS"} {
 		t.Run(name, func(t *testing.T) {
-			role := "hz_testdb_priv_" + name
-			_, err := super.Exec(ctx, "DROP ROLE IF EXISTS "+role)
-			require.NoError(t, err)
-			_, err = super.Exec(ctx, "CREATE ROLE "+role+" LOGIN PASSWORD 'x' "+attrs)
-			require.NoError(t, err)
-			t.Cleanup(func() { _, _ = super.Exec(context.WithoutCancel(ctx), "DROP ROLE IF EXISTS "+role) })
+			// NOLOGIN, no password: the helper refuses the role from pg_roles and never connects as it.
+			role := throwawayRole(ctx, t, super, name, "NOLOGIN "+attrs)
 
-			out, ok := child(ctx, t, EnvOwnerURL+"="+withUser(t, superURL, role, "x"))
+			out, ok := child(ctx, t, EnvOwnerURL+"="+withUser(t, superURL, role, "unused"))
 			assert.False(t, ok, "the test fails:\n%s", out)
 			assert.Contains(t, out, "the owner role")
 			assert.NotContains(t, out, "SKIP")
@@ -116,15 +141,11 @@ func TestNewSkipsOnlyWhenTheOwnerRoleDoesNotExist(t *testing.T) {
 func TestNewFailsWhenTheDatabaseCannotBeCreated(t *testing.T) {
 	super, superURL := superConn(t)
 	ctx := t.Context()
-	const role = "hz_testdb_no_createdb"
-	_, err := super.Exec(ctx, "DROP ROLE IF EXISTS "+role)
-	require.NoError(t, err)
-	_, err = super.Exec(ctx, "CREATE ROLE "+role+" LOGIN PASSWORD 'x' NOSUPERUSER NOCREATEDB")
-	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = super.Exec(context.WithoutCancel(ctx), "DROP ROLE IF EXISTS "+role) })
+	password := randomHex(t)
+	role := throwawayRole(ctx, t, super, "no_createdb", "LOGIN PASSWORD '"+password+"' NOSUPERUSER NOCREATEDB")
 
 	// The "superuser" of the child cannot create databases; the owner is the real one.
-	out, ok := child(ctx, t, EnvSuperuserURL+"="+withUser(t, superURL, role, "x"))
+	out, ok := child(ctx, t, EnvSuperuserURL+"="+withUser(t, superURL, role, password))
 	assert.False(t, ok, "the test fails:\n%s", out)
 	assert.NotContains(t, out, "--- SKIP")
 	assert.True(t, strings.Contains(out, "create the test database"), out)

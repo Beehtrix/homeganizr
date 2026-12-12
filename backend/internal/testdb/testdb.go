@@ -150,13 +150,15 @@ func requireUnprivilegedRole(t *testing.T, ctx context.Context, super *pgx.Conn,
 var announceMissingOwner sync.Once
 
 // missingOwner skips the test (fails it in CI) because the owner role does not
-// exist on the server, and says so loudly once per test process: the whole
-// suite is skipped until `mise run db:up` creates it.
+// exist on the server. The skip reason carries the fix; the banner on stderr
+// repeats it once per test process, for a reader of the raw output: under a
+// plain `go test ./...` a passing package prints only "ok" and the banner is
+// not shown, while gotestsum shows it with the skipped tests.
 func missingOwner(t *testing.T, owner string, cause error) {
 	t.Helper()
 	msg := fmt.Sprintf("the migration role %q does not exist on this PostgreSQL (a volume from before the roles were split): run `mise run db:up`", owner)
 	announceMissingOwner.Do(func() {
-		//nolint:forbidigo // a test helper, outside the app: this must be seen even without -v
+		//nolint:forbidigo // a test helper, outside the app: a notice for the terminal
 		fmt.Fprintf(os.Stderr, "\n*** testdb: %s. Every test that needs a database is SKIPPED until you do. ***\n\n", msg)
 	})
 	if cause != nil {

@@ -417,9 +417,9 @@ func TestAgentTokenTableRules(t *testing.T) {
 		return nil
 	}))
 	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_at = NULL, revoked_by = NULL WHERE id = $1`, tok.ID)
-	assert.Equal(t, "23514", pgCode(err), "a constraint, so not even a superuser can undo it")
+	assert.Equal(t, "23514", pgCode(err), "a trigger raising check_violation, so not even a superuser can undo it")
 	_, err = d.superuser.Exec(ctx, `UPDATE agent_tokens SET revoked_by = $2 WHERE id = $1`, tok.ID, third)
-	assert.Equal(t, "23514", pgCode(err), "who revoked it: not even a superuser can change it")
+	assert.Equal(t, "23514", pgCode(err), "who revoked it: the same trigger, so not even a superuser can change it")
 
 	// Removing the member, as the app does (the application role, in a
 	// household transaction), ends their tokens; the household's other

@@ -43,14 +43,19 @@ func TestTheMigrationRoleIsNotASuperuserAndTheTablesAreBoundByTheirPolicies(t *t
 	assert.NotEqual(t, super.User.Username(), user, "and not the bootstrap superuser")
 
 	// Everything the migrations made belongs to that role: the tables (and their sequences and views), and the
-	// functions, whose SECURITY DEFINER runs as it.
+	// functions, whose SECURITY DEFINER runs as it, and the types (enums, domains, ranges, and composites that are
+	// not a table's row type).
 	var strangers int
 	require.NoError(t, d.superuser.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = $1))
 		+ (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-			WHERE n.nspname = 'public' AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = $1))`, user).Scan(&strangers))
-	assert.Zero(t, strangers, "every table and function of the schema is owned by the migration role")
+			WHERE n.nspname = 'public' AND p.proowner <> (SELECT oid FROM pg_roles WHERE rolname = $1))
+		+ (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+			WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r', 'c')
+			AND (t.typtype <> 'c' OR (SELECT c.relkind FROM pg_class c WHERE c.oid = t.typrelid) = 'c')
+			AND t.typowner <> (SELECT oid FROM pg_roles WHERE rolname = $1))`, user).Scan(&strangers))
+	assert.Zero(t, strangers, "every table, function and type of the schema is owned by the migration role")
 	var definers int
 	require.NoError(t, d.superuser.QueryRow(ctx, `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'public' AND p.prosecdef`).Scan(&definers))
