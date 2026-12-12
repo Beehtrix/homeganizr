@@ -15,7 +15,7 @@ Forced row-level security filters household data, including in queries run by a 
 
 ### Why the migration user should not be a superuser
 
-The migrations create a few functions that run with their owner's rights: the clean-up of expired sessions, confirmations and password reset links, and the search for households whose tasks need rolling forward. Each relies on a policy written for the owner. When the owner is an ordinary role, PostgreSQL applies those policies, and the functions can do exactly what they allow. When the owner is a superuser, PostgreSQL skips every policy, and a mistake in one goes unnoticed.
+The migrations create functions that run with their owner's rights. Some of them rely on policies written for the owner: the clean-up of expired sessions, confirmations and password reset links, the search for households whose tasks need rolling forward, and the functions that create, use and retire password reset links and remove a member ([[tenancy#The roles in tests and development]] has the list). When the owner is an ordinary role, PostgreSQL applies those policies, and the functions can do exactly what they allow. When the owner is a superuser, PostgreSQL skips every policy, and a mistake in one goes unnoticed.
 
 **This is the setup the tests run against.** Every test database, on a developer's machine and in CI, belongs to a migration user that is not a superuser, and is migrated by it ([[tenancy#The roles in tests and development]]). A deployment that follows the recommendation runs what was tested. A deployment whose migration user is a superuser runs a combination no test covers: it works today, since the policies are in place, but nothing would show a policy that is missing there.
 
@@ -76,12 +76,12 @@ Run as the migration user, the same query should return `f` in every column too.
 
 A deployment migrated by the admin user keeps working. To move it to an ordinary migration user, back the database up, stop `serve`, and as the admin:
 
-1. Create the migration user as above.
+1. Create the migration user as above. Run every statement of this procedure with `SET search_path = pg_catalog, pg_temp;` first, so that nothing in `public` can stand in for a built-in function while the admin is connected.
 2. Give it the database, the `public` schema, and every table, sequence, function and type in that schema (`ALTER … OWNER TO`). Do not use `REASSIGN OWNED`: the admin also owns the server's own databases.
 3. Re-point the policies that name the admin. The policies for the owner's functions were created `TO CURRENT_USER`, and PostgreSQL stored the role that ran the migration, so each must be changed with `ALTER POLICY … TO` the new user. `SELECT policyname, tablename, roles FROM pg_policies` lists them.
 4. Point `HOMEGANIZR_MIGRATE_DATABASE_URL` at the new user and run `homeganizr migrate status`.
 
-`ops/postgres/handover.sql` does steps 2 and 3 in one transaction for the development database, reading the objects from the catalog. It is written for development and is run there on every start; read it before using it elsewhere. It does not cover objects outside `public`, extensions or default privileges, none of which the migrations create.
+`ops/postgres/handover.sql` does steps 2 and 3 in one transaction for the development database, reading the objects from the catalog. It is written for development and is run there on every start; read it before using it elsewhere. [[development#Database roles]] lists what it moves and what it leaves. Everything the migrations create is among what it moves.
 
 ## Mail server
 

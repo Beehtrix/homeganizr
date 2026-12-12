@@ -29,7 +29,7 @@ One deployment serves many households from one database. A self-hosted install i
 
 ### The roles in tests and development
 
-**Every test database, on a developer's machine and in CI, is owned and migrated by a role that is not a superuser** (owner's decision, 2026-12-12). PostgreSQL lets a superuser skip row-level security entirely, even when it is forced; a table owner that is not a superuser is bound by it. The functions the migrations own (the sweeps of expired sessions, confirmations and password reset links, and the roll-forward discovery) run as the owner and depend on policies written for it, `TO CURRENT_USER` at migration time. With a superuser as owner, a sweep whose policy is missing passes every test and then deletes nothing in a deployment set up as [[deployment#Database users]] recommends. With an ordinary owner the same mistake fails a test.
+**Every test database, on a developer's machine and in CI, is owned and migrated by a role that is not a superuser** (owner's decision, 2026-12-12). PostgreSQL lets a superuser skip row-level security entirely, even when it is forced; a table owner that is not a superuser is bound by it. The functions the migrations own run as the owner, and several depend on policies written for it, `TO CURRENT_USER` at migration time (the table below). With a superuser as owner, a sweep whose policy is missing passes every test and then deletes nothing in a deployment set up as [[deployment#Database users]] recommends. With an ordinary owner the same mistake fails a test.
 
 Three roles exist wherever tests run:
 
@@ -50,9 +50,21 @@ flowchart LR
 ```
 
 - The bootstrap role is the only superuser and is used for nothing a deployment does with its migration or application user. In the Go tests it is reached only through `testdb.SuperuserURL`, so a test cannot mistake it for the migration role. Anything that stands in for the owner (running migrations, calling a sweep, `serve` refusing the migration role) uses the real migration role.
-- The test helper refuses to create a database if the migration role is a superuser or can bypass row-level security, so the setup cannot quietly go back.
-- `backend/internal/store/postgres/owner_rls_test.go` proves the point. One test checks that the migration role has no elevated attribute, owns every table and function, cannot see a member row and cannot insert a household. The other runs each owner sweep twice on a fresh database: with its owner policies it takes the one expired row; with those policies dropped it takes nothing and leaves every row in place.
+- The test helper checks the migration role first and refuses to create a database if that role is a superuser or can bypass row-level security, so the setup cannot quietly go back.
+- `backend/internal/store/postgres/owner_rls_test.go` proves the point, in four tests:
+  - The migration role has no elevated attribute, owns every table and function, cannot see a member row and cannot insert a household.
+  - Each sweep and the roll-forward discovery runs twice on a fresh database. With its owner policies a sweep takes the one expired row and the discovery returns the one household that is due; with those policies dropped the sweep takes nothing and the discovery returns none.
+  - The password reset functions run with and without the `password_resets_owner_*` policies, and stop working without them.
+  - Every function in `public` that runs with its owner's rights is read from the catalog and compared with a table in the test file, `definerCoverage`, that says how each is covered. **A new owner-run function fails this test until it is added to that table**, so its policies cannot go untested by oversight.
 - The development database follows the same roles. A database created before this rule belonged to the bootstrap superuser; `mise run db:up` hands it to the migration role and keeps its data ([[development#Database roles]]).
+
+What each owner-run function relies on, as the tests establish it:
+
+| Functions | Relies on |
+|---|---|
+| The sweeps of expired sessions, expired confirmations and expired password reset links; the roll-forward discovery | Their own owner policies. Without them a sweep deletes nothing and the discovery finds no household. |
+| `issue_password_reset`, `reset_member_password`, `supersede_password_resets`, `remove_member` | The `password_resets_owner_*` policies, besides the household's. Without them a link cannot be created, a reset or a retirement does nothing, and a removed member's link is left behind. |
+| `hold_credential_verifier`, `remove_room`, `withdraw_invite`, `claim_invite` | The household policies only, which bind every role. |
 
 ### Rooms
 
