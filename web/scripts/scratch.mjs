@@ -2,8 +2,10 @@
 // development data. Used by scripts/e2e.mjs and scripts/screenshots.mjs.
 //
 // The database is created and migrated at the start and dropped at the end. It is made inside the Compose PostgreSQL
-// that `mise run db:up` starts (the same on a developer machine and on the CI runner), as the admin role; the backend
-// connects to it as the restricted application role, so its start-up role check passes as in production. The name carries
+// that `mise run db:up` starts (the same on a developer machine and on the CI runner). The bootstrap superuser only creates
+// and drops it; the database belongs to the owner role (not a superuser, no BYPASSRLS), which migrates it, so forced
+// row-level security binds the migrations' functions as in production. The backend connects to it as the restricted
+// application role, so its start-up role check passes as in production. The name carries
 // the Compose project's hash, so two worktrees (each has its own PostgreSQL anyway) can never share one.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -12,8 +14,8 @@ const repoRoot = new URL("../../", import.meta.url).pathname;
 const backendDir = new URL("../../backend/", import.meta.url).pathname;
 const env = process.env;
 
-const admin = env.POSTGRES_USER ?? "homeganizr";
-const adminPassword = env.POSTGRES_PASSWORD ?? "homeganizr";
+const owner = env.POSTGRES_OWNER_USER ?? "homeganizr_owner";
+const ownerPassword = env.POSTGRES_OWNER_PASSWORD ?? "homeganizr_owner";
 const appUser = env.POSTGRES_APP_USER ?? "homeganizr_app";
 const appPassword = env.POSTGRES_APP_PASSWORD ?? "homeganizr_app";
 const port = env.POSTGRES_PORT ?? "5432";
@@ -33,6 +35,8 @@ function compose(args, input) {
   return result.stdout;
 }
 
+// Bootstrap superuser (POSTGRES_USER): the only thing here that needs it is creating and dropping the scratch database and granting
+// CONNECT; everything else runs as the owner or the application role.
 function psql(sql) {
   compose(["exec", "-T", "postgres", "sh", "-c", 'psql -v ON_ERROR_STOP=1 -q --username "$POSTGRES_USER" --dbname postgres'], sql);
 }
@@ -42,7 +46,7 @@ function migrate(name) {
     const child = spawn("go", ["run", "./cmd/homeganizr", "migrate", "up"], {
       cwd: backendDir,
       stdio: "inherit",
-      env: { ...env, HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${admin}:${adminPassword}@localhost:${port}/${name}?sslmode=disable`, HOMEGANIZR_MIGRATE_APP_ROLE: appUser },
+      env: { ...env, HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${owner}:${ownerPassword}@localhost:${port}/${name}?sslmode=disable`, HOMEGANIZR_MIGRATE_APP_ROLE: appUser },
     });
     child.once("error", reject);
     child.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`migrate up exited with ${code}`))));
@@ -59,7 +63,7 @@ function flushCache() {
  */
 export async function createScratch(base) {
   const name = databaseName(base);
-  psql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);\nCREATE DATABASE "${name}";\n`);
+  psql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);\nCREATE DATABASE "${name}" OWNER "${owner}";\n`);
   const drop = () => {
     try {
       psql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);\n`);
@@ -84,7 +88,7 @@ export async function createScratch(base) {
     drop,
     env: {
       HOMEGANIZR_DATABASE_URL: `postgres://${appUser}:${appPassword}@localhost:${port}/${name}?sslmode=disable`,
-      HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${admin}:${adminPassword}@localhost:${port}/${name}?sslmode=disable`,
+      HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${owner}:${ownerPassword}@localhost:${port}/${name}?sslmode=disable`,
       HOMEGANIZR_VALKEY_URL: valkey.toString(),
     },
   };
