@@ -76,10 +76,12 @@ Run as the migration user, the same query should return `f` in every column too.
 
 A deployment migrated by the admin user keeps working. To move it to an ordinary migration user, back the database up, stop `serve`, and as the admin:
 
-1. Create the migration user as above. Run every statement of this procedure with `SET search_path = pg_catalog, pg_temp;` first, so that nothing in `public` can stand in for a built-in function while the admin is connected.
+1. Create the migration user as above. Start the admin's session with `SET search_path = pg_catalog, pg_temp;`, so that nothing in `public` can stand in for a built-in function while the admin is connected, and write every name in steps 2 and 3 with its schema (`public.tasks`): with that search path a bare table name is not found.
 2. Give it the database, the `public` schema, and every table, sequence, function and type in that schema (`ALTER … OWNER TO`). Do not use `REASSIGN OWNED`: the admin also owns the server's own databases.
 3. Re-point the policies that name the admin. The policies for the owner's functions were created `TO CURRENT_USER`, and PostgreSQL stored the role that ran the migration, so each must be changed with `ALTER POLICY … TO` the new user. `SELECT policyname, tablename, roles FROM pg_policies` lists them.
 4. Point `HOMEGANIZR_MIGRATE_DATABASE_URL` at the new user and run `homeganizr migrate status`.
+
+From then on, do not change rows in that database as the admin. A trigger belongs to the table's owner but runs with the rights of whoever writes the row, so the admin's write would run the migration user's code as a superuser, whatever the search path. Make manual data changes as the migration user or with a role kept for that.
 
 `ops/postgres/handover.sql` does steps 2 and 3 in one transaction for the development database, reading the objects from the catalog. It is written for development and is run there on every start; read it before using it elsewhere. [[development#Database roles]] lists what it moves and what it leaves. Everything the migrations create is among what it moves.
 
