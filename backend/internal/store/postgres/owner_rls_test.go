@@ -1,10 +1,15 @@
 package postgres
 
 import (
+	"bytes"
+	"context"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -151,9 +156,23 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 				_, err := d.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() - interval '1 hour' WHERE id = $1`, hh)
 				require.NoError(t, err)
 			},
-			run: called(`SELECT count(*) FROM public.households_to_roll_forward()`),
+			// The function returns the households themselves: assert on the one
+			// returned, not on how many rows the table holds.
+			run: func(t *testing.T, d tenancyDB) int {
+				t.Helper()
+				var want uuid.UUID
+				require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT id FROM households`).Scan(&want))
+				rows, err := d.app.Query(t.Context(), `SELECT * FROM public.households_to_roll_forward()`)
+				require.NoError(t, err)
+				got, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+				require.NoError(t, err)
+				for _, id := range got {
+					assert.Equal(t, want, id, "the household that is due")
+				}
+				return len(got)
+			},
 			left: func(t *testing.T, d tenancyDB) int {
-				return count(t, t.Context(), d.superuser, `SELECT count(*) FROM households`)
+				return count(t, t.Context(), d.superuser, `SELECT count(*) FROM households WHERE roll_forward_at <= now()`)
 			},
 			policies: []string{"households_roll_forward_read ON households"},
 		},
@@ -177,4 +196,240 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 			assert.Equal(t, before, s.left(t, d), "and no row is touched")
 		})
 	}
+}
+
+// definerCoverage says, for every SECURITY DEFINER function of the schema,
+// which test shows what it needs from the owner role: a function that runs as
+// the owner works under forced row-level security only through a policy that
+// names the owner (a "TO CURRENT_USER" policy) or through the tenant policies,
+// which bind the owner too, and a missing policy shows only as a function
+// that does less than it should. Adding such a function means adding it here,
+// with the test that covers it.
+var definerCoverage = map[string]string{
+	// Sweeps: TestEveryOwnerSweepNeedsItsOwnerPolicies.
+	"sweep_expired_sessions":                "sweep: sessions_sweep_*",
+	"sweep_expired_household_confirmations": "sweep: pending_confirmations_sweep_*",
+	"sweep_expired_password_resets":         "sweep: password_resets_sweep_*",
+	"households_to_roll_forward":            "sweep: households_roll_forward_read",
+	// TestPasswordResetFunctionsNeedTheirOwnerPolicies.
+	"issue_password_reset":      "owner policies: password_resets_owner_insert, password_resets_owner_read (RETURNING reads the new row)",
+	"reset_member_password":     "owner policies: password_resets_owner_read, password_resets_owner_delete",
+	"supersede_password_resets": "owner policies: password_resets_owner_read, password_resets_owner_delete",
+	"remove_member":             "owner policies: password_resets_owner_read, password_resets_owner_delete (and no other)",
+	"hold_credential_verifier":  "tenant policies only (credentials_household)",
+	"remove_room":               "tenant policies only",
+	"withdraw_invite":           "tenant policies only",
+	"claim_invite":              "tenant policies only",
+}
+
+func TestEverySecurityDefinerFunctionHasDeclaredCoverage(t *testing.T) {
+	d := newTenancyDB(t)
+	rows, err := d.superuser.Query(t.Context(), `SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'public' AND p.prosecdef ORDER BY 1`)
+	require.NoError(t, err)
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	declared := make([]string, 0, len(definerCoverage))
+	for name := range definerCoverage {
+		declared = append(declared, name)
+	}
+	assert.ElementsMatch(t, declared, found,
+		"every SECURITY DEFINER function in public needs an entry in definerCoverage saying which test covers what it needs from the owner role (and an entry for a function that is gone must go)")
+}
+
+// ownerPolicies lists every policy that names the migration role, as
+// "name ON table".
+func (d tenancyDB) ownerPolicies(t *testing.T) []string {
+	t.Helper()
+	var owner string
+	require.NoError(t, d.owner.QueryRow(t.Context(), `SELECT current_user`).Scan(&owner))
+	rows, err := d.superuser.Query(t.Context(), `SELECT pol.polname || ' ON ' || pol.polrelid::regclass::text
+		FROM pg_policy pol WHERE (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (pol.polroles) ORDER BY 1`, owner)
+	require.NoError(t, err)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.NotEmpty(t, names, "the migrations gave the owner policies")
+	return names
+}
+
+// dropOwnerPolicies drops, as the owner, every policy that names it except
+// those for which keep is true.
+func (d tenancyDB) dropOwnerPolicies(t *testing.T, keep func(policy string) bool) {
+	t.Helper()
+	for _, p := range d.ownerPolicies(t) {
+		if keep(p) {
+			continue
+		}
+		_, err := d.owner.Exec(t.Context(), "DROP POLICY "+p)
+		require.NoError(t, err, p)
+	}
+}
+
+// call runs one SELECT in a household transaction as the application role
+// and scans its single value.
+func call[T any](t *testing.T, d tenancyDB, hh uuid.UUID, sql string, args ...any) (T, error) {
+	t.Helper()
+	var out T
+	err := d.inHousehold(t, hh, func(ctx context.Context) error {
+		tx, err := householdTx(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, sql, args...).Scan(&out)
+	})
+	return out, err
+}
+
+// The functions that touch password_resets run as the owner, and that table's
+// only household-scoped policies for the owner are password_resets_owner_*.
+// Each one is called twice, with them and without them. The three owner
+// policies are dropped together; hold_credential_verifier, which does not
+// read password_resets at all, and the other three soft-deletion functions
+// are shown not to need any owner policy.
+func TestPasswordResetFunctionsNeedTheirOwnerPolicies(t *testing.T) {
+	isOwnerPasswordResetPolicy := func(p string) bool { return strings.HasPrefix(p, "password_resets_owner_") }
+	// fixture: a household with its owner (credentials '$argon2id$x') and a second member with credentials.
+	type fixture struct {
+		d              tenancyDB
+		hh, owner, sam uuid.UUID
+	}
+	setup := func(t *testing.T) fixture {
+		d := newTenancyDB(t)
+		hh, owner := d.household(t, "a@example.com")
+		sam := uuid.Must(uuid.NewV7())
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO members (id, household_id, name, colour, language, owner) VALUES ($1, $2, 'Pat', 'sky', 'en', false)`, sam, hh)
+		require.NoError(t, err)
+		_, err = d.superuser.Exec(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ($1, $2, 'sam@example.com', '$argon2id$x')`, sam, hh)
+		require.NoError(t, err)
+		return fixture{d, hh, owner, sam}
+	}
+	link := func(t *testing.T, f fixture, member uuid.UUID, seed string, age string) []byte {
+		t.Helper()
+		var h []byte
+		require.NoError(t, f.d.superuser.QueryRow(t.Context(), `INSERT INTO password_resets (token_hash, member_id, household_id, created_at, expires_at)
+			VALUES (sha256($1::bytea), $2, $3, now() - $4::interval, now() + interval '1 hour') RETURNING token_hash`, seed, member, f.hh, age).Scan(&h))
+		return h
+	}
+	resets := func(t *testing.T, f fixture) int {
+		return count(t, t.Context(), f.d.superuser, `SELECT count(*) FROM password_resets`)
+	}
+
+	t.Run("issue_password_reset", func(t *testing.T) {
+		f := setup(t)
+		hash := make([]byte, 32)
+		issued, err := call[*time.Time](t, f.d, f.hh, `SELECT public.issue_password_reset($1, $2, $3, 3600000000)`, f.hh, f.owner, hash)
+		require.NoError(t, err)
+		assert.NotNil(t, issued, "with the owner policies")
+		assert.Equal(t, 1, resets(t, f))
+
+		f = setup(t)
+		f.d.dropOwnerPolicies(t, func(p string) bool { return !isOwnerPasswordResetPolicy(p) })
+		_, err = call[*time.Time](t, f.d, f.hh, `SELECT public.issue_password_reset($1, $2, $3, 3600000000)`, f.hh, f.owner, hash)
+		assert.Equal(t, insufficientPrivilege, pgCode(err), "without them the insert is refused")
+		assert.Zero(t, resets(t, f))
+	})
+
+	t.Run("reset_member_password", func(t *testing.T) {
+		f := setup(t)
+		hash := link(t, f, f.owner, "one", "1 minute")
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.reset_member_password($1, $2, $3, '$argon2id$new')`, f.hh, f.owner, hash)
+		require.NoError(t, err)
+		assert.True(t, ok, "with the owner policies")
+		assert.Zero(t, resets(t, f))
+
+		f = setup(t)
+		hash = link(t, f, f.owner, "one", "1 minute")
+		f.d.dropOwnerPolicies(t, func(p string) bool { return !isOwnerPasswordResetPolicy(p) })
+		ok, err = call[bool](t, f.d, f.hh, `SELECT public.reset_member_password($1, $2, $3, '$argon2id$new')`, f.hh, f.owner, hash)
+		require.NoError(t, err)
+		assert.False(t, ok, "without them the link cannot be found, so no password changes")
+		assert.Equal(t, 1, resets(t, f))
+		assert.Equal(t, "$argon2id$x", func() string {
+			var h string
+			require.NoError(t, f.d.superuser.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, f.owner).Scan(&h))
+			return h
+		}())
+	})
+
+	t.Run("supersede_password_resets", func(t *testing.T) {
+		f := setup(t)
+		link(t, f, f.owner, "old", "10 minutes")
+		newest := link(t, f, f.owner, "new", "1 minute")
+		n, err := call[int64](t, f.d, f.hh, `SELECT public.supersede_password_resets($1, $2)`, f.hh, newest)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), n, "with the owner policies the older link goes")
+		assert.Equal(t, 1, resets(t, f))
+
+		f = setup(t)
+		link(t, f, f.owner, "old", "10 minutes")
+		newest = link(t, f, f.owner, "new", "1 minute")
+		f.d.dropOwnerPolicies(t, func(p string) bool { return !isOwnerPasswordResetPolicy(p) })
+		n, err = call[int64](t, f.d, f.hh, `SELECT public.supersede_password_resets($1, $2)`, f.hh, newest)
+		require.NoError(t, err)
+		assert.Zero(t, n, "without them it sees no link")
+		assert.Equal(t, 2, resets(t, f), "and the older link stays valid")
+	})
+
+	t.Run("remove_member deletes the member's links through password_resets_owner_read and _delete", func(t *testing.T) {
+		f := setup(t)
+		link(t, f, f.sam, "sam", "1 minute")
+		// It needs two owner policies and no other (a DELETE with a WHERE also reads the rows): all the rest are gone.
+		f.d.dropOwnerPolicies(t, func(p string) bool {
+			return strings.HasPrefix(p, "password_resets_owner_delete ") || strings.HasPrefix(p, "password_resets_owner_read ")
+		})
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.remove_member($1, $2, $3, now())`, f.hh, f.sam, f.owner)
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.Zero(t, resets(t, f), "with the owner policies the removed member's link is gone")
+
+		f = setup(t)
+		link(t, f, f.sam, "sam", "1 minute")
+		f.d.dropOwnerPolicies(t, func(p string) bool { return !isOwnerPasswordResetPolicy(p) })
+		ok, err = call[bool](t, f.d, f.hh, `SELECT public.remove_member($1, $2, $3, now())`, f.hh, f.sam, f.owner)
+		require.NoError(t, err)
+		assert.True(t, ok, "the member is removed all the same")
+		assert.Equal(t, 1, resets(t, f), "but without the policy the link is left behind")
+	})
+
+	// Everything else runs with no owner policy at all: only the tenant
+	// policies (which bind the owner as they bind the application role)
+	// give these functions their rows.
+	t.Run("hold_credential_verifier relies on the tenant policies, not on password_resets_owner_*", func(t *testing.T) {
+		f := setup(t)
+		f.d.dropOwnerPolicies(t, func(string) bool { return false })
+		held, err := call[bool](t, f.d, f.hh, `SELECT public.hold_credential_verifier($1, $2, '$argon2id$x')`, f.hh, f.owner)
+		require.NoError(t, err)
+		assert.True(t, held, "with every owner policy dropped it still holds the credential")
+
+		_, err = f.d.owner.Exec(t.Context(), `DROP POLICY credentials_household ON credentials`)
+		require.NoError(t, err)
+		held, err = call[bool](t, f.d, f.hh, `SELECT public.hold_credential_verifier($1, $2, '$argon2id$x')`, f.hh, f.owner)
+		require.NoError(t, err)
+		assert.False(t, held, "the tenant policy it does rely on")
+	})
+
+	t.Run("remove_room, withdraw_invite and claim_invite rely on the tenant policies only", func(t *testing.T) {
+		f := setup(t)
+		room, withdrawn, claimed := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+		_, err := f.d.superuser.Exec(t.Context(), `INSERT INTO rooms (id, household_id, name, name_key, position) VALUES ($1, $2, 'Kitchen', 'kitchen', 0)`, room, f.hh)
+		require.NoError(t, err)
+		proof := bytes.Repeat([]byte{7}, 32)
+		for id, email := range map[uuid.UUID]string{withdrawn: "w@example.com", claimed: "c@example.com"} {
+			_, err = f.d.superuser.Exec(t.Context(), `INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at)
+				VALUES ($1, $2, sha256($3::bytea || $4::bytea), $5, 'Guest', now() - interval '1 minute', now() - interval '1 minute', now() + interval '1 day')`,
+				id, f.hh, proof[:31], []byte{email[0]}, email)
+			require.NoError(t, err)
+		}
+		f.d.dropOwnerPolicies(t, func(string) bool { return false })
+
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.remove_room($1, $2, $3, now())`, f.hh, room, f.owner)
+		require.NoError(t, err)
+		assert.True(t, ok, "remove_room")
+		ok, err = call[bool](t, f.d, f.hh, `SELECT public.withdraw_invite($1, $2, $3, now())`, f.hh, withdrawn, f.owner)
+		require.NoError(t, err)
+		assert.True(t, ok, "withdraw_invite")
+		ok, err = call[bool](t, f.d, f.hh, `SELECT public.claim_invite($1, $2, $3)`, f.hh, claimed, append(append([]byte{}, proof[:31]...), 'c'))
+		require.NoError(t, err)
+		assert.True(t, ok, "claim_invite")
+	})
 }
