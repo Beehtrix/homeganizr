@@ -91,7 +91,7 @@ export async function signInOnNewBrowser(
 /** "Sign out" at the foot of House. The browser stays remembered. */
 export async function signOutFromHouse(page: Page) {
   await open(page, "/house", houseTitle);
-  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
 }
 

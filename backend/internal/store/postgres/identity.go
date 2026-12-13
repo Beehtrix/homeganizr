@@ -100,7 +100,8 @@ func (r *SessionRepository) Create(ctx context.Context, s store.Session) error {
 		device = &s.DeviceID
 	}
 	return q.CreateSession(ctx, gen.CreateSessionParams{
-		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: household, DeviceID: device, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt,
+		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: household, DeviceID: device,
+		CreatedAt: s.CreatedAt, LastUsedAt: s.LastUsedAt, ExpiresAt: s.ExpiresAt,
 	})
 }
 
@@ -115,16 +116,53 @@ func (r *SessionRepository) Get(ctx context.Context, tokenHash []byte) (store.Se
 	}
 	return store.Session{
 		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: s.HouseholdID,
-		LastUsedAt: s.LastUsedAt, ExpiresAt: s.ExpiresAt,
+		CreatedAt: s.CreatedAt, LastUsedAt: s.LastUsedAt, ExpiresAt: s.ExpiresAt,
 	}, nil
 }
 
-func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt, expiresAt time.Time) error {
+func (r *SessionRepository) Find(ctx context.Context, tokenHash []byte) (store.Session, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Session{}, err
+	}
+	s, err := q.FindSession(ctx, gen.FindSessionParams{HouseholdID: household, TokenHash: tokenHash})
+	if err != nil {
+		return store.Session{}, notFound(err)
+	}
+	out := store.Session{
+		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: s.HouseholdID,
+		CreatedAt: s.CreatedAt, LastUsedAt: s.LastUsedAt, ExpiresAt: s.ExpiresAt,
+	}
+	if s.DeviceID != nil {
+		out.DeviceID = *s.DeviceID
+	}
+	return out, nil
+}
+
+func (r *SessionRepository) EndAllOf(ctx context.Context, memberID uuid.UUID) ([]store.EndedSession, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.DeleteSessionsOfMember(ctx, gen.DeleteSessionsOfMemberParams{HouseholdID: household, MemberID: memberID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.EndedSession, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, store.EndedSession{TokenHash: row.TokenHash, MemberID: row.MemberID})
+	}
+	return out, nil
+}
+
+func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt, expiresAt time.Time, maxLife time.Duration) error {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return err
 	}
-	n, err := q.TouchSession(ctx, gen.TouchSessionParams{TokenHash: tokenHash, LastUsedAt: lastUsedAt, ExpiresAt: expiresAt})
+	n, err := q.TouchSession(ctx, gen.TouchSessionParams{
+		TokenHash: tokenHash, LastUsedAt: lastUsedAt, ExpiresAt: expiresAt, MaxLifeSeconds: maxLife.Seconds(),
+	})
 	if err == nil && n == 0 {
 		// Ended between the read and the renewal (signed out on the device).
 		return store.ErrNotFound

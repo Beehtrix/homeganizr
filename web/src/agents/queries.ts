@@ -1,9 +1,10 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { ensureOk, serverError } from "../api/request";
-import { ServerMessage } from "../api/serverMessage";
+import { isExpectedRefusal, ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { invalidateEntries, memberKey } from "../lib/queryKeys";
+import { reportError } from "../lib/report-error";
 import { inSession, sessionEpoch } from "../session/queries";
 
 export type AgentSettings = components["schemas"]["AgentSettings"];
@@ -78,6 +79,8 @@ export type AgentRefusal =
   | "tool_switched_off"
   | "agent_token_not_found"
   | "too_many_requests"
+  | "wrong_password"
+  | "too_many_attempts"
   | "failed";
 
 const refusals: readonly string[] = [
@@ -91,6 +94,8 @@ const refusals: readonly string[] = [
   "tool_switched_off",
   "agent_token_not_found",
   "too_many_requests",
+  "wrong_password",
+  "too_many_attempts",
 ];
 
 /** What a refusal was, and the server's own words for it, which are shown as they are (they are in the member's language). */
@@ -135,6 +140,9 @@ export function useCreateAgentToken() {
     try {
       const created = ensureOk(await api.POST("/api/v1/agent-tokens", { body }));
       return sessionEpoch(queryClient) === sentIn ? created : null;
+    } catch (error) {
+      if (!isExpectedRefusal(error)) reportError(error, "agent token");
+      throw error;
     } finally {
       here(() => void invalidateEntries(queryClient, { queryKey: agentKeys.tokens, exact: true }));
     }

@@ -8,9 +8,11 @@ import {
 } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { ensureOk, serverError } from "../api/request";
-import { ServerMessage } from "../api/serverMessage";
+import { isExpectedRefusal, ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { memberKey } from "../lib/queryKeys";
+import { reportError } from "../lib/report-error";
+import { inSession } from "../session/queries";
 
 export type HouseholdMember = components["schemas"]["HouseholdMember"];
 export type ListedMember = components["schemas"]["ListedMember"];
@@ -79,6 +81,8 @@ export type InviteRefusal =
   | "household_full"
   | "invite_not_found"
   | "too_many_requests"
+  | "wrong_password"
+  | "too_many_attempts"
   | "unavailable"
   | "failed";
 
@@ -89,6 +93,8 @@ const inviteRefusals: readonly string[] = [
   "household_full",
   "invite_not_found",
   "too_many_requests",
+  "wrong_password",
+  "too_many_attempts",
   "unavailable",
 ];
 
@@ -126,15 +132,26 @@ const reconcile = (queryClient: QueryClient) => () => {
   void invalidateList(queryClient, memberKeys.list);
 };
 
-/** Invites a person. Throws a ServerMessage with the contract's code when the server refuses. */
+/**
+ * Invites a person. Throws a ServerMessage with the contract's code when the server refuses. Not a `useMutation`: the
+ * library keeps a mutation's variables in its cache for a while, and these hold the owner's password, which must live
+ * nowhere but in the form that typed it. The lists are read again when it settles, whatever the outcome. As the query
+ * client does for a mutation, an unexpected failure (not a 4xx the server made on purpose) is reported once, as the error
+ * alone: never the body, which holds the password.
+ */
 export function useAddInvite() {
   const queryClient = useQueryClient();
-  const mutation = useMutation({
-    mutationFn: async (body: { name: string; email: string }) => ensureOk(await api.POST("/api/v1/invites", { body })),
-    onSettled: reconcile(queryClient),
-    networkMode: "always",
-  });
-  return mutation.mutateAsync;
+  return async (body: components["schemas"]["CreateInviteRequest"]) => {
+    const here = inSession(queryClient);
+    try {
+      return ensureOk(await api.POST("/api/v1/invites", { body }));
+    } catch (error) {
+      if (!isExpectedRefusal(error)) reportError(error, "invite");
+      throw error;
+    } finally {
+      here(reconcile(queryClient));
+    }
+  };
 }
 
 export function useResendInvite() {

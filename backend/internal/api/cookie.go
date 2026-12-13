@@ -120,9 +120,10 @@ func (c *SessionCookie) Read(r *http.Request) (auth.Proof, bool) {
 }
 
 // Renewed sends the cookie again, so the browser keeps it as long as the
-// session now lasts.
-func (c *SessionCookie) Renewed(w http.ResponseWriter, proof auth.Proof) {
-	w.Header().Add("Set-Cookie", c.Issue(proof.Value))
+// session now lasts: its lifetime, or less when the session's absolute end
+// comes first.
+func (c *SessionCookie) Renewed(w http.ResponseWriter, proof auth.Proof, remaining time.Duration) {
+	w.Header().Add("Set-Cookie", c.IssueFor(proof.Value, remaining))
 }
 
 // Rejected clears a cookie whose session is unknown or over.
@@ -133,6 +134,15 @@ func (c *SessionCookie) Rejected(w http.ResponseWriter, _ auth.Proof) {
 // Issue is the Set-Cookie value that hands a session to the browser.
 func (c *SessionCookie) Issue(token string) string {
 	return c.cookie(token, int(c.maxAge/time.Second)).String()
+}
+
+// IssueFor is Issue for a session that lasts remaining from now: the cookie
+// is kept that long, or for its lifetime when that is less. It is never kept
+// past the session's end, and never for less than a second (a Max-Age of zero
+// would make the browser drop the attribute).
+func (c *SessionCookie) IssueFor(token string, remaining time.Duration) string {
+	age := min(c.maxAge, remaining)
+	return c.cookie(token, max(1, int(age/time.Second))).String()
 }
 
 // Clear is the Set-Cookie value that makes the browser forget the session.

@@ -29,6 +29,8 @@ type Accounts interface {
 // that start and end a session set it, as the contract says.
 type SessionCookies interface {
 	Issue(token string) string
+	// IssueFor is Issue for a session that lasts remaining from now.
+	IssueFor(token string, remaining time.Duration) string
 	Clear() string
 }
 
@@ -41,6 +43,7 @@ const (
 	codeInvalidTimeZone         = "invalid_time_zone"
 	codeInvalidCredentials      = "invalid_credentials"
 	codeTooManyAttempts         = "too_many_attempts"
+	codeWrongPassword           = "wrong_password"
 	codeTooManyRequests         = "too_many_requests"
 )
 
@@ -162,4 +165,26 @@ func meToAPI(me service.Me) gen.Me {
 		out.Member.ChosenTimeFormat = &chosen
 	}
 	return out
+}
+
+// wrongPassword is the answer to a password asked again that is not the
+// member's: a refused field, never "not signed in" (the client takes that for
+// the session having ended).
+func wrongPassword() refusal {
+	return refusal{status: http.StatusUnprocessableEntity, code: codeWrongPassword, field: "/password", id: i18n.ErrorWrongPassword}
+}
+
+// tooManyAttempts is the answer to a request that asked for the password
+// again, when it is refused for a while: the device waits after too many wrong
+// passwords (code too_many_attempts, as at sign-in) or the member writes too
+// fast (code too_many_requests). Both carry Retry-After.
+func tooManyAttempts(ctx context.Context, e *service.TooManyError) gen.TooManyRequestsOrAttemptsJSONResponse {
+	r := refusal{status: http.StatusTooManyRequests, code: codeTooManyRequests, id: i18n.ErrorTooManyRequests}
+	if e.Limit == service.LimitSignIn {
+		r = refusal{status: http.StatusTooManyRequests, code: codeTooManyAttempts, id: i18n.ErrorTooManyAttempts}
+	}
+	return gen.TooManyRequestsOrAttemptsJSONResponse{
+		Body:    refuse(ctx, r),
+		Headers: gen.TooManyRequestsOrAttemptsResponseHeaders{RetryAfter: retryAfter(e.RetryAfter)},
+	}
 }

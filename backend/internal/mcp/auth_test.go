@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,8 +29,8 @@ type everyRequest struct{}
 func (everyRequest) Read(*http.Request) (auth.Proof, bool) {
 	return auth.Proof{Kind: auth.KindSession, Value: "test"}, true
 }
-func (everyRequest) Renewed(http.ResponseWriter, auth.Proof)  {}
-func (everyRequest) Rejected(http.ResponseWriter, auth.Proof) {}
+func (everyRequest) Renewed(http.ResponseWriter, auth.Proof, time.Duration) {}
+func (everyRequest) Rejected(http.ResponseWriter, auth.Proof)               {}
 
 // oneMember identifies every proof as the same member.
 type oneMember struct{ id auth.Identity }

@@ -229,3 +229,59 @@ func TestRemovingADeviceIsLimitedToTheMembersOwn(t *testing.T) {
 	}))
 	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM devices`))
 }
+
+// A device's count of wrong tries is read and written by its own member only,
+// and replacing the device's marker clears it only when asked to: a session
+// replaced without a password keeps the count and the pause.
+func TestADevicesTriesAreTheMembersOwnAndSurviveARotationThatAsksNotToClearThem(t *testing.T) {
+	d := newTenancyDB(t)
+	a, memberA := d.household(t, "a@example.com")
+	id, _ := d.device(t, a, memberA, "marker a")
+	memberB := uuid.Must(uuid.NewV7())
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO members (id, household_id, name, colour, language) VALUES ($1, $2, 'Kim', 'lime', 'en')`, memberB, a)
+	require.NoError(t, err)
+	repo := NewDeviceRepository()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	until := now.Add(time.Minute)
+	tries := store.Throttle{Failures: 5, Level: 1, BlockedUntil: &until, LastFailureAt: &now, CountingSince: &now}
+
+	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error { return repo.SaveOwnTries(ctx, memberA, id, tries) }))
+	assert.ErrorIs(t, d.inHousehold(t, a, func(ctx context.Context) error { return repo.SaveOwnTries(ctx, memberB, id, store.Throttle{}) }), store.ErrNotFound, "another member's")
+	assert.ErrorIs(t, d.inHousehold(t, a, func(ctx context.Context) error {
+		_, err := repo.LockOwn(ctx, memberB, id)
+		return err
+	}), store.ErrNotFound, "another member's device is not theirs to lock")
+
+	read := func() store.Device {
+		var got store.Device
+		require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) (err error) {
+			got, err = repo.LockOwn(ctx, memberA, id)
+			return err
+		}))
+		return got
+	}
+	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error {
+		return repo.Rotate(ctx, id, bytes32("new marker one"), "chrome", "linux", now.Add(time.Second), false)
+	}))
+	kept := read()
+	assert.Equal(t, 5, kept.Tries.Failures)
+	assert.Equal(t, 1, kept.Tries.Level)
+	require.NotNil(t, kept.Tries.BlockedUntil)
+	assert.Equal(t, "chrome", kept.Browser, "the label is renewed all the same")
+
+	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error {
+		return repo.Rotate(ctx, id, bytes32("new marker two"), "chrome", "linux", now.Add(2*time.Second), true)
+	}))
+	cleared := read()
+	assert.Zero(t, cleared.Tries.Failures)
+	assert.Zero(t, cleared.Tries.Level)
+	assert.Nil(t, cleared.Tries.BlockedUntil)
+	assert.Nil(t, cleared.Tries.LastFailureAt)
+	assert.Nil(t, cleared.Tries.CountingSince)
+}
+
+// bytes32 is a 32-byte marker hash made from a word.
+func bytes32(word string) []byte {
+	h := sha256.Sum256([]byte(word))
+	return h[:]
+}

@@ -48,3 +48,10 @@
   gap: 14px;
   padding: 18px 22px 22px 18px;
 }
+/* A key's label wraps when it is longer than the dialog is wide ("Déconnecter les autres appareils" at 375px). */
+.actions > * {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}

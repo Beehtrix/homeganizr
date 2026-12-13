@@ -68,6 +68,33 @@ func (r *DeviceRepository) SaveTries(ctx context.Context, id uuid.UUID, t store.
 	return err
 }
 
+func (r *DeviceRepository) LockOwn(ctx context.Context, memberID, id uuid.UUID) (store.Device, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := q.LockOwnDevice(ctx, gen.LockOwnDeviceParams{HouseholdID: household, MemberID: memberID, ID: id})
+	if err != nil {
+		return store.Device{}, notFound(err)
+	}
+	return device(d.ID, d.HouseholdID, d.MemberID, d.MarkerHash, d.Browser, d.System, d.LastUsedAt, d.Failures, d.Level, d.BlockedUntil, d.LastFailureAt, d.CountingSince), nil
+}
+
+func (r *DeviceRepository) SaveOwnTries(ctx context.Context, memberID, id uuid.UUID, t store.Throttle) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.SaveOwnDeviceTries(ctx, gen.SaveOwnDeviceTriesParams{
+		HouseholdID: household, MemberID: memberID, ID: id, Failures: clampInt32(t.Failures), Level: clampInt32(t.Level),
+		BlockedUntil: t.BlockedUntil, LastFailureAt: t.LastFailureAt, CountingSince: t.CountingSince,
+	})
+	if err == nil && n == 0 {
+		return store.ErrNotFound
+	}
+	return err
+}
+
 func (r *DeviceRepository) Create(ctx context.Context, d store.NewDevice) error {
 	q, household, err := householdQueries(ctx)
 	if err != nil {
@@ -79,13 +106,13 @@ func (r *DeviceRepository) Create(ctx context.Context, d store.NewDevice) error 
 	})
 }
 
-func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time) error {
+func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time, clearTries bool) error {
 	q, household, err := householdQueries(ctx)
 	if err != nil {
 		return err
 	}
 	n, err := q.RotateDevice(ctx, gen.RotateDeviceParams{
-		HouseholdID: household, ID: id, MarkerHash: markerHash, Browser: browser, System: system, LastUsedAt: at,
+		HouseholdID: household, ID: id, MarkerHash: markerHash, Browser: browser, System: system, LastUsedAt: at, ClearTries: clearTries,
 	})
 	if err == nil && n == 0 {
 		return store.ErrNotFound
@@ -133,12 +160,12 @@ func (r *DeviceRepository) EndSessions(ctx context.Context, ids []uuid.UUID) ([]
 	return out, nil
 }
 
-func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now, after time.Time) ([]store.DeviceListing, error) {
+func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now, after, bornAfter time.Time) ([]store.DeviceListing, error) {
 	q, household, err := householdQueries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListMemberDevices(ctx, gen.ListMemberDevicesParams{Now: now, HouseholdID: household, MemberID: memberID, After: after})
+	rows, err := q.ListMemberDevices(ctx, gen.ListMemberDevicesParams{Now: now, BornAfter: bornAfter, HouseholdID: household, MemberID: memberID, After: after})
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +203,37 @@ func (r *DeviceRepository) Remove(ctx context.Context, memberID, id, actor uuid.
 		return err
 	}
 	if !removed {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := q.GetDevice(ctx, gen.GetDeviceParams{HouseholdID: household, ID: id})
+	if err != nil {
+		return store.Device{}, notFound(err)
+	}
+	return device(d.ID, d.HouseholdID, d.MemberID, d.MarkerHash, d.Browser, d.System, d.LastUsedAt, d.Failures, d.Level, d.BlockedUntil, d.LastFailureAt, d.CountingSince), nil
+}
+
+func (r *DeviceRepository) SignOutOthers(ctx context.Context, memberID, keep uuid.UUID, at time.Time) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	var kept *uuid.UUID
+	if keep != uuid.Nil {
+		kept = &keep
+	}
+	done, err := q.SignOutOtherDevices(ctx, gen.SignOutOtherDevicesParams{HouseholdID: household, MemberID: memberID, Keep: kept, At: at})
+	if err != nil {
+		return err
+	}
+	if !done {
 		return store.ErrNotFound
 	}
 	return nil

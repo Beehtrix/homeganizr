@@ -12,6 +12,45 @@ import (
 	"github.com/google/uuid"
 )
 
+const checkSessionLive = `-- name: CheckSessionLive :one
+SELECT EXISTS (
+           SELECT 1 FROM sessions
+           WHERE household_id = $1 AND token_hash = $2
+             AND expires_at > $3 AND created_at > $4
+       ) AS live,
+       (txid_current_if_assigned() IS NOT NULL)::boolean AS wrote
+`
+
+type CheckSessionLiveParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+	Now         time.Time
+	BornAfter   time.Time
+}
+
+type CheckSessionLiveRow struct {
+	Live  bool
+	Wrote bool
+}
+
+// Household transaction, the last statement of a request's work: says whether
+// the session the request was identified with is still on at now (not ended
+// by its use, nor by its age: born_after is now less the absolute length,
+// which the caller owns), and whether this transaction has written anything
+// (it then holds an id), which tells the caller whether a plain look is
+// enough or the row must be held until commit.
+func (q *Queries) CheckSessionLive(ctx context.Context, arg CheckSessionLiveParams) (CheckSessionLiveRow, error) {
+	row := q.db.QueryRow(ctx, checkSessionLive,
+		arg.HouseholdID,
+		arg.TokenHash,
+		arg.Now,
+		arg.BornAfter,
+	)
+	var i CheckSessionLiveRow
+	err := row.Scan(&i.Live, &i.Wrote)
+	return i, err
+}
+
 const countRateLimitsByNamespace = `-- name: CountRateLimitsByNamespace :many
 SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace
 `
@@ -89,7 +128,7 @@ func (q *Queries) CreateCredential(ctx context.Context, arg CreateCredentialPara
 
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateSessionParams struct {
@@ -98,6 +137,7 @@ type CreateSessionParams struct {
 	HouseholdID uuid.UUID
 	DeviceID    *uuid.UUID
 	CreatedAt   time.Time
+	LastUsedAt  time.Time
 	ExpiresAt   time.Time
 }
 
@@ -109,6 +149,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.HouseholdID,
 		arg.DeviceID,
 		arg.CreatedAt,
+		arg.LastUsedAt,
 		arg.ExpiresAt,
 	)
 	return err
@@ -182,6 +223,44 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) (int64, e
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSessionsOfMember = `-- name: DeleteSessionsOfMember :many
+DELETE FROM sessions
+WHERE household_id = $1 AND member_id = $2
+RETURNING token_hash, member_id
+`
+
+type DeleteSessionsOfMemberParams struct {
+	HouseholdID uuid.UUID
+	MemberID    uuid.UUID
+}
+
+type DeleteSessionsOfMemberRow struct {
+	TokenHash []byte
+	MemberID  uuid.UUID
+}
+
+// Household transaction: every session of the member ends, whether it has a
+// device or not, and says which.
+func (q *Queries) DeleteSessionsOfMember(ctx context.Context, arg DeleteSessionsOfMemberParams) ([]DeleteSessionsOfMemberRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfMember, arg.HouseholdID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteSessionsOfMemberRow
+	for rows.Next() {
+		var i DeleteSessionsOfMemberRow
+		if err := rows.Scan(&i.TokenHash, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteStaleRateLimits = `-- name: DeleteStaleRateLimits :execrows
@@ -388,6 +467,44 @@ func (q *Queries) EvictUnpausedThrottles(ctx context.Context, arg EvictUnpausedT
 	return result.RowsAffected(), nil
 }
 
+const findSession = `-- name: FindSession :one
+SELECT token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at
+FROM sessions
+WHERE household_id = $1 AND token_hash = $2
+`
+
+type FindSessionParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+}
+
+type FindSessionRow struct {
+	TokenHash   []byte
+	MemberID    uuid.UUID
+	HouseholdID uuid.UUID
+	DeviceID    *uuid.UUID
+	CreatedAt   time.Time
+	LastUsedAt  time.Time
+	ExpiresAt   time.Time
+}
+
+// Household transaction: a session of this household, with the device it
+// belongs to (NULL for none).
+func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindSessionRow, error) {
+	row := q.db.QueryRow(ctx, findSession, arg.HouseholdID, arg.TokenHash)
+	var i FindSessionRow
+	err := row.Scan(
+		&i.TokenHash,
+		&i.MemberID,
+		&i.HouseholdID,
+		&i.DeviceID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const findThrottle = `-- name: FindThrottle :one
 SELECT key, failures, level, blocked_until, last_failure_at, counting_since, protected
 FROM sign_in_throttles
@@ -481,7 +598,7 @@ func (q *Queries) GetCredentialByMember(ctx context.Context, arg GetCredentialBy
 }
 
 const getSession = `-- name: GetSession :one
-SELECT token_hash, member_id, household_id, last_used_at, expires_at
+SELECT token_hash, member_id, household_id, created_at, last_used_at, expires_at
 FROM sessions
 WHERE token_hash = $1
 `
@@ -490,6 +607,7 @@ type GetSessionRow struct {
 	TokenHash   []byte
 	MemberID    uuid.UUID
 	HouseholdID uuid.UUID
+	CreatedAt   time.Time
 	LastUsedAt  time.Time
 	ExpiresAt   time.Time
 }
@@ -502,6 +620,7 @@ func (q *Queries) GetSession(ctx context.Context, tokenHash []byte) (GetSessionR
 		&i.TokenHash,
 		&i.MemberID,
 		&i.HouseholdID,
+		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 	)
@@ -625,6 +744,36 @@ func (q *Queries) HoldCredentialVerifier(ctx context.Context, arg HoldCredential
 	return held, err
 }
 
+const holdSessionLive = `-- name: HoldSessionLive :one
+SELECT token_hash FROM sessions
+WHERE household_id = $1 AND token_hash = $2
+  AND expires_at > $3 AND created_at > $4
+FOR KEY SHARE
+`
+
+type HoldSessionLiveParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+	Now         time.Time
+	BornAfter   time.Time
+}
+
+// Household transaction, the last statement of a request's work that wrote: the
+// session row, held FOR KEY SHARE until commit, which a deletion of the row
+// conflicts with and the renewal's update does not. No row when it is gone
+// or past either end: the work is then rolled back.
+func (q *Queries) HoldSessionLive(ctx context.Context, arg HoldSessionLiveParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, holdSessionLive,
+		arg.HouseholdID,
+		arg.TokenHash,
+		arg.Now,
+		arg.BornAfter,
+	)
+	var token_hash []byte
+	err := row.Scan(&token_hash)
+	return token_hash, err
+}
+
 const peekRateLimits = `-- name: PeekRateLimits :many
 SELECT key, window_start, hits FROM rate_limits WHERE key = ANY($1::bytea[])
 `
@@ -734,19 +883,29 @@ func (q *Queries) SetEvictionTimeout(ctx context.Context, timeout string) error 
 }
 
 const touchSession = `-- name: TouchSession :execrows
-UPDATE sessions SET last_used_at = $2, expires_at = $3
-WHERE token_hash = $1
+UPDATE sessions
+SET last_used_at = $1::timestamptz,
+    expires_at = LEAST($2::timestamptz, created_at + make_interval(secs => $3::double precision))
+WHERE token_hash = $4::bytea
 `
 
 type TouchSessionParams struct {
-	TokenHash  []byte
-	LastUsedAt time.Time
-	ExpiresAt  time.Time
+	LastUsedAt     time.Time
+	ExpiresAt      time.Time
+	MaxLifeSeconds float64
+	TokenHash      []byte
 }
 
-// Identity transaction presenting the token hash.
+// Identity transaction presenting the token hash. The new end is never past
+// the session's absolute end, max_life_seconds after its start, whatever the
+// caller passes.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, touchSession, arg.TokenHash, arg.LastUsedAt, arg.ExpiresAt)
+	result, err := q.db.Exec(ctx, touchSession,
+		arg.LastUsedAt,
+		arg.ExpiresAt,
+		arg.MaxLifeSeconds,
+		arg.TokenHash,
+	)
 	if err != nil {
 		return 0, err
 	}

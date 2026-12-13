@@ -396,7 +396,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		})
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "repository chain wired", slog.Any(keyLayers, c.layers()))
 
-	householdTx := postgres.NewTransactor(pool)
+	householdTx := postgres.NewTransactor(pool, postgres.WithClock(now))
 	// The hub checks sessions through the account service, which publishes
 	// to the hub: the checker reaches the service once both exist.
 	var accounts *service.AccountService

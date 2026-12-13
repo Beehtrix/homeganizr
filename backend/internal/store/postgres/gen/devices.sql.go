@@ -194,6 +194,55 @@ func (q *Queries) FindDeviceForSignIn(ctx context.Context, arg FindDeviceForSign
 	return i, err
 }
 
+const getDevice = `-- name: GetDevice :one
+SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
+       failures, level, blocked_until, last_failure_at, counting_since
+FROM devices
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+`
+
+type GetDeviceParams struct {
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
+}
+
+type GetDeviceRow struct {
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	MarkerHash    []byte
+	Browser       string
+	System        string
+	LastUsedAt    time.Time
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+}
+
+// Household transaction: a current device of the household, as a sign-in
+// reads it.
+func (q *Queries) GetDevice(ctx context.Context, arg GetDeviceParams) (GetDeviceRow, error) {
+	row := q.db.QueryRow(ctx, getDevice, arg.HouseholdID, arg.ID)
+	var i GetDeviceRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdID,
+		&i.MemberID,
+		&i.MarkerHash,
+		&i.Browser,
+		&i.System,
+		&i.LastUsedAt,
+		&i.Failures,
+		&i.Level,
+		&i.BlockedUntil,
+		&i.LastFailureAt,
+		&i.CountingSince,
+	)
+	return i, err
+}
+
 const getSessionDevice = `-- name: GetSessionDevice :one
 SELECT device_id FROM sessions WHERE household_id = $1 AND token_hash = $2
 `
@@ -253,14 +302,15 @@ func (q *Queries) ListCurrentDevices(ctx context.Context, arg ListCurrentDevices
 
 const listMemberDevices = `-- name: ListMemberDevices :many
 SELECT d.id, d.browser, d.system, d.last_used_at,
-       EXISTS (SELECT 1 FROM sessions s WHERE s.household_id = d.household_id AND s.device_id = d.id AND s.expires_at > $1) AS signed_in
+       EXISTS (SELECT 1 FROM sessions s WHERE s.household_id = d.household_id AND s.device_id = d.id AND s.expires_at > $1 AND s.created_at > $2) AS signed_in
 FROM devices d
-WHERE d.household_id = $2 AND d.member_id = $3 AND d.removed_at IS NULL AND d.last_used_at > $4
+WHERE d.household_id = $3 AND d.member_id = $4 AND d.removed_at IS NULL AND d.last_used_at > $5
 ORDER BY d.last_used_at DESC, d.id
 `
 
 type ListMemberDevicesParams struct {
 	Now         time.Time
+	BornAfter   time.Time
 	HouseholdID uuid.UUID
 	MemberID    uuid.UUID
 	After       time.Time
@@ -279,6 +329,7 @@ type ListMemberDevicesRow struct {
 func (q *Queries) ListMemberDevices(ctx context.Context, arg ListMemberDevicesParams) ([]ListMemberDevicesRow, error) {
 	rows, err := q.db.Query(ctx, listMemberDevices,
 		arg.Now,
+		arg.BornAfter,
 		arg.HouseholdID,
 		arg.MemberID,
 		arg.After,
@@ -376,6 +427,58 @@ func (q *Queries) LockDevices(ctx context.Context, arg LockDevicesParams) ([]uui
 	return items, nil
 }
 
+const lockOwnDevice = `-- name: LockOwnDevice :one
+SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
+       failures, level, blocked_until, last_failure_at, counting_since
+FROM devices
+WHERE household_id = $1 AND member_id = $2 AND id = $3 AND removed_at IS NULL
+FOR UPDATE
+`
+
+type LockOwnDeviceParams struct {
+	HouseholdID uuid.UUID
+	MemberID    uuid.UUID
+	ID          uuid.UUID
+}
+
+type LockOwnDeviceRow struct {
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	MarkerHash    []byte
+	Browser       string
+	System        string
+	LastUsedAt    time.Time
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+}
+
+// Household transaction: a current device of the member, locked until the
+// transaction ends, so that tries at the member's password from it are
+// counted one after the other, as FindDeviceForSignIn does for a sign-in.
+func (q *Queries) LockOwnDevice(ctx context.Context, arg LockOwnDeviceParams) (LockOwnDeviceRow, error) {
+	row := q.db.QueryRow(ctx, lockOwnDevice, arg.HouseholdID, arg.MemberID, arg.ID)
+	var i LockOwnDeviceRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdID,
+		&i.MemberID,
+		&i.MarkerHash,
+		&i.Browser,
+		&i.System,
+		&i.LastUsedAt,
+		&i.Failures,
+		&i.Level,
+		&i.BlockedUntil,
+		&i.LastFailureAt,
+		&i.CountingSince,
+	)
+	return i, err
+}
+
 const lockPresentedDevice = `-- name: LockPresentedDevice :one
 SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
        failures, level, blocked_until, last_failure_at, counting_since
@@ -453,31 +556,38 @@ func (q *Queries) RemoveDevice(ctx context.Context, arg RemoveDeviceParams) (boo
 
 const rotateDevice = `-- name: RotateDevice :execrows
 UPDATE devices
-SET marker_hash = $3, browser = $4, system = $5, last_used_at = $6,
-    failures = 0, level = 0, blocked_until = NULL, last_failure_at = NULL, counting_since = NULL
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+SET marker_hash = $1, browser = $2, system = $3, last_used_at = $4,
+    failures = CASE WHEN $5::boolean THEN 0 ELSE failures END,
+    level = CASE WHEN $5::boolean THEN 0 ELSE level END,
+    blocked_until = CASE WHEN $5::boolean THEN NULL ELSE blocked_until END,
+    last_failure_at = CASE WHEN $5::boolean THEN NULL ELSE last_failure_at END,
+    counting_since = CASE WHEN $5::boolean THEN NULL ELSE counting_since END
+WHERE household_id = $6 AND id = $7 AND removed_at IS NULL
 `
 
 type RotateDeviceParams struct {
-	HouseholdID uuid.UUID
-	ID          uuid.UUID
 	MarkerHash  []byte
 	Browser     string
 	System      string
 	LastUsedAt  time.Time
+	ClearTries  bool
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
 }
 
-// Household transaction: a sign-in succeeded from the device. A new marker,
-// the label as of this sign-in, the time, and the count of wrong tries
-// cleared.
+// Household transaction: a new marker for the device, the label as of now and
+// the time. The count of wrong tries (and its pause) is cleared only when
+// clear_tries says so, which a sign-in does after the right password; a
+// replacement of the session that asked for no password keeps it as it is.
 func (q *Queries) RotateDevice(ctx context.Context, arg RotateDeviceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, rotateDevice,
-		arg.HouseholdID,
-		arg.ID,
 		arg.MarkerHash,
 		arg.Browser,
 		arg.System,
 		arg.LastUsedAt,
+		arg.ClearTries,
+		arg.HouseholdID,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -515,6 +625,67 @@ func (q *Queries) SaveDeviceTries(ctx context.Context, arg SaveDeviceTriesParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveOwnDeviceTries = `-- name: SaveOwnDeviceTries :execrows
+UPDATE devices
+SET failures = $1, level = $2, blocked_until = $3, last_failure_at = $4, counting_since = $5
+WHERE household_id = $6 AND member_id = $7 AND id = $8 AND removed_at IS NULL
+`
+
+type SaveOwnDeviceTriesParams struct {
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	ID            uuid.UUID
+}
+
+// Household transaction: the count of wrong tries of a device of the member.
+func (q *Queries) SaveOwnDeviceTries(ctx context.Context, arg SaveOwnDeviceTriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveOwnDeviceTries,
+		arg.Failures,
+		arg.Level,
+		arg.BlockedUntil,
+		arg.LastFailureAt,
+		arg.CountingSince,
+		arg.HouseholdID,
+		arg.MemberID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const signOutOtherDevices = `-- name: SignOutOtherDevices :one
+SELECT public.sign_out_other_devices($1::uuid, $2::uuid, $3::uuid, $4::timestamptz)::boolean AS done
+`
+
+type SignOutOtherDevicesParams struct {
+	HouseholdID uuid.UUID
+	MemberID    uuid.UUID
+	Keep        *uuid.UUID
+	At          time.Time
+}
+
+// Household transaction: every device of the member but one is marked
+// removed, and its marker hash erased, through the owner's function, in one
+// statement. keep may be NULL: none stays.
+func (q *Queries) SignOutOtherDevices(ctx context.Context, arg SignOutOtherDevicesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, signOutOtherDevices,
+		arg.HouseholdID,
+		arg.MemberID,
+		arg.Keep,
+		arg.At,
+	)
+	var done bool
+	err := row.Scan(&done)
+	return done, err
 }
 
 const touchSessionDevice = `-- name: TouchSessionDevice :execrows

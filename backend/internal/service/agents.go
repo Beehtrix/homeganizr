@@ -290,6 +290,10 @@ type NewAgentToken struct {
 	// LifetimeDays is one of AgentTokenLifetimes, or 0 for
 	// DefaultAgentTokenLifetimeDays.
 	LifetimeDays int
+	// Password is the member's own current password, asked again because a
+	// token outlasts the session (AccountService.ConfirmPassword). Never
+	// stored or logged.
+	Password string
 }
 
 // CreatedAgentToken is a new token and its secret, shown this once.
@@ -301,7 +305,10 @@ type CreatedAgentToken struct {
 // CreateToken creates a token for the signed-in member. Refusals: the name's
 // (ErrTokenNameBlank, ErrTokenNameTooLong, ErrTokenNameUnusable), the
 // tools' (ErrUnknownTool, ErrToolNeedsReadWrite, ErrToolSwitchedOff, checked
-// in that order; an empty list is ErrNoTools), ErrTooManyTokens when the
+// in that order; an empty list is ErrNoTools), ErrWrongPassword for a password
+// that is not the member's (nothing is created; the member stays signed in)
+// and *TooManyError while the device waits after too many wrong ones
+// (ConfirmPassword), ErrTooManyTokens when the
 // member holds MaxActiveAgentTokens that work, and ErrTooManyNewTokens when
 // they created AgentConfig.CreationLimit tokens within
 // AgentTokenCreationWindow. Every open screen of the member is told
@@ -336,6 +343,12 @@ func (s *AgentService) CreateToken(ctx context.Context, in NewAgentToken) (Creat
 		if err := checkTokenTools(in.Tools, readWrite); err != nil {
 			return CreatedAgentToken{}, err
 		}
+	}
+	// The password is checked before anything is made, and outside the
+	// transaction below, whose last statement still holds the whole creation
+	// to the session being on.
+	if err := s.accounts.ConfirmPassword(ctx, in.Password); err != nil {
+		return CreatedAgentToken{}, err
 	}
 	secret, hash, err := newAgentToken()
 	if err != nil {

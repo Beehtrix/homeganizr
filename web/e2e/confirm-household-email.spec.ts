@@ -119,7 +119,7 @@ test("a signup stays signed out until the email and password are confirmed, and 
   expect(confirmationPosts).toBe(2);
 
   await open(page, "/house", "House");
-  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
   await openConfirmation(page, link);
   const replay = await submitPassword(page);
@@ -177,7 +177,7 @@ signedIn(
     await page.getByRole("link", { name: words("en", "shell.nav.house"), exact: true }).click();
     await page
       .getByRole("main")
-      .getByRole("button", { name: words("en", "shell.signOut") })
+      .getByRole("button", { name: words("en", "shell.signOut"), exact: true })
       .click();
     await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
     await openConfirmation(page, link);
@@ -261,7 +261,7 @@ test("signing in from another tab preserves both the active session and the conf
   await expect(page.getByRole("heading", { level: 1, name: words("en", "screens.house.title") })).toBeVisible();
   await page
     .getByRole("main")
-    .getByRole("button", { name: words("en", "shell.signOut") })
+    .getByRole("button", { name: words("en", "shell.signOut"), exact: true })
     .click();
   await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
   expect((await whoAmI(page)).status).toBe(401);
