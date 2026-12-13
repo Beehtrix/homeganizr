@@ -5,7 +5,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { components } from "../../api/gen/schema";
 import { FakeWebSocket } from "../../test/fakeWebSocket";
-import { json, mockSession, renderApp, sam, type Me } from "../../test/server";
+import { json, mockSession, notSignedIn, renderApp, sam, type Me } from "../../test/server";
 
 type Member = components["schemas"]["ListedMember"];
 type Invite = components["schemas"]["Invite"];
@@ -388,7 +388,9 @@ test("a member who is not the owner never asks for invites, even when told they 
 });
 
 test("a member removed while signed in is dropped to sign-in by session.ended", async () => {
-  const { socket } = await open({}, {}, notSam);
+  let removed = false;
+  const { socket } = await open({}, { "GET /api/v1/me": () => (removed ? notSignedIn() : json(200, notSam)) }, notSam);
+  removed = true; // the browser is signed out of the household
   signal(socket, "session.ended");
   expect(await screen.findByRole("heading", { level: 1, name: "Welcome home" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "Members" })).toBeNull();

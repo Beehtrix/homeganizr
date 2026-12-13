@@ -954,9 +954,9 @@
       "both": "{{browser}} sur {{system}}"
     },
     "removeKey": "Retirer",
-    "removeName": "Retirer {{name}}, dernière utilisation : {{date}}",
+    "removeName": "Retirer {{name}}, dernière utilisation : {{date}}",
     "removeBar": "Retirer l'appareil",
-    "removeTitle": "Retirer {{name}} ?",
+    "removeTitle": "Retirer {{name}} ?",
     "removeWhen": "Dernière utilisation\u00a0:\u00a0{{date}}.",
     "removeText": "Cet appareil est déconnecté et n'est plus reconnu. Si tu t'y connectes de nouveau, ça se passera comme sur un nouvel appareil.",
     "keepKey": "Le garder",

@@ -19,7 +19,7 @@ function setup() {
   const client = new QueryClient();
   client.setQueryData(sessionKeys.me, sam);
   client.setQueryData(memberKey("any", "tasks"), ["private"]);
-  return { client, connection: { stop: vi.fn() } };
+  return { client, connection: { stop: vi.fn(), reconnect: vi.fn() } };
 }
 
 test("hello records the server's version and touches nothing else", () => {
@@ -45,12 +45,21 @@ test("me.updated replaces the me entry, and again with the same message changes 
   expect(client.getQueryData(memberKey("any", "tasks"))).toEqual(["private"]);
 });
 
-test("session.ended stops the connection, drops member data and sets me to null", () => {
+test("session.ended asks the server who is signed in, and when nobody is, stops the connection, drops member data and sets me to null", async () => {
   const { client, connection } = setup();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ code: "not_signed_in", message: "Sign in." }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
   applyMessage(client, { type: "session.ended" }, connection);
+  await vi.waitFor(() => expect(client.getQueryData(sessionKeys.me)).toBeNull());
   expect(connection.stop).toHaveBeenCalledTimes(1);
-  expect(client.getQueryData(sessionKeys.me)).toBeNull();
+  expect(connection.reconnect).not.toHaveBeenCalled();
   expect(client.getQueryData(memberKey("any", "tasks"))).toBeUndefined();
+  fetch.mockRestore();
 });
 
 test("a type this build does not handle throws instead of being dropped silently", () => {

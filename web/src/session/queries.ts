@@ -124,6 +124,8 @@ type SessionState = {
   signingOut: Set<Promise<unknown>>;
   /** A request that sets the session cookie (sign-in, household creation) is waiting or on its way: no other is sent. */
   settingCookie: boolean;
+  /** A check of the browser's sign-in after `session.ended` is on its way. */
+  rechecking: boolean;
   listeners: Set<() => void>;
 };
 
@@ -139,6 +141,7 @@ function stateOf(queryClient: QueryClient): SessionState {
       choice: 0,
       signingOut: new Set(),
       settingCookie: false,
+      rechecking: false,
       listeners: new Set(),
     };
     states.set(queryClient, state);
@@ -240,6 +243,45 @@ export function endSession(queryClient: QueryClient) {
   void queryClient.cancelQueries();
   removeMemberQueries(queryClient);
   queryClient.setQueryData(sessionKeys.me, null);
+}
+
+/**
+ * The server says this window's session ended (the live message `session.ended`). That is not always the browser being
+ * signed out: signing in again on a remembered browser replaces its previous session, and another tab of the browser
+ * already holds the new one. So, unless this window is the one where "Sign out" was pressed (it ends at once), the
+ * browser's sign-in is asked again, straight from the server (never from the cache), once. Still the same member: the
+ * window stays where it is, takes the answer as its member and reconnects, which refreshes its data like any
+ * reconnect. Signed out, someone else, or the window's session already over: it ends as it always did. No answer
+ * leaves it as it is; the reconnect's own check ends it if the session is really gone.
+ */
+export function handleSessionEnded(queryClient: QueryClient, connection: { stop: () => void; reconnect: () => void }) {
+  if (queryClient.getQueryData(sessionKeys.signedOut) === true) {
+    connection.stop();
+    return endSession(queryClient);
+  }
+  const state = stateOf(queryClient);
+  if (state.rechecking) return; // one check at a time: a second message adds nothing
+  state.rechecking = true;
+  const asked = state.epoch;
+  void (async () => {
+    let answer: Me | null | undefined; // undefined: no answer
+    try {
+      const res = await api.GET("/api/v1/me", { cache: "no-store" });
+      answer = res.response.status === 401 ? null : res.response.ok ? res.data : undefined;
+    } catch {
+      answer = undefined;
+    }
+    state.rechecking = false;
+    if (state.epoch !== asked) return; // the session changed meanwhile (signed out here, signed in again): not this one to end
+    const shown = queryClient.getQueryData<Me | null>(sessionKeys.me);
+    if (answer === undefined) return connection.reconnect();
+    if (answer && shown && answer.member.id === shown.member.id) {
+      applyMeUpdated(queryClient, answer);
+      return connection.reconnect();
+    }
+    connection.stop();
+    endSession(queryClient);
+  })();
 }
 
 /** A `me` read found another member behind the cookie: what the previous member left goes, as at a sign-in. */

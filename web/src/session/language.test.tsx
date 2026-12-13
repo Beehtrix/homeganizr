@@ -230,6 +230,11 @@ test("a save answered after another member signed in leaves the new member as th
 describe("a save's answer belongs to the session it was made in", () => {
   const alex: Me = { ...sam, member: { ...sam.member, id: "alex-id", name: "Alex" } };
 
+  /** What the server says about the browser's sign-in: it ends with the session, and is back with the next sign-in. */
+  let signedOut = false;
+  const meNow = () => (signedOut ? notSignedIn() : json(200, sam));
+  beforeEach(() => (signedOut = false));
+
   /** House open with its live socket; the member chooses Spanish, then the server ends the session and they sign in again. */
   async function chooseThenSignInAgain(user: ReturnType<typeof userEvent.setup>) {
     const view = renderApp("/house");
@@ -237,9 +242,12 @@ describe("a save's answer belongs to the session it was made in", () => {
     await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
     act(() => FakeWebSocket.all[0]!.open());
     await chooseSpanish(user);
+    signedOut = true;
     act(() => FakeWebSocket.all[0]!.receive({ type: "session.ended" }));
+    await screen.findByRole("heading", { level: 1, name: "Te damos la bienvenida" });
     await user.type(await screen.findByLabelText("Correo electrónico"), "x@example.com");
     await user.type(screen.getByLabelText("Contraseña", { selector: "input" }), "correct horse");
+    signedOut = false;
     await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
     await screen.findByRole("heading", { level: 1, name: "House" });
     return view;
@@ -251,6 +259,7 @@ describe("a save's answer belongs to the session it was made in", () => {
     let refuse: () => void = () => undefined;
     let saves = 0;
     server = mockSession(sam, {
+      "GET /api/v1/me": meNow,
       "PATCH /api/v1/me": () =>
         ++saves === 1
           ? new Promise<Response>(
@@ -273,6 +282,7 @@ describe("a save's answer belongs to the session it was made in", () => {
     const user = userEvent.setup();
     let confirm: () => void = () => undefined;
     server = mockSession(sam, {
+      "GET /api/v1/me": meNow,
       "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (confirm = () => resolve(json(200, spanishSam)))),
       "POST /api/v1/session": () => json(200, sam),
     });
@@ -288,6 +298,7 @@ describe("a save's answer belongs to the session it was made in", () => {
     const user = userEvent.setup();
     let answer: () => void = () => undefined;
     server = mockSession(sam, {
+      "GET /api/v1/me": meNow,
       "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (answer = () => resolve(notSignedIn()))),
       "POST /api/v1/session": () => json(200, alex),
     });
