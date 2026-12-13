@@ -266,7 +266,7 @@ type failingRateLimits struct {
 	hits int
 }
 
-func (r *failingRateLimits) Hit(_ context.Context, _ []byte, _ string, now time.Time, _ time.Duration) (store.RateWindow, error) {
+func (r *failingRateLimits) Hit(_ context.Context, _ []byte, _ string, _ bool, now time.Time, _ time.Duration) (store.RateWindow, error) {
 	r.hits++
 	if r.hits%2 == 0 {
 		return store.RateWindow{}, errors.New("connection lost")

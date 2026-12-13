@@ -94,6 +94,9 @@ type Throttle struct {
 	LastFailureAt *time.Time
 	// CountingSince is when the current count of Failures started.
 	CountingSince *time.Time
+	// Protected marks the row of a member's email: eviction never takes it,
+	// only the sweep removes it once stale (service/ceiling.go). It counts against the ceiling like any other.
+	Protected bool
 }
 
 // ThrottleRepository stores sign-in throttles (identity transaction).
@@ -108,11 +111,27 @@ type ThrottleRepository interface {
 	// Create gives a key without a throttle a fresh one, created and locked
 	// in one step, which disappears with the transaction if it rolls back. If
 	// a try running alongside created it first, Create takes that one, locked.
-	// created reports whether this call made the row.
-	Create(ctx context.Context, key []byte) (t Throttle, created bool, err error)
+	// created reports whether this call made the row, which is protected as
+	// given (a row that was there keeps its own).
+	Create(ctx context.Context, key []byte, protected bool) (t Throttle, created bool, err error)
+	// Save writes the throttle, its Protected included.
 	Save(ctx context.Context, t Throttle, at time.Time) error
-	// Count returns how many throttles are stored.
+	// Count returns how many throttles are stored, protected or not.
 	Count(ctx context.Context) (int64, error)
+	// Evict removes at most limit unprotected throttles, never one of keep,
+	// to make room, and says how many it removed. The ones not paused in
+	// their current state go first, the least recently touched first; only
+	// when they are not enough, the ones that did pause: a pause that has
+	// lapsed, then the live ones, the pause that ends soonest first. It
+	// passes over any a transaction holds locked and waits for none, so it
+	// cannot deadlock with a sign-in; it is meant to commit before the
+	// request that needs the room takes any lock of its own.
+	//
+	// It runs under a short statement timeout of its own (a local setting of
+	// its transaction): an eviction that has become slow, as it does when dead
+	// index entries pile up behind an old snapshot, returns an error rather
+	// than hang.
+	Evict(ctx context.Context, keep [][]byte, limit int) (int64, error)
 	// DeleteStale removes at most limit throttles untouched since before and
 	// not paused at now, passing over any a transaction holds locked.
 	DeleteStale(ctx context.Context, before, now time.Time, limit int) (int64, error)
@@ -126,13 +145,24 @@ type RateWindow struct {
 	Created bool
 }
 
+// KeyedWindow is a counter's window and count, with its key.
+type KeyedWindow struct {
+	Key   []byte
+	Start time.Time
+	Hits  int
+}
+
 // RateLimitRepository stores fixed-window request counters (identity
 // transaction).
 type RateLimitRepository interface {
 	// Hit counts one request for key in the window that started within
 	// window of now (a new one when that is over) and returns it. A row it
-	// creates belongs to namespace, the flow the counter serves.
-	Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (RateWindow, error)
+	// creates belongs to namespace, the flow the counter serves, is
+	// protected as given (eviction takes a protected row only once its window
+	// is over; it counts against the ceiling all the same; service/ceiling.go),
+	// and ends when the window does; a window that restarts ends window after now. A row that exists
+	// keeps its namespace and its protection.
+	Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (RateWindow, error)
 	// HitExisting is Hit for a key that already has a row. Without one it
 	// counts nothing and returns ErrNotFound.
 	HitExisting(ctx context.Context, key []byte, now time.Time, window time.Duration) (RateWindow, error)
@@ -140,9 +170,25 @@ type RateLimitRepository interface {
 	// at start. A window restarted since, or a key without a row, is left
 	// alone.
 	GiveBack(ctx context.Context, key []byte, start time.Time) error
-	// CountByNamespace returns how many counters each namespace holds. Rows
-	// made before namespaces existed are under the empty one.
+	// CountByNamespace returns how many counters each namespace holds,
+	// protected or not. Rows made
+	// before namespaces existed are under the empty one.
 	CountByNamespace(ctx context.Context) (map[string]int64, error)
+	// Peek returns the counters that exist among keys, in no order and
+	// without locking them.
+	Peek(ctx context.Context, keys [][]byte) ([]KeyedWindow, error)
+	// Evict removes at most limit counters of namespace, never one of keep,
+	// to make room, and says how many it removed. The counters whose window
+	// is already over at now go first, protected or not (they count
+	// nothing: the next hit restarts them), the one that ended first first;
+	// only if that is not enough, the unprotected live
+	// ones, the one whose window started first first (not the one that ends
+	// first, so that a short cooldown that just started outlives the
+	// counts of an hour). A counter without an end (written by the previous
+	// version) is never taken. It passes over any a transaction holds locked
+	// and waits for none.
+	// It runs under the same short statement timeout as the throttles'.
+	Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error)
 	// DeleteStale removes at most limit counters whose window started before
 	// before, passing over any a transaction holds locked.
 	DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error)

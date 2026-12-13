@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"sync"
 	"testing"
@@ -44,12 +45,34 @@ func TestAnIPv6NetworkIsPausedAsAWhole(t *testing.T) {
 	assert.Equal(t, http.StatusOK, s.signInFrom(t, "198.51.100.20", "ada@example.com", testPassword), "IPv4 has no such tier")
 }
 
-// Once a counter table holds counters.max-rows rows, a sign-in that would
-// need a new row is refused with the usual wait answer, without its password
-// being checked, the same for an email with an account and one without;
-// tries whose rows all exist go on, sessions are untouched, the Warn is
-// written once, and the refusals stop once the sweep has removed old rows.
-func TestTheCounterCeilingFailsClosed(t *testing.T) {
+// holdAllRows locks every row of a table, as sign-ins in flight do, until
+// the test ends (or release is called): the app's eviction skips locked
+// rows, so none can be freed.
+func (s appStack) holdAllRows(t *testing.T, table string) (release func()) {
+	t.Helper()
+	tx, err := s.superuser.Begin(t.Context())
+	require.NoError(t, err)
+	rows, err := tx.Query(t.Context(), "SELECT key FROM "+table+" FOR UPDATE")
+	require.NoError(t, err)
+	rows.Close()
+	require.NoError(t, rows.Err())
+	released := false
+	release = func() {
+		if !released {
+			released = true
+			require.NoError(t, tx.Rollback(t.Context()))
+		}
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// When a sign-in needs a new counter row in a full table and no room can be
+// made (everything that could be evicted is locked by sign-ins in flight),
+// it is refused with the usual wait answer, without its password being
+// checked, the same for an email with an account and one without; the Warn
+// is written once, and the refusals stop once the rows are free again.
+func TestTheCounterCeilingFailsClosedWhenNoRoomCanBeMade(t *testing.T) {
 	cfg := proxiedConfig()
 	cfg.Counters.MaxRows = 6
 	s := newAppStack(t, cfg)
@@ -59,35 +82,63 @@ func TestTheCounterCeilingFailsClosed(t *testing.T) {
 	s.clock.Advance(15 * time.Minute)
 	cookie := s.createHousehold(t, "ada@example.com", "en")
 
-	require.Equal(t, http.StatusUnauthorized, s.signInFrom(t, home, "ada@example.com", "guess"))
+	require.Equal(t, http.StatusUnauthorized, s.signInFrom(t, home, "bea@example.com", "guess"))
 	require.Equal(t, http.StatusUnauthorized, s.signInFrom(t, stranger, "nobody@example.com", "guess"))
 	require.Equal(t, 6, s.rows(t, "sign_in_throttles"), "three rows each: the ceiling is reached")
+	release := s.holdAllRows(t, "sign_in_throttles")
 
 	known := s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", testPassword), "X-Forwarded-For", "203.0.113.50")
 	unknown := s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "nobody2@example.com", "guess"), "X-Forwarded-For", "203.0.113.51")
 	for _, rec := range []int{known.Code, unknown.Code} {
-		assert.Equal(t, http.StatusTooManyRequests, rec, "a network without a counter is refused: never unlimited guesses")
+		assert.Equal(t, http.StatusTooManyRequests, rec, "no room: refused, never unlimited guesses")
 	}
 	assert.Equal(t, known.Body.String(), unknown.Body.String(), "an email with an account and one without get the same answer")
 	assert.Equal(t, known.Header().Get("Retry-After"), unknown.Header().Get("Retry-After"))
 	assert.Equal(t, "2700", known.Header().Get("Retry-After"), "the time left until the next sweep, which may make room")
-	assert.Equal(t, http.StatusTooManyRequests, s.signInFrom(t, home, "bea@example.com", "guess"), "a known address with a new email needs new rows too")
 	assert.Equal(t, 6, s.rows(t, "sign_in_throttles"), "nothing was added")
-
-	assert.Equal(t, http.StatusOK, s.signInFrom(t, home, "ada@example.com", testPassword), "a try whose counters all exist goes on")
 	assert.Equal(t, http.StatusOK, s.call(t, http.MethodGet, "/api/v1/me", "", "Cookie", cookieHeader(cookie)).Code, "a signed-in session is untouched")
-	full := s.logs.One("counter table full: requests that need a new row are refused")
+	full := s.logs.One("counter table full: making room by evicting old rows")
 	assert.Equal(t, "WARN", full.Level)
 	assert.Equal(t, "sign_in_throttles", full.Str("table"))
+	assert.Equal(t, "WARN", s.logs.One("counter table full: no room could be made, requests that need a new row are refused").Level)
+
+	release()
+	assert.Equal(t, http.StatusOK, s.signInFrom(t, "203.0.113.50", "ada@example.com", testPassword), "once the rows are free, room is made")
+	assert.Empty(t, s.logs.AtLevel("ERROR"))
+}
+
+// A flow at its ceiling that holds nothing it may evict (rows made by the
+// previous version know no end of their window) refuses a request that needs
+// a new row, for household creation, and the sweep makes room again.
+func TestTheCounterCeilingFailsClosedForHouseholdCreation(t *testing.T) {
+	cfg := proxiedConfig()
+	cfg.Counters.MaxRows = 4
+	s := newAppStack(t, cfg)
+	_, err := s.sweeper.Accounts.Sweep(t.Context())
+	require.NoError(t, err)
+	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits)
+		SELECT sha256(convert_to('previous version ' || i, 'UTF8')), 'request_household_confirmation', $1, 1 FROM generate_series(1, 4) i`, s.clock.Now())
+	require.NoError(t, err)
+	signup := func(addr, email string) *httptest.ResponseRecorder {
+		return s.call(t, http.MethodPost, requestConfirmationPath, householdBody(t, "Ada", email, testPassword, "Europe/Paris"), "X-Forwarded-For", addr)
+	}
+
+	r := signup(home, "a@example.com")
+	assert.Equal(t, http.StatusTooManyRequests, r.Code, "no room can be made: refused as always")
+	assert.Equal(t, "3600", r.Header().Get("Retry-After"), "no sweep yet: one sweep interval")
+	assert.Zero(t, s.rows(t, "pending_household_confirmations"))
+	assert.Equal(t, 4, s.rows(t, "rate_limits"), "nothing was evicted")
 
 	s.clock.Advance(2 * time.Hour)
 	_, err = s.sweeper.Accounts.Sweep(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, s.signInFrom(t, "203.0.113.50", "ada@example.com", testPassword), "the sweep made room")
-	assert.Empty(t, s.logs.AtLevel("ERROR"))
+	acceptedSignup(t, signup(home, "a@example.com"))
+	confirmationToken(t, s.mailbox.receive(t))
 }
 
-// The ceiling holds for the household-creation counters as well.
+// At the ceiling, household creation from a new address is served, not
+// refused: room is made by evicting the flow's oldest counters. A recipient
+// whose counter went with them gets a message again.
 func TestTheCounterCeilingHoldsForHouseholdCreation(t *testing.T) {
 	cfg := proxiedConfig()
 	cfg.Counters.MaxRows = 2
@@ -99,18 +150,16 @@ func TestTheCounterCeilingHoldsForHouseholdCreation(t *testing.T) {
 	const email = "a@example.com"
 	require.Equal(t, http.StatusAccepted, signup(home, email).StatusCode)
 	confirmationToken(t, s.mailbox.receive(t))
-	require.Equal(t, 2, s.rows(t, "rate_limits"), "one address and one recipient counter")
-	r := signup(stranger, "b@example.com")
-	assert.Equal(t, http.StatusTooManyRequests, r.StatusCode, "a new address would need a new counter")
-	assert.Equal(t, "3600", r.Header.Get("Retry-After"), "no sweep yet: one sweep interval")
-	r = signup(home, "b@example.com")
-	assert.Equal(t, http.StatusTooManyRequests, r.StatusCode, "an existing address still needs a counter for a fresh recipient")
-	assert.Equal(t, "3600", r.Header.Get("Retry-After"))
-	assert.Equal(t, 1, s.rows(t, "pending_household_confirmations"))
-	assert.Equal(t, http.StatusAccepted, signup(home, email).StatusCode, "a real cooldown still gives the inbox answer")
-	assert.Equal(t, 1, s.rows(t, "pending_household_confirmations"))
+	require.Equal(t, 2, s.rows(t, "rate_limits"), "one address and one recipient counter: the ceiling")
+
+	assert.Equal(t, http.StatusAccepted, signup(stranger, "b@example.com").StatusCode, "a new address needs new counters: room was made")
+	confirmationToken(t, s.mailbox.receive(t))
+	assert.Equal(t, 2, s.rows(t, "rate_limits"), "the two oldest counters made way for the two new ones")
+	assert.Equal(t, 2, s.rows(t, "pending_household_confirmations"))
+	assert.Equal(t, http.StatusAccepted, signup(stranger, "b@example.com").StatusCode, "a real cooldown still gives the inbox answer")
+	assert.Equal(t, 2, s.rows(t, "pending_household_confirmations"))
 	s.clock.Advance(time.Minute)
-	assert.Equal(t, http.StatusAccepted, signup(home, email).StatusCode, "a request with existing counters goes on")
+	assert.Equal(t, http.StatusAccepted, signup(stranger, "b@example.com").StatusCode, "past the cooldown")
 	confirmationToken(t, s.mailbox.receive(t))
 	assert.Equal(t, 2, s.rows(t, "rate_limits"))
 }
@@ -123,7 +172,7 @@ func TestTheSignupAddressCanTakeTheLastCounter(t *testing.T) {
 		householdBody(t, "Ada", "ada@example.test", testPassword, "UTC"), "X-Forwarded-For", home)
 	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
 	assert.Equal(t, "3600", rec.Header().Get("Retry-After"))
-	assert.Equal(t, 1, s.rows(t, "rate_limits"))
+	assert.Equal(t, 1, s.rows(t, "rate_limits"), "the request's own address counter is never evicted for its recipient's")
 	assert.Zero(t, s.rows(t, "pending_household_confirmations"))
 }
 

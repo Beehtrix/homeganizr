@@ -358,11 +358,13 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 // the same rows and get the same ErrInvalidCredentials. Too many wrong tries
 // (throttle.go) get a *TooManyError until the pause is over, without the
 // password being checked and without anything being written; so does a try
-// that would need a new counter row once the counter table is full
-// (ceiling.go), and a counted try that finds the hashing queue full
-// (Passwords.Admit). An email holding control characters, which no account
-// can have, counts as a wrong try from the network address and gets
-// ErrInvalidEmail.
+// that needs a new counter row when the counter table is full and no room
+// can be made in it (ceiling.go: normally room is made by evicting rows),
+// and a counted try that finds the hashing queue full (Passwords.Admit).
+// The email's own row is protected from eviction when the email has an
+// account, which is looked up before any row is created. An email holding
+// control characters, which no account can have, counts as a wrong try from
+// the network address and gets ErrInvalidEmail.
 func (s *AccountService) SignIn(ctx context.Context, email, password string, client Client) (SignedIn, error) {
 	email = NormalizeEmail(email)
 	now := s.now()
@@ -383,7 +385,11 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 			throttleKeyed{name: throttleEmail, key: throttleKey(throttleEmail, email), rule: throttleRule{threshold: s.cfg.EmailLimit, window: s.cfg.EmailWindow}},
 		)
 	}
-	full, err := s.ceiling.reached(ctx, tableThrottles, noNamespace, now, s.countRows(tableThrottles))
+	// At the ceiling, room is made first, in its own transaction, before the
+	// counting transaction takes any lock. full is then true only when no
+	// room could be made: the try is refused for lack of it, as it always
+	// was.
+	full, err := s.roomForThrottles(ctx, keys, now)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -398,26 +404,42 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		before, after []store.Throttle
 	)
 	err = s.IdentityTx.Do(ctx, func(ctx context.Context) error {
-		// A first look, locking and writing nothing: a paused try, or one
-		// that would need a new row in a full table, is refused here.
-		paused, missing, err := s.peek(ctx, keys, now)
+		found = false // a retried transaction starts afresh
+		// A first look, locking and writing nothing: a paused try is refused
+		// here.
+		paused, _, err := s.peek(ctx, keys, now)
 		switch {
 		case err != nil:
 			return err
 		case paused > 0:
 			retry = paused
 			return errPaused
-		case missing && full:
-			return errCountersFull
+		}
+		// Whether the email has an account, before any row is created: the
+		// email's own row is protected when it has. The same statement for
+		// every email that is usable, known or not.
+		if !unusable {
+			cred, err = s.Credentials.FindByEmail(ctx, email)
+			switch {
+			case err == nil:
+				found = true
+			case errors.Is(err, store.ErrNotFound):
+				found = false
+			default:
+				return err
+			}
 		}
 		for _, k := range keys {
+			protected := found && k.name == throttleEmail
 			t, err := s.Throttles.Lock(ctx, k.key)
 			if errors.Is(err, store.ErrNotFound) {
+				// No room could be made: refuse before any row is created,
+				// whether or not the email has an account.
 				if full {
 					return errCountersFull
 				}
 				var created bool
-				t, created, err = s.Throttles.Create(ctx, k.key)
+				t, created, err = s.Throttles.Create(ctx, k.key, protected)
 				if created {
 					s.ceiling.added(tableThrottles, noNamespace, 1)
 				}
@@ -435,6 +457,10 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		}
 		for i, k := range keys {
 			t := countTry(before[i], now, k.rule)
+			// The email's row is a member's exactly when the email has an
+			// account: promoted here when the account came after the row,
+			// demoted when it is gone.
+			t.Protected = found && k.name == throttleEmail
 			if d := pausedFor(t, now); d > 0 {
 				observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in tries paused",
 					slog.String(keyLimit, k.name), observability.Millis(keyPauseMS, d))
@@ -443,16 +469,6 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 				return err
 			}
 			after = append(after, t)
-		}
-		if unusable {
-			return nil
-		}
-		cred, err = s.Credentials.FindByEmail(ctx, email)
-		switch {
-		case err == nil:
-			found = true
-		case !errors.Is(err, store.ErrNotFound):
-			return err
 		}
 		return nil
 	})
@@ -588,11 +604,14 @@ func (s *AccountService) settle(ctx context.Context, keys []throttleKeyed, befor
 			if err != nil {
 				return err
 			}
+			protected := t.Protected
 			if right && k.name == throttlePair {
 				t = forgetTries(t)
 			} else {
 				t = giveBack(t, before[i], after[i])
 			}
+			// Whatever the row went back to, it is protected as it stands.
+			t.Protected = protected
 			if err := s.Throttles.Save(ctx, t, now); err != nil {
 				return err
 			}
@@ -610,7 +629,7 @@ type throttleKeyed struct {
 
 // errPaused ends a sign-in's counting transaction, rolled back, when a pause
 // refuses the try; errCountersFull when the try would need a new row in a
-// full counter table.
+// full counter table in which no room could be made.
 var (
 	errPaused       = errors.New("sign-in tries paused")
 	errCountersFull = errors.New("the sign-in counters are full")
@@ -618,25 +637,25 @@ var (
 
 // peek looks at the keys' throttles without locking them: how long the first
 // paused one, in the keys' order, still refuses tries (zero for none), and
-// whether any key has no throttle yet.
-func (s *AccountService) peek(ctx context.Context, keys []throttleKeyed, now time.Time) (time.Duration, bool, error) {
+// which keys have no throttle yet.
+func (s *AccountService) peek(ctx context.Context, keys []throttleKeyed, now time.Time) (time.Duration, []throttleKeyed, error) {
 	raw := make([][]byte, len(keys))
 	for i, k := range keys {
 		raw[i] = k.key
 	}
 	found, err := s.Throttles.Peek(ctx, raw)
 	if err != nil {
-		return 0, false, err
+		return 0, nil, err
 	}
 	byKey := make(map[string]store.Throttle, len(found))
 	for _, t := range found {
 		byKey[string(t.Key)] = t
 	}
-	missing := false
+	var missing []throttleKeyed
 	for _, k := range keys {
 		t, ok := byKey[string(k.key)]
 		if !ok {
-			missing = true
+			missing = append(missing, k)
 			continue
 		}
 		if d := pausedFor(t, now); d > 0 {

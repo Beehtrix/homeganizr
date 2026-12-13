@@ -129,7 +129,7 @@ func (s *PasswordResetService) Request(ctx context.Context, email string, client
 		return ErrPasswordResetUnavailable
 	}
 	defer slot.release()
-	deliver, err := s.recipientLimits(ctx, email)
+	deliver, err := s.recipientLimits(ctx, email, limits)
 	if err != nil || !deliver {
 		return err
 	}
@@ -146,19 +146,21 @@ func (s *PasswordResetService) Request(ctx context.Context, email string, client
 
 // recipientLimits counts one reset email to email: at most one a minute and
 // RecipientLimit an hour. It never refuses: past either, or when the
-// counters are at their ceiling and the address has no counter yet, deliver
-// is false and the email is silently not sent. The counters are keyed by the
-// address alone, so members and other addresses are counted alike.
-func (s *PasswordResetService) recipientLimits(ctx context.Context, email string) (bool, error) {
+// counters are at their ceiling, no room can be made and the address has no
+// counter yet, deliver is false and the email is silently not sent. The
+// counters are keyed by the address alone, so members and other addresses are
+// counted, made room for and evicted alike (a member's are not protected:
+// nothing here may tell a member from another address).
+func (s *PasswordResetService) recipientLimits(ctx context.Context, email string, own []confirmationLimit) (bool, error) {
 	a := s.accounts
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, LimitPasswordResetRequest, now, a.countRows(tableRateLimits))
+	limits := []confirmationLimit{
+		{key: rateLimitKey(limitPasswordResetRecipientMinute, email), max: 1, window: passwordResetRecipientCooldown},
+		{key: rateLimitKey(limitPasswordResetRecipient, email), max: s.cfg.RecipientLimit, window: passwordResetWindow},
+	}
+	full, err := a.roomFor(ctx, LimitPasswordResetRequest, now, limits, own...)
 	if err != nil {
 		return false, err
-	}
-	limits := []confirmationLimit{
-		{rateLimitKey(limitPasswordResetRecipientMinute, email), 1, passwordResetRecipientCooldown},
-		{rateLimitKey(limitPasswordResetRecipient, email), s.cfg.RecipientLimit, passwordResetWindow},
 	}
 	var deliver bool
 	var created int64
@@ -356,7 +358,7 @@ func (s *PasswordResetService) Reset(ctx context.Context, token, password string
 	}
 	// Only a known, live link can add a counter. The canonical decoded hash
 	// is the key, so other encodings of a token cannot start a new one.
-	perToken := confirmationLimit{rateLimitKey(limitPasswordResetToken, string(hash)), confirmationTokenAttempts, confirmationAttemptWindow}
+	perToken := confirmationLimit{key: rateLimitKey(limitPasswordResetToken, string(hash)), max: confirmationTokenAttempts, window: confirmationAttemptWindow, protected: true}
 	if err := a.checkLimits(ctx, LimitPasswordReset, []confirmationLimit{perToken}); err != nil {
 		return SignedIn{}, err
 	}

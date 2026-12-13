@@ -10,32 +10,102 @@ import (
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
 )
 
-// The ceiling on the counter tables (counters.max-rows). Every counted wrong
-// sign-in try and every counted request may add rows to sign_in_throttles or
-// rate_limits, and the limits per address bound how many each network adds,
-// not how many networks there are. The ceiling bounds each table as a whole:
-// once the rows a request would add to count to the ceiling, a request that
-// would need a new one is refused with the usual wait answer (before any
-// password is checked, for a sign-in), and a request whose rows all exist
-// goes on as usual. It fails closed: a try that cannot be counted is not let
-// through. The sweep deletes old rows, and the refusals stop once a count
-// finds room again; so a refusal announces the time left until the next
-// sweep (retryAfter).
+// The ceiling on the counter tables (counters.max-rows), and what is evicted
+// to hold it. Every counted wrong sign-in try and every counted request may
+// add rows to sign_in_throttles or rate_limits, and the limits per address
+// bound how many each network adds, not how many networks there are. The
+// ceiling bounds each table as a whole. At the ceiling, a request that needs
+// a new row does not wait and is not refused: it makes room first, by
+// evicting rows (below), so that a flood of cheap rows from many addresses
+// cannot keep a real member out.
+//
+// THE INVARIANT
+//
+//  1. A counter row is PROTECTED when its key names something that exists in
+//     the database and whose survival the limits rest on: a member's email
+//     in sign_in_throttles (an email that has an account), a household's
+//     invite counters, a live link's counter (a pending confirmation, an
+//     invite or a password reset token). Protected rows are bounded by what
+//     the database already holds. A protected row is never evicted while it
+//     counts something. In sign_in_throttles only the sweep removes one,
+//     once stale. In rate_limits one whose window is over counts nothing
+//     (the next hit restarts it at 1), so it is evicted first, like any
+//     other row, protected or not; a live one is never evicted. Protected
+//     rows count against the ceiling and need room like any other row, so
+//     that a request leaves the count the same whether its rows are
+//     protected or not.
+//  2. Every other row is UNPROTECTED: an address, a network (/48), an email
+//     and address pair, an email with no account, a recipient (a password
+//     reset recipient is never protected, so that nothing tells a member
+//     from another address). When a request needs new rows and its table
+//     (for rate_limits, its flow) is at the ceiling, room is made for every
+//     row it lacks, protected or not, by evicting rows of that table (that
+//     flow), never one of the request's own keys and never a protected row
+//     that counts something: unprotected rows, and in rate_limits also the
+//     protected rows whose window is over. In
+//     sign_in_throttles, the rows that never paused in their current state
+//     go first, the least recently touched first, which takes the rows that
+//     count nothing any more before the live counts; only then the rows
+//     that have paused, a lapsed pause before a live one, the live pause
+//     that ends soonest last. A row that has paused outlives one that never
+//     did because it carries the escalation level. In rate_limits, a window
+//     already over goes first, protected or not, and then the unprotected
+//     live counters by when their
+//     window started, the oldest first (not by when it ends): a one-minute
+//     cooldown that just started outlives the counts of an hour, and is
+//     evicted only if the flow took a ceiling's worth of newer counters
+//     since it started. If a table or flow ever held only protected rows
+//     that count something, nothing would be evictable and requests that
+//     need rows would fail closed. In sign_in_throttles that takes as many
+//     members (one email row each) as the ceiling. In rate_limits only live
+//     windows are held: a flow needs as many live protected rows as the
+//     ceiling, which is the households with an invite hour row, or the live
+//     links being used, within one window (an hour at most), not those of
+//     past hours.
+//  3. So that: (a) at the ceiling a sign-in from a new address, or for a new
+//     email, is answered normally; (b) the wrong passwords accepted for one
+//     member's email never exceed what sign-in.email-limit and its pauses
+//     allow, whatever the number of addresses and the flood, because that
+//     email's row is protected, and a household's invite mail limit holds
+//     the same way; (c) a paused address, network or pair stays paused while
+//     any unpaused unprotected row remains; (d) known and unknown emails run
+//     the same statements, evict the same number of rows and leave the same
+//     count, in sign-in (eviction counts the email's row as needed whether
+//     or not it will be protected) and in password reset; what differs is
+//     only that a member's email row survives a turnover that an unknown
+//     email's does not, which is the point of protecting it.
+//  4. If room cannot be made (what was evicted is fewer rows than needed,
+//     because everything evictable is locked by concurrent transactions, or
+//     because the eviction failed or ran out of its short statement
+//     timeout), the request is refused as it always was, with the wait
+//     answer, or its mail is silently not sent: it fails closed. Then every
+//     counter it needs that has no row yet is refused, protected or not, so
+//     that a member's email and an unknown one are answered alike. A failed
+//     eviction is logged at Warn and answered with the wait answer; a failed
+//     count of the rows returns an error, as does a request whose own
+//     context has ended.
+//
+// Eviction is its own statement, in its own transaction, committed before
+// the request's counting transaction takes any row lock, and it skips rows
+// other transactions hold (SKIP LOCKED): it waits for nobody, so it cannot
+// deadlock with a request sharing a key. The sweep still deletes old rows,
+// protected or not, as before.
 //
 // rate_limits is shared by several flows, and the ceiling applies to each
-// flow on its own: a flow, a namespace (the limit it is refused under, such
+// flow on its own: a flow, a namespace (the limit it is counted under, such
 // as LimitAgentTokens), may hold the whole ceiling, and only its own rows
-// count against it. So a flood through the cheapest endpoint fills its own
-// rows and refuses that endpoint's new rows, and household creation, joining
-// by invite and password reset go on. The table as a whole can therefore
-// hold the ceiling once for each flow (seven times) in the worst case.
-// sign_in_throttles has one user and one ceiling.
+// count against it and are evicted for it. So a flood through the cheapest
+// endpoint turns over its own rows, and household creation, joining by
+// invite and password reset go on. The table as a whole can therefore hold
+// the ceiling once for each flow (seven times) in the worst case, plus the
+// protected rows. sign_in_throttles has one user and one ceiling.
 //
-// The rows are counted by the database at most once per ceilingRecount (all
-// namespaces of a table in one grouped query), and between two counts each
-// row this instance creates is added to the last count; so on one instance
-// the ceiling is exact, and with several each may add, between two counts,
-// the rows the others created unseen.
+// The rows that count are counted by the database at most once per
+// ceilingRecount (all namespaces of a table in one grouped query), and
+// between two counts each row this instance creates is added to the last
+// count and each it evicts taken off; so on one instance the ceiling is
+// exact, and with several each may add, between two counts, the rows the
+// others created unseen.
 
 // DefaultMaxCounterRows is the default ceiling on the rows of a table, and,
 // in rate_limits, on the rows of each of its seven flows. A row with its
@@ -104,7 +174,7 @@ func newCounterCeiling(maxRows int64, sweepInterval time.Duration) *counterCeili
 }
 
 // reached reports whether namespace holds the ceiling's rows of table or
-// more, so that a row it would need is refused, counting the table with count
+// more, so that a row it would need needs room made, counting the table with count
 // when the last count is older than ceilingRecount. count returns the rows by
 // namespace (noNamespace for a table without). Only one caller counts at a
 // time; the others use the last count meanwhile. It logs a Warn, at most once
@@ -143,9 +213,67 @@ func (c *counterCeiling) reached(ctx context.Context, table, namespace string, n
 			attrs = append(attrs, slog.String(keyNamespace, namespace))
 		}
 		attrs = append(attrs, slog.Int64(keyRows, rows), slog.Int64(keyMaxRows, c.max))
-		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: requests that need a new row are refused", attrs...)
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: making room by evicting old rows", attrs...)
 	}
 	return full, nil
+}
+
+// excess is how many rows over the ceiling the last count of namespace of
+// table found (none when it is not over), for eviction to catch up with
+// rows other instances added unseen.
+func (c *counterCeiling) excess(table, namespace string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return max(c.tables[table].rows[namespace]-c.max, 0)
+}
+
+// removed records n rows this instance evicted from namespace of table since
+// its last count.
+func (c *counterCeiling) removed(table, namespace string, n int64) {
+	c.added(table, namespace, -n)
+}
+
+// evictionFailed logs, at most once per interval for each namespace, that
+// making room failed, with the error. The request fails closed.
+func (c *counterCeiling) evictionFailed(ctx context.Context, table, namespace string, now time.Time, err error) {
+	c.mu.Lock()
+	t := c.tables[table]
+	k := namespace + "\x00failed"
+	last, warned := t.warnedAt[k]
+	warn := !warned || now.Sub(last) >= c.interval
+	if warn {
+		t.warnedAt[k] = now
+	}
+	c.mu.Unlock()
+	if warn {
+		attrs := []slog.Attr{slog.String(keyTable, table)}
+		if namespace != noNamespace {
+			attrs = append(attrs, slog.String(keyNamespace, namespace))
+		}
+		attrs = append(attrs, observability.Err(err))
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: making room failed, requests that need a new row are refused", attrs...)
+	}
+}
+
+// refused logs, at most once per interval for each namespace, that room
+// could not be made and a request was refused (or its mail not sent).
+func (c *counterCeiling) refused(ctx context.Context, table, namespace string, now time.Time) {
+	c.mu.Lock()
+	t := c.tables[table]
+	k := namespace + "\x00refused"
+	last, warned := t.warnedAt[k]
+	warn := !warned || now.Sub(last) >= c.interval
+	if warn {
+		t.warnedAt[k] = now
+	}
+	c.mu.Unlock()
+	if warn {
+		attrs := []slog.Attr{slog.String(keyTable, table)}
+		if namespace != noNamespace {
+			attrs = append(attrs, slog.String(keyNamespace, namespace))
+		}
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: no room could be made, requests that need a new row are refused", attrs...)
+	}
 }
 
 // added records n rows this instance created in namespace of table since its
@@ -157,7 +285,7 @@ func (c *counterCeiling) added(table, namespace string, n int64) {
 	if t.rows == nil {
 		t.rows = map[string]int64{}
 	}
-	t.rows[namespace] += n
+	t.rows[namespace] = max(t.rows[namespace]+n, 0)
 }
 
 // swept records that a sweep started at now: the next is due one interval

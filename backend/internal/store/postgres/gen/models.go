@@ -116,6 +116,8 @@ type RateLimit struct {
 	WindowStart time.Time
 	Hits        int32
 	Namespace   string
+	Protected   bool
+	EndsAt      *time.Time
 }
 
 type Room struct {
@@ -148,6 +150,7 @@ type SignInThrottle struct {
 	LastFailureAt *time.Time
 	CountingSince *time.Time
 	UpdatedAt     time.Time
+	Protected     bool
 }
 
 type Task struct {

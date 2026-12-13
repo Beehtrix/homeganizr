@@ -184,21 +184,21 @@ func (r *ThrottleRepository) Lock(ctx context.Context, key []byte) (store.Thrott
 	if err != nil {
 		return store.Throttle{}, notFound(err)
 	}
-	return throttle(t.Key, t.Failures, t.Level, t.BlockedUntil, t.LastFailureAt, t.CountingSince), nil
+	return throttle(t.Key, t.Failures, t.Level, t.BlockedUntil, t.LastFailureAt, t.CountingSince, t.Protected), nil
 }
 
-func (r *ThrottleRepository) Create(ctx context.Context, key []byte) (store.Throttle, bool, error) {
+func (r *ThrottleRepository) Create(ctx context.Context, key []byte, protected bool) (store.Throttle, bool, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return store.Throttle{}, false, err
 	}
 	// Created and locked in one statement, so no sweep or concurrent try
 	// can slip in between.
-	c, err := q.CreateThrottle(ctx, key)
+	c, err := q.CreateThrottle(ctx, gen.CreateThrottleParams{Key: key, Protected: protected})
 	if err != nil {
 		return store.Throttle{}, false, err
 	}
-	return throttle(c.Key, c.Failures, c.Level, c.BlockedUntil, c.LastFailureAt, c.CountingSince), c.Inserted, nil
+	return throttle(c.Key, c.Failures, c.Level, c.BlockedUntil, c.LastFailureAt, c.CountingSince, c.Protected), c.Inserted, nil
 }
 
 func (r *ThrottleRepository) Count(ctx context.Context) (int64, error) {
@@ -209,10 +209,10 @@ func (r *ThrottleRepository) Count(ctx context.Context) (int64, error) {
 	return q.CountThrottles(ctx)
 }
 
-func throttle(key []byte, failures, level int32, blockedUntil, lastFailureAt, countingSince *time.Time) store.Throttle {
+func throttle(key []byte, failures, level int32, blockedUntil, lastFailureAt, countingSince *time.Time, protected bool) store.Throttle {
 	return store.Throttle{
 		Key: key, Failures: int(failures), Level: int(level),
-		BlockedUntil: blockedUntil, LastFailureAt: lastFailureAt, CountingSince: countingSince,
+		BlockedUntil: blockedUntil, LastFailureAt: lastFailureAt, CountingSince: countingSince, Protected: protected,
 	}
 }
 
@@ -223,7 +223,7 @@ func (r *ThrottleRepository) Save(ctx context.Context, t store.Throttle, at time
 	}
 	return q.SaveThrottle(ctx, gen.SaveThrottleParams{
 		Key: t.Key, Failures: clampInt32(t.Failures), Level: clampInt32(t.Level),
-		BlockedUntil: t.BlockedUntil, LastFailureAt: t.LastFailureAt, CountingSince: t.CountingSince, UpdatedAt: at,
+		BlockedUntil: t.BlockedUntil, LastFailureAt: t.LastFailureAt, CountingSince: t.CountingSince, UpdatedAt: at, Protected: t.Protected,
 	})
 }
 
@@ -235,17 +235,53 @@ func (r *ThrottleRepository) DeleteStale(ctx context.Context, before, now time.T
 	return q.DeleteStaleThrottles(ctx, gen.DeleteStaleThrottlesParams{Before: before, Now: &now, MaxRows: clampInt32(limit)})
 }
 
+// evictStatementTimeout is the statement timeout of an eviction's
+// transaction: when dead index entries pile up behind an old snapshot, an
+// eviction that has become slow fails (and the request with it is refused,
+// closed) after this long instead of hanging. The limit is per statement, and
+// an eviction runs up to three (the setting and one or two deletes), so its
+// transaction may take up to about twice as long. A variable so that a test can
+// shorten it until a real eviction runs out of time.
+var evictStatementTimeout = "250ms"
+
+// Evict makes room: the unprotected throttles that never paused first, the
+// least recently touched first, then, for what is still needed, those that
+// did (the lapsed pauses and then the live ones). Each statement takes what
+// it can without waiting.
+func (r *ThrottleRepository) Evict(ctx context.Context, keep [][]byte, limit int) (int64, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if keep == nil {
+		keep = [][]byte{}
+	}
+	if err := q.SetEvictionTimeout(ctx, evictStatementTimeout); err != nil {
+		return 0, err
+	}
+	want := clampInt32(limit)
+	removed, err := q.EvictUnpausedThrottles(ctx, gen.EvictUnpausedThrottlesParams{Keep: keep, MaxRows: want})
+	if err != nil || removed >= int64(want) {
+		return removed, err
+	}
+	more, err := q.EvictPausedThrottles(ctx, gen.EvictPausedThrottlesParams{Keep: keep, MaxRows: want - int32(removed)}) //nolint:gosec // removed < want, an int32
+	return removed + more, err
+}
+
 // RateLimitRepository stores fixed-window request counters.
 type RateLimitRepository struct{}
 
 func NewRateLimitRepository() *RateLimitRepository { return &RateLimitRepository{} }
 
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (store.RateWindow, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return store.RateWindow{}, err
 	}
-	w, err := q.HitRateLimit(ctx, gen.HitRateLimitParams{Key: key, Namespace: namespace, Now: now, WindowOver: now.Add(-window)})
+	endsAt := now.Add(window)
+	w, err := q.HitRateLimit(ctx, gen.HitRateLimitParams{
+		Key: key, Namespace: namespace, Protected: protected, Now: now, WindowOver: now.Add(-window), EndsAt: &endsAt,
+	})
 	if err != nil {
 		return store.RateWindow{}, err
 	}
@@ -257,7 +293,8 @@ func (r *RateLimitRepository) HitExisting(ctx context.Context, key []byte, now t
 	if err != nil {
 		return store.RateWindow{}, err
 	}
-	w, err := q.HitExistingRateLimit(ctx, gen.HitExistingRateLimitParams{Key: key, Now: now, WindowOver: now.Add(-window)})
+	endsAt := now.Add(window)
+	w, err := q.HitExistingRateLimit(ctx, gen.HitExistingRateLimitParams{Key: key, Now: now, WindowOver: now.Add(-window), EndsAt: &endsAt})
 	if err != nil {
 		return store.RateWindow{}, notFound(err)
 	}
@@ -286,6 +323,42 @@ func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]
 		counts[row.Namespace] = row.Rows
 	}
 	return counts, nil
+}
+
+func (r *RateLimitRepository) Peek(ctx context.Context, keys [][]byte) ([]store.KeyedWindow, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.PeekRateLimits(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.KeyedWindow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, store.KeyedWindow{Key: row.Key, Start: row.WindowStart, Hits: int(row.Hits)})
+	}
+	return out, nil
+}
+
+func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if keep == nil {
+		keep = [][]byte{}
+	}
+	if err := q.SetEvictionTimeout(ctx, evictStatementTimeout); err != nil {
+		return 0, err
+	}
+	want := clampInt32(limit)
+	removed, err := q.EvictOverRateLimits(ctx, gen.EvictOverRateLimitsParams{Namespace: namespace, Keep: keep, Now: &now, MaxRows: want})
+	if err != nil || removed >= int64(want) {
+		return removed, err
+	}
+	more, err := q.EvictLiveRateLimits(ctx, gen.EvictLiveRateLimitsParams{Namespace: namespace, Keep: keep, MaxRows: want - int32(removed)}) //nolint:gosec // removed < want, an int32
+	return removed + more, err
 }
 
 func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error) {

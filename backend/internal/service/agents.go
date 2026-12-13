@@ -576,13 +576,14 @@ func (s *AgentService) AuthenticateToken(ctx context.Context, token, address, ne
 // wait is the network's, the first one found over, not the later of the two.
 // An address inside a network over its limit is not counted, so it gets no
 // row of its own. When failed agent tokens hold the ceiling of rows of the
-// counter table (see counterCeiling) and a counter would need a new row, the
-// use is refused with the wait answer (*TooManyError) instead; other flows'
-// rows do not count against that ceiling. Rows the transaction created count
+// counter table (see counterCeiling) and a counter needs a new row, room is
+// made by evicting the flow's old rows; only when none can be made is the
+// use refused with the wait answer (*TooManyError). Other flows' rows do not
+// count against that ceiling and are never evicted for it. Rows the transaction created count
 // towards the ceiling only once it committed.
 func (s *AgentService) countFailure(ctx context.Context, limits []confirmationLimit, now time.Time) (time.Duration, error) {
 	a := s.accounts
-	full, err := a.ceiling.reached(ctx, tableRateLimits, LimitAgentTokens, now, a.countRows(tableRateLimits))
+	full, err := a.roomFor(ctx, LimitAgentTokens, now, limits)
 	if err != nil {
 		return 0, err
 	}

@@ -42,7 +42,7 @@ func TestTheCounterCeiling(t *testing.T) {
 
 	full, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(2*time.Second), count)
 	assert.True(t, full)
-	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 1, "once within the interval")
+	assert.Len(t, rec.Find("counter table full: making room by evicting old rows"), 1, "once within the interval")
 
 	c.forget()
 	full, err = c.reached(ctx, tableThrottles, noNamespace, at.Add(3*time.Second), count)
@@ -51,7 +51,7 @@ func TestTheCounterCeiling(t *testing.T) {
 
 	stored = 5
 	_, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(2*time.Hour), count)
-	line := rec.Find("counter table full: requests that need a new row are refused")
+	line := rec.Find("counter table full: making room by evicting old rows")
 	require.Len(t, line, 2, "warned again once the interval has passed")
 	assert.Equal(t, "WARN", line[1].Level)
 	assert.Equal(t, "sign_in_throttles", line[1].Str("table"))
@@ -97,21 +97,42 @@ func TestTheCounterCeilingIsPerNamespace(t *testing.T) {
 	assert.False(t, full, "and only to that flow")
 	assert.Equal(t, 1, counts, "no recount within ceilingRecount")
 
-	lines := rec.Find("counter table full: requests that need a new row are refused")
+	lines := rec.Find("counter table full: making room by evicting old rows")
 	require.Len(t, lines, 2, "one Warn for each full flow")
 	assert.Equal(t, "rate_limits", lines[0].Str("table"))
 	assert.Equal(t, LimitAgentTokens, lines[0].Str("namespace"))
 	assert.Equal(t, LimitInvites, lines[1].Str("namespace"))
 	_, _ = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(time.Minute), count)
-	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 2, "once per interval for each flow")
+	assert.Len(t, rec.Find("counter table full: making room by evicting old rows"), 2, "once per interval for each flow")
 	_, _ = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(2*time.Hour), count)
-	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 3, "again after the interval")
+	assert.Len(t, rec.Find("counter table full: making room by evicting old rows"), 3, "again after the interval")
 
 	stored = map[string]int64{}
 	full, err = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(2*time.Hour+ceilingRecount), count)
 	require.NoError(t, err)
 	assert.False(t, full, "a recount that finds room clears it")
 	assert.Equal(t, 4, counts, "counted again each time ceilingRecount had passed")
+}
+
+// Rows this instance evicts come off the last count, never below nothing, and
+// the rows over the ceiling are what eviction catches up with.
+func TestTheCeilingFollowsWhatIsEvicted(t *testing.T) {
+	ctx := t.Context()
+	c := newCounterCeiling(3, time.Hour)
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	count := func(context.Context) (map[string]int64, error) { return map[string]int64{noNamespace: 5}, nil }
+	full, err := c.reached(ctx, tableThrottles, noNamespace, at, count)
+	require.NoError(t, err)
+	assert.True(t, full)
+	assert.EqualValues(t, 2, c.excess(tableThrottles, noNamespace), "five rows for a ceiling of three")
+	c.removed(tableThrottles, noNamespace, 3)
+	assert.EqualValues(t, 0, c.excess(tableThrottles, noNamespace))
+	full, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(time.Second), count)
+	assert.False(t, full, "two rows are left")
+	c.removed(tableThrottles, noNamespace, 10)
+	c.added(tableThrottles, noNamespace, 1)
+	full, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(time.Second), count)
+	assert.False(t, full, "the count never goes below nothing")
 }
 
 // A refusal at the ceiling announces the time left until the next sweep, at

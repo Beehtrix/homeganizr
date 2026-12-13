@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,13 @@ type memThrottles struct {
 	mu     sync.Mutex
 	rows   map[string]store.Throttle
 	broken bool
+	// evictErr makes Evict fail, noRoom makes it remove nothing (every row
+	// is held by someone else), evictions counts the calls.
+	evictErr  error
+	noRoom    bool
+	evictions int
+	// beforeEvict runs first in Evict (a client that goes away).
+	beforeEvict func()
 }
 
 func (m *memThrottles) Peek(_ context.Context, keys [][]byte) ([]store.Throttle, error) {
@@ -53,10 +61,10 @@ func (m *memThrottles) Lock(ctx context.Context, key []byte) (store.Throttle, er
 	return t, nil
 }
 
-func (m *memThrottles) Create(_ context.Context, key []byte) (store.Throttle, bool, error) {
+func (m *memThrottles) Create(_ context.Context, key []byte, protected bool) (store.Throttle, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	t := store.Throttle{Key: key}
+	t := store.Throttle{Key: key, Protected: protected}
 	m.rows[string(key)] = t
 	return t, true, nil
 }
@@ -66,6 +74,39 @@ func (m *memThrottles) Save(_ context.Context, t store.Throttle, _ time.Time) er
 	defer m.mu.Unlock()
 	m.rows[string(t.Key)] = t
 	return nil
+}
+
+// Count is every row, as the database counts them.
+func (m *memThrottles) Count(context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return int64(len(m.rows)), nil
+}
+
+// Evict removes up to limit unprotected rows that are not in keep, unless
+// evictErr says it fails or noRoom says everything is held.
+func (m *memThrottles) Evict(_ context.Context, keep [][]byte, limit int) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.evictions++
+	if m.beforeEvict != nil {
+		m.beforeEvict()
+	}
+	if m.evictErr != nil {
+		return 0, m.evictErr
+	}
+	if m.noRoom {
+		return 0, nil
+	}
+	var n int64
+	for k, t := range m.rows {
+		if n >= int64(limit) || t.Protected || slices.ContainsFunc(keep, func(b []byte) bool { return string(b) == k }) {
+			continue
+		}
+		delete(m.rows, k)
+		n++
+	}
+	return n, nil
 }
 
 // failures is each throttle's count of wrong tries.
@@ -82,6 +123,9 @@ func (m *memThrottles) failures() []int {
 // signInMember is the one member the fakes know, with their password's hash.
 type signInMember struct {
 	hash string
+	// members, when set, is the emails that have an account; any other is
+	// unknown. Unset, every email is the member's.
+	members map[string]bool
 	// Each step of the household transaction, in order; nil succeeds.
 	hold, holdVerifier, createSession, load func(ctx context.Context) error
 	sessions                                int
@@ -108,7 +152,10 @@ type signInCredentials struct {
 	f *signInMember
 }
 
-func (c signInCredentials) FindByEmail(context.Context, string) (store.Credential, error) {
+func (c signInCredentials) FindByEmail(_ context.Context, email string) (store.Credential, error) {
+	if c.f.members != nil && !c.f.members[email] {
+		return store.Credential{}, store.ErrNotFound
+	}
 	return c.f.credential(), nil
 }
 

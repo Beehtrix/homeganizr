@@ -23,6 +23,12 @@ func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time,
 	return r.next.DeleteStale(ctx, before, limit)
 }
 
+// Evict passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error) {
+	return r.next.Evict(ctx, namespace, keep, now, limit)
+}
+
 // GiveBack passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start time.Time) error {
@@ -31,12 +37,18 @@ func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start ti
 
 // Hit passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
-	return r.next.Hit(ctx, key, namespace, now, window)
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (store.RateWindow, error) {
+	return r.next.Hit(ctx, key, namespace, protected, now, window)
 }
 
 // HitExisting passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *RateLimitRepository) HitExisting(ctx context.Context, key []byte, now time.Time, window time.Duration) (store.RateWindow, error) {
 	return r.next.HitExisting(ctx, key, now, window)
+}
+
+// Peek passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *RateLimitRepository) Peek(ctx context.Context, keys [][]byte) ([]store.KeyedWindow, error) {
+	return r.next.Peek(ctx, keys)
 }

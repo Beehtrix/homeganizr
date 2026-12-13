@@ -19,14 +19,20 @@ func (r *ThrottleRepository) Count(ctx context.Context) (int64, error) {
 
 // Create passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *ThrottleRepository) Create(ctx context.Context, key []byte) (store.Throttle, bool, error) {
-	return r.next.Create(ctx, key)
+func (r *ThrottleRepository) Create(ctx context.Context, key []byte, protected bool) (store.Throttle, bool, error) {
+	return r.next.Create(ctx, key, protected)
 }
 
 // DeleteStale passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *ThrottleRepository) DeleteStale(ctx context.Context, before time.Time, now time.Time, limit int) (int64, error) {
 	return r.next.DeleteStale(ctx, before, now, limit)
+}
+
+// Evict passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *ThrottleRepository) Evict(ctx context.Context, keep [][]byte, limit int) (int64, error) {
+	return r.next.Evict(ctx, keep, limit)
 }
 
 // Lock passes the call to the next layer. Write it by hand in a sibling
