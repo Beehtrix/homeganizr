@@ -569,11 +569,16 @@ func (s *AgentService) AuthenticateToken(ctx context.Context, token, address, ne
 }
 
 // countFailure counts one failed use on the network and the address, in one
-// transaction, and returns how long the use must wait: zero while both are
-// within their limits, otherwise until the later window is over. When the
-// counter table is at its ceiling and a counter would need a new row, the
-// use is refused with the wait answer (*TooManyError) instead. Rows the
-// transaction created count towards the ceiling only once it committed.
+// transaction, widest first (the order of limits, as networkLimits gives it),
+// and stops at the first limit already exceeded. It returns how long the use
+// must wait: zero while all are within their limits, otherwise until the end
+// of that limit's window. When the network and the address are both over, the
+// wait is the network's, the first one found over, not the later of the two.
+// An address inside a network over its limit is not counted, so it gets no
+// row of its own. When the counter table is at its ceiling and a counter
+// would need a new row, the use is refused with the wait answer
+// (*TooManyError) instead. Rows the transaction created count towards the
+// ceiling only once it committed.
 func (s *AgentService) countFailure(ctx context.Context, limits []confirmationLimit, now time.Time) (time.Duration, error) {
 	a := s.accounts
 	full, err := a.ceiling.reached(ctx, tableRateLimits, now, a.countRows(tableRateLimits))
@@ -585,13 +590,16 @@ func (s *AgentService) countFailure(ctx context.Context, limits []confirmationLi
 	err = a.IdentityTx.Do(ctx, func(ctx context.Context) error {
 		wait, created = 0, 0 // a retried transaction counts afresh
 		for _, l := range limits {
-			// Both counters are hit, even once one is over: each keeps the
-			// true count of its address or network.
+			// The widest block first, and no further once one is over: a
+			// paused network adds no counter row for each new address in it.
 			w, _, err := a.hitLimit(ctx, LimitAgentTokens, l, now, full, &created)
 			if err != nil {
 				return err
 			}
-			wait = max(wait, w)
+			if w > 0 {
+				wait = w
+				break
+			}
 		}
 		return nil
 	})

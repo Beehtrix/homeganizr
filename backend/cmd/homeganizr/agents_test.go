@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -416,6 +417,31 @@ func TestFailedTokenUsesAreLimitedPerIPv6Network(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, from("2001:db8:7:3::1", wrong), "a third /64 of the same /48")
 	assert.Equal(t, http.StatusOK, from("2001:db8:7:3::1", "Bearer "+valid), "a valid token is accepted")
 	assert.Equal(t, http.StatusUnauthorized, from("2001:db8:8::1", wrong), "another /48 is not held back")
+}
+
+// Once an IPv6 /48 is over its limit, failed uses from further /64s inside it
+// are refused without a counter row of their own: a paused network cannot
+// fill the counter table one /64 at a time.
+func TestAPausedIPv6NetworkAddsNoCounterRows(t *testing.T) {
+	cfg := proxiedConfig()
+	cfg.AgentTokens.FailureLimit = 3
+	cfg.AgentTokens.FailureNetworkLimit = 4
+	s := newAppStack(t, cfg)
+	wrong := "Bearer hgz_" + base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	from := func(addr string) int {
+		t.Helper()
+		return s.rawMCP(t, "X-Forwarded-For", addr, "Authorization", wrong).Code
+	}
+	// Four failures from two /64s: the /48 is at its limit of 4.
+	for _, addr := range []string{"2001:db8:9:1::1", "2001:db8:9:2::1", "2001:db8:9:1::2", "2001:db8:9:2::2"} {
+		require.Equal(t, http.StatusUnauthorized, from(addr), addr)
+	}
+	require.Equal(t, http.StatusTooManyRequests, from("2001:db8:9:3::1"), "the /48 is over its limit")
+	before := s.rows(t, "rate_limits")
+	for i := 4; i < 12; i++ {
+		assert.Equal(t, http.StatusTooManyRequests, from(fmt.Sprintf("2001:db8:9:%d::1", i)))
+	}
+	assert.Equal(t, before, s.rows(t, "rate_limits"), "new /64s of a paused /48 get no counter row")
 }
 
 // The household's limits and the token's scope decide which tools an agent
