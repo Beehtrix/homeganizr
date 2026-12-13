@@ -7,6 +7,13 @@ import { agentKeys } from "../../agents/queries";
 import { RetryKey } from "./AgentLimits";
 import { endSession, sessionKeys } from "../../session/queries";
 import { json, mockSession, renderApp, sam, type Me } from "../../test/server";
+import { reportError } from "../../lib/report-error";
+
+vi.mock("../../lib/report-error", async (original) => ({
+  ...(await original<typeof import("../../lib/report-error")>()),
+  reportError: vi.fn(),
+}));
+beforeEach(() => vi.mocked(reportError).mockClear());
 
 const settingsPath = "GET /api/v1/agent-settings";
 const patch = "PATCH /api/v1/agent-settings";
@@ -737,6 +744,27 @@ describe("a new token", () => {
       expect(within(panel()).queryByRole("link")).toBeNull(); // no way to a forgotten password: the member is signed in
       expect(panel().textContent).not.toMatch(/\d+ tries|attempt/i);
       expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
+    });
+
+    test("an unexpected failure is reported once, without the password, the body or the token; a refusal is not reported", async () => {
+      let answers = 0;
+      const { user } = await open(
+        {},
+        { [create]: () => (++answers === 1 ? refusal(500, "internal", "boom") : wrong()) },
+      );
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      await waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+      const [error, context] = vi.mocked(reportError).mock.calls[0]!;
+      expect(context).toBe("agent token");
+      const shown = JSON.stringify([error, context, String(error)]);
+      expect(shown).not.toContain(password);
+      expect(shown).not.toContain("Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      await within(panel()).findByText(note);
+      expect(reportError).toHaveBeenCalledTimes(1);
     });
 
     test("the right password after a wrong one creates the token", async () => {
