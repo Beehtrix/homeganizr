@@ -265,11 +265,15 @@ export function handleSessionEnded(queryClient: QueryClient, connection: { stop:
   const asked = state.epoch;
   void (async () => {
     let answer: Me | null | undefined; // undefined: no answer
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), sessionCheckTimeout);
     try {
-      const res = await api.GET("/api/v1/me", { cache: "no-store" });
+      const res = await api.GET("/api/v1/me", { cache: "no-store", signal: abort.signal });
       answer = res.response.status === 401 ? null : res.response.ok ? res.data : undefined;
     } catch {
-      answer = undefined;
+      answer = undefined; // no answer, or given up waiting
+    } finally {
+      clearTimeout(timer);
     }
     state.rechecking = false;
     if (state.epoch !== asked) return; // the session changed meanwhile (signed out here, signed in again): not this one to end
@@ -481,6 +485,8 @@ export function useCookieRequest() {
 
 /** How long this window's sign-out request may take before it is given up (and counts as settled for a new sign-in). */
 export const signOutTimeout = 10_000;
+/** How long the check after `session.ended` waits for the server before it counts as no answer. */
+export const sessionCheckTimeout = 10_000;
 
 /** A new session is asked for only once this window's sign-out requests have settled: their answer clears the cookie. */
 async function afterSignOut(queryClient: QueryClient) {

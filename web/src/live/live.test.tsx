@@ -9,7 +9,7 @@ import { FakeWebSocket } from "../test/fakeWebSocket";
 import { json, mockSession, notSignedIn, renderApp, sam, type Me } from "../test/server";
 import { QueryClient } from "@tanstack/react-query";
 import { readPendingLanguage } from "../session/pendingLanguage";
-import { sessionKeys } from "../session/queries";
+import { sessionCheckTimeout, sessionKeys } from "../session/queries";
 import { handshakeTimeout, liveUrl, maxDelay, openLiveConnection, retryDelay, stableAfter } from "./connection";
 import { isNewVersion, releaseOf } from "./version";
 
@@ -214,6 +214,79 @@ test("session.ended when the check gets no answer leaves the window as it is and
   await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
   await act(() => vi.advanceTimersByTimeAsync(5 * handshakeTimeout));
   expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+});
+
+test("a check that is never answered is given up after the timeout, and a later session.ended asks again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let silent = false;
+  let checks = 0; // the checks, told from the ordinary reads by their cache mode
+  const { socket } = await openApp({
+    "GET /api/v1/me": (request) => {
+      if (request.cache === "no-store") checks += 1;
+      return silent ? new Promise<Response>(() => undefined) : json(200, sam);
+    },
+  });
+  silent = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(checks).toBe(1));
+  act(() => socket.receive({ type: "session.ended" })); // still waiting: nothing is asked twice
+  expect(checks).toBe(1);
+  await act(() => vi.advanceTimersByTimeAsync(sessionCheckTimeout));
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2)); // no answer: left as it is, and reconnected
+  expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+  silent = false;
+  act(() => lastSocket().open());
+  act(() => lastSocket().receive({ type: "session.ended" }));
+  await waitFor(() => expect(checks).toBe(2));
+});
+
+test("a check answered after the member signed out and somebody else signed in ends nothing", async () => {
+  const user = userEvent.setup();
+  const other: Me = { ...sam, member: { ...sam.member, id: "someone-else", name: "Olive" } };
+  let held = false;
+  let answer!: () => void;
+  let signedInAs: Me | null = sam;
+  const { socket } = await openApp({
+    "GET /api/v1/me": () => {
+      if (!held) return signedInAs ? json(200, signedInAs) : notSignedIn();
+      held = false;
+      return new Promise<Response>((resolve) => (answer = () => resolve(notSignedIn())));
+    },
+    "DELETE /api/v1/session": () => ((signedInAs = null), new Response(null, { status: 204 })),
+    "POST /api/v1/session": () => ((signedInAs = other), json(200, other)),
+  });
+  held = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(answer).toBeDefined());
+  await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+  await user.type(await screen.findByLabelText("Email"), "olive@example.com");
+  await user.type(screen.getByLabelText("Password"), "correct horse");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
+  const sockets = FakeWebSocket.all.length;
+  answer(); // the old session's check says "signed out": not the new member's session
+  await act(async () => await new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
+  expect(FakeWebSocket.all).toHaveLength(sockets);
+  expect(lastSocket().closedByApp).toBe(false);
+});
+
+test("a check answered after the window is closed opens no connection", async () => {
+  let answer!: () => void;
+  let held = false;
+  const { socket, unmount } = await openApp({
+    "GET /api/v1/me": () => {
+      if (!held) return json(200, sam);
+      return new Promise<Response>((resolve) => (answer = () => resolve(json(200, sam))));
+    },
+  });
+  held = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(answer).toBeDefined());
+  unmount();
+  answer();
+  await act(async () => await new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(FakeWebSocket.all).toHaveLength(1);
 });
 
 test("after a drop it reconnects with a growing delay, and refetches every query once it is back", async () => {
