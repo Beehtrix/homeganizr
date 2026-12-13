@@ -724,10 +724,12 @@ func TestARefusedInviteCostsNoMail(t *testing.T) {
 }
 
 // At the counters' ceiling, a household that may still mail an address (its
-// own counters have rows) is answered as usual even when nobody has a
-// deployment-wide counter for the address: the message is not sent, as past
-// the cooldown, and the link already sent keeps working. The answer never
-// depends on another household's mail.
+// own counters have rows) is answered as usual when the deployment-wide
+// counter for the address is gone and no room can be made for a new one: the
+// message is not sent, as past the cooldown, and the link already sent keeps
+// working. The answer never depends on another household's mail. When room
+// can be made (the flow holds rows that count nothing any more), the message
+// is sent.
 func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 	cfg := appConfig(testHTTPConfig())
 	cfg.Counters.MaxRows = 50
@@ -737,17 +739,17 @@ func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 	first := inviteToken(t, s.mailbox.receive(t))
 
 	// The deployment-wide counter for Kim's address is gone (swept), and
-	// the invites' rows in the table are at the ceiling (each flow of the
-	// table has the whole ceiling).
+	// the invites' unprotected rows in the table are at the ceiling, none of
+	// them one the app may evict (rows of the previous version have no end
+	// of window): each flow of the table has the whole ceiling.
 	key := sha256.Sum256([]byte("homeganizr rate limit\x00invite_recipient\x00kim@example.com"))
 	tag, err := s.superuser.Exec(t.Context(), `DELETE FROM rate_limits WHERE key = $1`, key[:])
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tag.RowsAffected())
 	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits)
-		SELECT sha256(convert_to('filler ' || i, 'UTF8')), 'invites', $1, 1 FROM generate_series(1, $2::int) i`,
-		s.clock.Now(), 50-s.namespaceRows(t, "invites"))
+		SELECT sha256(convert_to('filler ' || i, 'UTF8')), 'invites', $1, 1 FROM generate_series(1, 50) i`,
+		s.clock.Now())
 	require.NoError(t, err)
-	require.Equal(t, 50, s.namespaceRows(t, "invites"))
 
 	s.clock.Advance(time.Minute)
 	again := ada.resend(t, inv.Id)
@@ -761,6 +763,29 @@ func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 	require.NoError(t, err)
 	s.clock.Advance(time.Minute)
 	s.join(t, first, testPassword)
+}
+
+// At the ceiling, with counters that count nothing any more among the
+// flow's rows, an invite's deployment-wide counter is made room for by
+// evicting them, and the message is sent.
+func TestInviteMailMakesRoomAtTheCounterCeiling(t *testing.T) {
+	cfg := appConfig(testHTTPConfig())
+	cfg.Counters.MaxRows = 50
+	s := newInviteAppStack(t, cfg)
+	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
+	_, err := s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
+		SELECT sha256(convert_to('filler ' || i, 'UTF8')), 'invites', $1, 1, $1 FROM generate_series(1, 50) i`,
+		s.clock.Now().Add(-time.Hour))
+	require.NoError(t, err)
+
+	s.clock.Advance(time.Minute) // the ceiling counts again
+	ada.invite(t, "Kim", "kim@example.com")
+	inviteToken(t, s.mailbox.receive(t))
+	var fillers int
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE key IN (
+		SELECT sha256(convert_to('filler ' || i, 'UTF8')) FROM generate_series(1, 50) i)`).Scan(&fillers))
+	assert.Equal(t, 49, fillers, "one filler made way for the address's counter")
+	assert.Equal(t, 50, s.namespaceUnprotectedRows(t, "invites"), "the flow stays at its ceiling")
 }
 
 // Removing a member ends their sessions and live connections, unassigns

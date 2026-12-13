@@ -397,24 +397,28 @@ var errMailRefused = errors.New("invite email refused by a limit")
 //
 // A third count, one email a minute to one address from the whole
 // deployment, protects the recipient from several households at once. It
-// never refuses: past it, or when the counters are at their ceiling and no
-// one has mailed the address lately, deliver is false and the email is
-// silently not sent, as signup does, so an owner learns nothing of another
-// household's invites; they can send again a minute later.
+// never refuses: past it, or when the counters are at their ceiling, no room
+// can be made and no one has mailed the address lately, deliver is false and
+// the email is silently not sent, as signup does, so an owner learns nothing of another
+// household's invites; they can send again a minute later. At the ceiling,
+// room is made for that third count by evicting the flow's old counters, and
+// only when none can be made is the email not delivered.
 func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID, email string) (mailCount, error) {
 	a := s.accounts
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, LimitInvites, now, a.countRows(tableRateLimits))
+	// The address's minute first: a retry it refuses then does not reach
+	// the household's hour. The two are the household's own, keyed by a
+	// household that exists, whose signed-in owner is asking: protected. The
+	// deployment-wide minute of the address is not.
+	refusing := []confirmationLimit{
+		{key: rateLimitKey(limitInviteRecipient, household.String()+"\x00"+email), max: 1, window: inviteRecipientCooldown, protected: true},
+		{key: rateLimitKey(limitInviteHousehold, household.String()), max: s.cfg.HouseholdMailLimit, window: inviteMailWindow, protected: true},
+	}
+	recipient := confirmationLimit{key: rateLimitKey(limitInviteDelivery, email), max: 1, window: inviteRecipientCooldown}
+	full, err := a.roomFor(ctx, LimitInvites, now, append(slices.Clone(refusing), recipient))
 	if err != nil {
 		return mailCount{}, err
 	}
-	// The address's minute first: a retry it refuses then does not reach
-	// the household's hour.
-	refusing := []confirmationLimit{
-		{rateLimitKey(limitInviteRecipient, household.String()+"\x00"+email), 1, inviteRecipientCooldown},
-		{rateLimitKey(limitInviteHousehold, household.String()), s.cfg.HouseholdMailLimit, inviteMailWindow},
-	}
-	recipient := confirmationLimit{rateLimitKey(limitInviteDelivery, email), 1, inviteRecipientCooldown}
 	var retry time.Duration
 	var created int64
 	var count mailCount
@@ -515,7 +519,7 @@ func lifetimeDays(d time.Duration) int {
 // nothing to do, and such an invite can never be used.
 func (s *MembershipService) deliver(ctx context.Context, job inviteDelivery) {
 	ctx = observability.WithRequestID(ctx, job.requestID)
-	used, err := s.mail.hasAccount(ctx, job.email)
+	used, err := s.accounts.hasAccount(ctx, job.email)
 	if err == nil {
 		// The SMTP sender applies its configured timeout from this point.
 		err = s.mail.sender.Send(ctx, s.message(job, used))
@@ -585,7 +589,7 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		return SignedIn{}, ErrInviteLink
 	}
 	// Only a known, live token can add a counter.
-	perToken := confirmationLimit{rateLimitKey(limitAcceptInviteToken, string(hash)), confirmationTokenAttempts, confirmationAttemptWindow}
+	perToken := confirmationLimit{key: rateLimitKey(limitAcceptInviteToken, string(hash)), max: confirmationTokenAttempts, window: confirmationAttemptWindow, protected: true}
 	if err := a.checkLimits(ctx, LimitAcceptInvite, []confirmationLimit{perToken}); err != nil {
 		return SignedIn{}, err
 	}

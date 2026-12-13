@@ -150,12 +150,13 @@ func (s *Confirmations) Request(ctx context.Context, in NewHousehold) error {
 		return err
 	}
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, limitRequestConfirmation, now, a.countRows(tableRateLimits))
+	// Any address that passes the shape check is typed by whoever asks: its
+	// counter is not protected, whether or not a member has it.
+	recipient := confirmationLimit{key: rateLimitKey(limitRecipient, details.Email), max: 1, window: recipientCooldown}
+	full, err := a.roomFor(ctx, limitRequestConfirmation, now, []confirmationLimit{recipient}, limits...)
 	if err != nil {
 		return err
 	}
-
-	recipient := confirmationLimit{rateLimitKey(limitRecipient, details.Email), 1, recipientCooldown}
 	delivery := false
 	var created int64
 	err = a.IdentityTx.Do(lookup.WithEmail(lookup.WithConfirmation(ctx, hash), details.Email), func(ctx context.Context) error {
@@ -190,13 +191,12 @@ func (s *Confirmations) Run(ctx context.Context) {
 	}
 }
 
-// hasAccount tells the delivery worker whether an address already belongs to
-// a member, with its own bounded budget for the lookup: the SMTP send that
-// follows gets its configured timeout from a fresh start.
-func (s *Confirmations) hasAccount(ctx context.Context, email string) (bool, error) {
+// hasAccount tells whether an address already belongs to a member, with its
+// own bounded budget for the lookup: the SMTP send that follows, in the
+// delivery worker, gets its configured timeout from a fresh start.
+func (a *AccountService) hasAccount(ctx context.Context, email string) (bool, error) {
 	lookupCtx, cancel := context.WithTimeout(ctx, mailLookupTimeout)
 	defer cancel()
-	a := s.accounts
 	var used bool
 	err := a.IdentityTx.Do(lookup.WithEmail(lookupCtx, email), func(ctx context.Context) error {
 		_, err := a.Credentials.FindByEmail(ctx, email)
@@ -211,7 +211,7 @@ func (s *Confirmations) hasAccount(ctx context.Context, email string) (bool, err
 
 func (s *Confirmations) deliver(ctx context.Context, job confirmationDelivery) {
 	ctx = observability.WithRequestID(ctx, job.requestID)
-	used, err := s.hasAccount(ctx, job.email)
+	used, err := s.accounts.hasAccount(ctx, job.email)
 	if err == nil {
 		// The SMTP sender applies its configured timeout from this point.
 		err = s.sender.Send(ctx, s.message(job, used))
@@ -268,7 +268,7 @@ func (s *Confirmations) Confirm(ctx context.Context, token, password string, cli
 	}
 	// Only a known, unexpired token can add a counter. Use the canonical
 	// decoded hash so alternate encodings cannot start a new counter.
-	perToken := confirmationLimit{rateLimitKey(limitConfirmationToken, string(hash)), confirmationTokenAttempts, confirmationAttemptWindow}
+	perToken := confirmationLimit{key: rateLimitKey(limitConfirmationToken, string(hash)), max: confirmationTokenAttempts, window: confirmationAttemptWindow, protected: true}
 	if err := a.checkLimits(ctx, limitConfirmHousehold, []confirmationLimit{perToken}); err != nil {
 		release()
 		return SignedIn{}, err
@@ -306,19 +306,24 @@ type confirmationLimit struct {
 	key    []byte
 	max    int
 	window time.Duration
+	// protected: the key names something that exists (a household, a live
+	// link, a member's email), so its row is created even when the flow is
+	// full, does not count against the ceiling and is never evicted
+	// (ceiling.go).
+	protected bool
 }
 
 func networkLimits(namespace string, client Client, addressMax, networkMax int, window time.Duration) []confirmationLimit {
 	limits := make([]confirmationLimit, 0, 2)
 	if client.Network != "" {
-		limits = append(limits, confirmationLimit{rateLimitKey(namespace+"_network", client.Network), networkMax, window})
+		limits = append(limits, confirmationLimit{key: rateLimitKey(namespace+"_network", client.Network), max: networkMax, window: window})
 	}
-	return append(limits, confirmationLimit{rateLimitKey(namespace, client.Address), addressMax, window})
+	return append(limits, confirmationLimit{key: rateLimitKey(namespace, client.Address), max: addressMax, window: window})
 }
 
 func (s *AccountService) checkLimits(ctx context.Context, limit string, limits []confirmationLimit) error {
 	now := s.now()
-	full, err := s.ceiling.reached(ctx, tableRateLimits, limit, now, s.countRows(tableRateLimits))
+	full, err := s.roomFor(ctx, limit, now, limits)
 	if err != nil {
 		return err
 	}
@@ -358,14 +363,16 @@ func (s *AccountService) hitConfirmationLimit(ctx context.Context, scope string,
 func (s *AccountService) hitLimit(ctx context.Context, scope string, limit confirmationLimit, now time.Time, full bool, created *int64) (time.Duration, time.Time, error) {
 	var w store.RateWindow
 	var err error
-	if full {
+	if full && !limit.protected {
+		// The flow is full and no room could be made (roomFor): only a
+		// counter that exists is counted.
 		w, err = s.RateLimits.HitExisting(ctx, limit.key, now, limit.window)
 		if errors.Is(err, store.ErrNotFound) {
 			return 0, time.Time{}, &TooManyError{Limit: scope, RetryAfter: s.ceiling.retryAfter(now)}
 		}
 	} else {
-		w, err = s.RateLimits.Hit(ctx, limit.key, scope, now, limit.window)
-		if err == nil && w.Created {
+		w, err = s.RateLimits.Hit(ctx, limit.key, scope, limit.protected, now, limit.window)
+		if err == nil && w.Created && !limit.protected {
 			*created += 1
 		}
 	}
