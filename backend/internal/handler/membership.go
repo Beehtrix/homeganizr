@@ -18,7 +18,7 @@ import (
 // owner's administration of members and invites, and joining with a link.
 type Membership interface {
 	ListInvites(ctx context.Context) ([]store.Invite, error)
-	Invite(ctx context.Context, name, email string) (store.Invite, error)
+	Invite(ctx context.Context, name, email, password string) (store.Invite, error)
 	Resend(ctx context.Context, inviteID uuid.UUID) (store.Invite, error)
 	Withdraw(ctx context.Context, inviteID uuid.UUID) error
 	Accept(ctx context.Context, token, password, language string, client service.Client) (service.SignedIn, error)
@@ -86,13 +86,15 @@ func (h *Handler) CreateInvite(ctx context.Context, req gen.CreateInviteRequestO
 	if req.Body != nil {
 		body = *req.Body
 	}
-	invite, err := h.membership.Invite(ctx, body.Name, body.Email)
+	invite, err := h.membership.Invite(ctx, body.Name, body.Email, body.Password)
 	var tooMany *service.TooManyError
 	switch {
 	case err == nil:
 		return gen.CreateInvite201JSONResponse(inviteToAPI(invite)), nil
 	case errors.Is(err, service.ErrNotOwner):
 		return gen.CreateInvite403JSONResponse{NotHouseholdOwnerJSONResponse: notOwner(ctx)}, nil
+	case errors.Is(err, service.ErrWrongPassword):
+		return gen.CreateInvite422JSONResponse(refuse(ctx, wrongPassword())), nil
 	case errors.Is(err, service.ErrInvalidName):
 		return gen.CreateInvite422JSONResponse(refuse(ctx, refusal{
 			status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameBlank,
@@ -114,7 +116,7 @@ func (h *Handler) CreateInvite(ctx context.Context, req gen.CreateInviteRequestO
 	case errors.Is(err, service.ErrHouseholdFull):
 		return gen.CreateInvite409JSONResponse(refuse(ctx, refusal{status: http.StatusConflict, code: codeHouseholdFull, id: i18n.ErrorHouseholdFull})), nil
 	case errors.As(err, &tooMany):
-		return gen.CreateInvite429JSONResponse{TooManyRequestsJSONResponse: confirmationTooMany(ctx, tooMany)}, nil
+		return gen.CreateInvite429JSONResponse{TooManyRequestsOrAttemptsJSONResponse: tooManyAttempts(ctx, tooMany)}, nil
 	case errors.Is(err, service.ErrInviteUnavailable), errors.Is(err, service.ErrMembersBusy):
 		return gen.CreateInvite503JSONResponse{InviteUnavailableJSONResponse: inviteUnavailable(ctx, err)}, nil
 	}

@@ -303,7 +303,7 @@ export interface paths {
         put?: never;
         /**
          * Invite a member
-         * @description Invites a person to join the household: an email is sent to the address with a link that works once and lasts the invite lifetime the operator sets (7 days by default). The answer is the same whether or not the address already has an account; an address that has one is sent a short message without a link instead, and such an invite can never be used. Only the household's owner may do it. A household holds at most five people, members and waiting invites together. One address is sent at most one invite message a minute, and one household at most the hourly number of invite messages the operator sets (20 by default). The owner's connections receive invites.changed.
+         * @description Invites a person to join the household: an email is sent to the address with a link that works once and lasts the invite lifetime the operator sets (7 days by default). The answer is the same whether or not the address already has an account; an address that has one is sent a short message without a link instead, and such an invite can never be used. Only the household's owner may do it. A household holds at most five people, members and waiting invites together. One address is sent at most one invite message a minute, and one household at most the hourly number of invite messages the operator sets (20 by default). The owner's connections receive invites.changed. Asks for the owner's own current password every time (see PasswordAgain): a person becomes a member for good, so a copy of the owner's sign-in alone must not be enough. A wrong password creates and sends nothing (422, code wrong_password), counted on the device like a wrong try at sign-in.
          */
         post: operations["createInvite"];
         delete?: never;
@@ -477,7 +477,7 @@ export interface paths {
         put?: never;
         /**
          * Create an access token
-         * @description Creates a personal access token for the signed-in member, for an agent to use the household through MCP as that member. The answer carries the secret, once: only its hash is stored. The token holds the tools it is given now and never gains one; left out, tools is every tool its access permits that the household allows today. It lasts lifetime_days (30, 90 or 365; 90 when left out) and cannot be extended. A member holds at most 10 active tokens (code too_many_tokens), and creates at most 50 in any 30 days, revoked or not (code too_many_new_tokens; the number is set by the agent-tokens.creation-limit setting). Creating one is possible while agent access is switched off; it works once it is switched on. Every connection of the member receives an agent_tokens.changed message. Limited per member (changes to agent access count together).
+         * @description Creates a personal access token for the signed-in member, for an agent to use the household through MCP as that member. The answer carries the secret, once: only its hash is stored. The token holds the tools it is given now and never gains one; left out, tools is every tool its access permits that the household allows today. It lasts lifetime_days (30, 90 or 365; 90 when left out) and cannot be extended. A member holds at most 10 active tokens (code too_many_tokens), and creates at most 50 in any 30 days, revoked or not (code too_many_new_tokens; the number is set by the agent-tokens.creation-limit setting). Creating one is possible while agent access is switched off; it works once it is switched on. Every connection of the member receives an agent_tokens.changed message. Limited per member (changes to agent access count together). Asks for the member's own current password every time (see PasswordAgain): a token outlasts being signed in, so a copy of the sign-in alone must not be enough to make one. A wrong password creates nothing (422, code wrong_password).
          */
         post: operations["createAgentToken"];
         delete?: never;
@@ -523,6 +523,26 @@ export interface paths {
         get: operations["listDevices"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/sign-out-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out everywhere else
+         * @description Signs the member out of every device but the one making the request, and forgets them: all the member's sessions end, every other device is marked removed and its marker erased (so signing in there works as on a new device), and this device gets a new session and a new marker, so that nothing it held before still works. The new session keeps the start of the one it replaces: it still ends at most 90 days after the sign-in it came from. A window on any ended session receives session.ended, and the member's screens read their devices again; both are sent once the answer has been written. The password, the member's agent tokens and the sign-in counters are untouched. It asks for nothing but the session: no password, no body. Like every operation that sets the session cookie, it is refused when the browser says the request comes from another site or origin, and then changes nothing. Limited per member, with the limit of removeDevice.
+         */
+        post: operations["signOutOtherDevices"];
         delete?: never;
         options?: never;
         head?: never;
@@ -766,6 +786,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Format: password
+         * @description The acting member's own current password, asked again because the operation opens a way into the household that outlasts the session. 1 to 256 characters as sent. Never stored, never logged.
+         */
+        PasswordAgain: string;
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1214,6 +1239,7 @@ export interface components {
         /** @description The household's waiting invites, the oldest first. Members and waiting invites together are at most five, and a household always has its owner. */
         Invites: components["schemas"]["Invite"][];
         CreateInviteRequest: {
+            password: components["schemas"]["PasswordAgain"];
             /**
              * @description The person's name; surrounding spaces are removed. The same rule as a household's first member: 1 to 80 characters, with at least one visible one, and no control character. Otherwise refused with 422 and code invalid_name. At most 200 characters as sent, so that spaces around a valid name never make a request invalid.
              * @example Kim
@@ -1599,6 +1625,7 @@ export interface components {
         /** @description The member's devices: this one first, then the others, the most recently used first. Normally at most 10 (see listDevices). */
         Devices: components["schemas"]["Device"][];
         CreateAgentTokenRequest: {
+            password: components["schemas"]["PasswordAgain"];
             name: components["schemas"]["AgentTokenName"];
             access: components["schemas"]["AgentAccess"];
             /** @description The tools to give the token, from the catalogue. Left out, every tool its access permits that the household allows now. A tool that changes something is refused on a read-only token (422, code tool_needs_read_write), one the household has switched off is refused (422, code tool_switched_off), and an unknown name is refused (422, code unknown_tool). */
@@ -1811,6 +1838,16 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Either too many requests in a short time (code too_many_requests; each operation says what its limit counts), or too many wrong passwords from this device (code too_many_attempts): the device's wrong tries are counted together with its wrong tries at sign-in, and after five in a row it waits 1 minute, then 2, 4, 8 and at most 15. Nothing was created or sent, and the member stays signed in. The Retry-After header says how many seconds to wait. */
+        TooManyRequestsOrAttempts: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description The id of a room of the household. */
@@ -1830,7 +1867,7 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. A new or rotated marker is written only by an answer that succeeds, and the cookie is read only by those same operations. A refused request writes no marker and clears none; the only Set-Cookie for the devices cookie it can carry is the renewal of a session it also presented (about once an hour of use), which sends back the same value, with its 90 days counted from then, so that the browser never forgets a device the server still remembers. */
+        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword, signOutOtherDevices) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. A new or rotated marker is written only by an answer that succeeds, and the cookie is read only by those same operations. A refused request writes no marker and clears none; the only Set-Cookie for the devices cookie it can carry is the renewal of a session it also presented (about once an hour of use), which sends back the same value, with its 90 days counted from then, so that the browser never forgets a device the server still remembers. */
         SessionCookie: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
@@ -2595,7 +2632,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character) or the email is not an email address (code invalid_email). The message is translated. */
+            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character), the email is not an email address (code invalid_email), or the password is not the owner's (code wrong_password; nothing was created or sent, and the owner stays signed in). The message is translated. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2604,7 +2641,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyRequestsOrAttempts"];
             503: components["responses"]["InviteUnavailable"];
         };
     };
@@ -3046,7 +3083,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but cannot be used. The code says which: invalid_name (after cleaning, the name is empty, shows no visible character, is longer than 60 characters, or holds a control, separator or invisible character, see AgentTokenName), unknown_tool (a tool name that is not in the catalogue), tool_needs_read_write (a tool that changes something, on a read-only token) or tool_switched_off (a tool the household has switched off). The message says why, in the request's language. */
+            /** @description The request fits the contract but cannot be used. The code says which: invalid_name (after cleaning, the name is empty, shows no visible character, is longer than 60 characters, or holds a control, separator or invisible character, see AgentTokenName), unknown_tool (a tool name that is not in the catalogue), tool_needs_read_write (a tool that changes something, on a read-only token), tool_switched_off (a tool the household has switched off) or wrong_password (the password is not the member's; nothing was created, and the member stays signed in). The message says why, in the request's language. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3055,7 +3092,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyRequestsOrAttempts"];
         };
     };
     revokeAgentToken: {
@@ -3118,6 +3155,36 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotSignedIn"];
+        };
+    };
+    signOutOtherDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The other devices are signed out and forgotten. The session cookie and the devices cookie are set to the new values. */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotSignedIn"];
+            /** @description The browser says the request comes from another site or origin (code cross_origin). Nothing is changed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     removeDevice: {

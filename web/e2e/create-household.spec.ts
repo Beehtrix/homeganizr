@@ -364,7 +364,7 @@ test.describe("by keyboard alone", () => {
     // out through House, with the keyboard
     await page.goto("/house");
     await expect(page.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
-    const signOut = page.getByRole("main").getByRole("button", { name: "Sign out" });
+    const signOut = page.getByRole("main").getByRole("button", { name: "Sign out", exact: true });
     await signOut.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();

@@ -59,7 +59,7 @@ func (a membersAPI) do(t *testing.T, method, target, body string, headers ...str
 
 func inviteBody(t *testing.T, name, email string) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]string{"name": name, "email": email})
+	b, err := json.Marshal(map[string]string{"name": name, "email": email, "password": testPassword})
 	require.NoError(t, err)
 	return string(b)
 }
@@ -415,15 +415,18 @@ func TestInviteRefusals(t *testing.T) {
 // Concurrent invites never take the household past five people.
 func TestTheCeilingHoldsUnderConcurrentInvites(t *testing.T) {
 	s := newInviteAppStack(t, appConfig(testHTTPConfig()))
-	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
+	first := s.createHousehold(t, "ada@example.com", "en")
+	ada := membersAPI{s, first}
 	s.inviteMember(t, ada, "Kim", "kim@example.com")
 
-	const tries = 12
-	codes := make([]int, tries)
+	// Inviting asks for the password again, one try at a time per device: each
+	// racer is its own device.
+	cookies := append([]*http.Cookie{first}, s.moreDevices(t, "ada@example.com", 5)...)
+	codes := make([]int, len(cookies))
 	var wg sync.WaitGroup
-	for i := range tries {
+	for i, c := range cookies {
 		wg.Go(func() {
-			rec := ada.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, fmt.Sprintf("P%d", i), fmt.Sprintf("p%d@example.com", i)))
+			rec := membersAPI{s, c}.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, fmt.Sprintf("P%d", i), fmt.Sprintf("p%d@example.com", i)))
 			codes[i] = rec.Code
 			if rec.Code == http.StatusConflict && decodeError(t, rec).Code != "household_full" {
 				codes[i] = -1
@@ -953,7 +956,7 @@ func TestMemberRemovalCommitOutcomes(t *testing.T) {
 				},
 			}
 			accounts := &service.AccountService{AccountDeps: service.AccountDeps{
-				HouseholdTx: postgres.NewTransactor(fault), Members: postgres.NewMemberRepository(), Events: s.hub, Now: s.clock.Now,
+				HouseholdTx: postgres.NewTransactor(fault, postgres.WithClock(s.clock.Now)), Members: postgres.NewMemberRepository(), Events: s.hub, Now: s.clock.Now,
 			}}
 			membership := service.NewMembershipService(accounts, nil, nil, postgres.NewTaskRepository(), nil, s.hub, service.MembershipConfig{})
 			err := membership.RemoveMember(ctx, kimMe.Member.Id)

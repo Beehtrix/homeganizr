@@ -805,7 +805,11 @@ paths:
         invites together. One address is sent at most one invite message a
         minute, and one household at most the hourly number of invite
         messages the operator sets (20 by default). The owner's connections
-        receive invites.changed.
+        receive invites.changed. Asks for the owner's own current password
+        every time (see PasswordAgain): a person becomes a member for good, so
+        a copy of the owner's sign-in alone must not be enough. A wrong
+        password creates and sends nothing (422, code wrong_password), counted
+        on the device like a wrong try at sign-in.
       tags: [members]
       x-mcp: false
       security:
@@ -846,15 +850,17 @@ paths:
         "422":
           description: >-
             The request fits the contract but the name cannot be used (code
-            invalid_name: blank, too long, or holding a forbidden character)
-            or the email is not an email address (code invalid_email). The
-            message is translated.
+            invalid_name: blank, too long, or holding a forbidden character),
+            the email is not an email address (code invalid_email), or the
+            password is not the owner's (code wrong_password; nothing was
+            created or sent, and the owner stays signed in). The message is
+            translated.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyRequestsOrAttempts"
         "503":
           $ref: "#/components/responses/InviteUnavailable"
   /api/v1/invites/{inviteId}:
@@ -1339,7 +1345,10 @@ paths:
         agent-tokens.creation-limit setting). Creating one is possible while agent access is
         switched off; it works once it is switched on. Every connection of
         the member receives an agent_tokens.changed message. Limited per
-        member (changes to agent access count together).
+        member (changes to agent access count together). Asks for the member's
+        own current password every time (see PasswordAgain): a token outlasts
+        being signed in, so a copy of the sign-in alone must not be enough to
+        make one. A wrong password creates nothing (422, code wrong_password).
       tags: [agents]
       x-mcp: false
       security:
@@ -1384,14 +1393,16 @@ paths:
             control, separator or invisible character, see AgentTokenName),
             unknown_tool (a tool name that is not in the catalogue),
             tool_needs_read_write (a tool that changes something, on a
-            read-only token) or tool_switched_off (a tool the household has
-            switched off). The message says why, in the request's language.
+            read-only token), tool_switched_off (a tool the household has
+            switched off) or wrong_password (the password is not the
+            member's; nothing was created, and the member stays signed in).
+            The message says why, in the request's language.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyRequestsOrAttempts"
   /api/v1/agent-tokens/{agentTokenId}:
     parameters:
       - $ref: "#/components/parameters/AgentTokenId"
@@ -1457,6 +1468,49 @@ paths:
                 $ref: "#/components/schemas/Devices"
         "401":
           $ref: "#/components/responses/NotSignedIn"
+  /api/v1/devices/sign-out-others:
+    post:
+      operationId: signOutOtherDevices
+      summary: Sign out everywhere else
+      description: >-
+        Signs the member out of every device but the one making the request,
+        and forgets them: all the member's sessions end, every other device is
+        marked removed and its marker erased (so signing in there works as on a
+        new device), and this device gets a new session and a new marker, so
+        that nothing it held before still works. The new session keeps the
+        start of the one it replaces: it still ends at most 90 days after
+        the sign-in it came from. A window on any ended session receives
+        session.ended, and the member's screens read their devices again; both
+        are sent once the answer has been written. The password, the member's
+        agent tokens and the sign-in counters are untouched. It asks for
+        nothing but the session: no password, no body. Like every operation that
+        sets the session cookie, it is refused when the browser says the request
+        comes from another site or origin, and then changes nothing. Limited per
+        member, with the limit of removeDevice.
+      tags: [session]
+      x-mcp: false
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: >-
+            The other devices are signed out and forgotten. The session cookie
+            and the devices cookie are set to the new values.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SessionCookie"
+        "401":
+          $ref: "#/components/responses/NotSignedIn"
+        "403":
+          description: >-
+            The browser says the request comes from another site or origin
+            (code cross_origin). Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/devices/{deviceId}:
     parameters:
       - $ref: "#/components/parameters/DeviceId"
@@ -2178,7 +2232,7 @@ components:
         plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no
         Domain.
         An answer that starts a session (signIn, confirmHousehold,
-        acceptInvite, resetPassword) also sets a second cookie, the devices
+        acceptInvite, resetPassword, signOutOtherDevices) also sets a second cookie, the devices
         cookie (__Host-homeganizr_devices; homeganizr_devices without Secure
         in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90
         days, holding up to five markers of remembered devices. A new or
@@ -2396,7 +2450,32 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    TooManyRequestsOrAttempts:
+      description: >-
+        Either too many requests in a short time (code too_many_requests; each
+        operation says what its limit counts), or too many wrong passwords from
+        this device (code too_many_attempts): the device's wrong tries are
+        counted together with its wrong tries at sign-in, and after five in a
+        row it waits 1 minute, then 2, 4, 8 and at most 15. Nothing was
+        created or sent, and the member stays signed in. The Retry-After
+        header says how many seconds to wait.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
   schemas:
+    PasswordAgain:
+      type: string
+      format: password
+      description: >-
+        The acting member's own current password, asked again because the
+        operation opens a way into the household that outlasts the session.
+        1 to 256 characters as sent. Never stored, never logged.
+      minLength: 1
+      maxLength: 256
     Health:
       type: object
       required: [status, version]
@@ -3211,8 +3290,10 @@ components:
     CreateInviteRequest:
       type: object
       additionalProperties: false
-      required: [name, email]
+      required: [name, email, password]
       properties:
+        password:
+          $ref: "#/components/schemas/PasswordAgain"
         name:
           type: string
           description: >-
@@ -3965,8 +4046,10 @@ components:
     CreateAgentTokenRequest:
       type: object
       additionalProperties: false
-      required: [name, access]
+      required: [name, access, password]
       properties:
+        password:
+          $ref: "#/components/schemas/PasswordAgain"
         name:
           $ref: "#/components/schemas/AgentTokenName"
         access:

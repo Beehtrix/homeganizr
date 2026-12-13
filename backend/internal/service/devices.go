@@ -1,13 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/homeganizr/homeganizr/backend/internal/afterwrite"
 	"github.com/homeganizr/homeganizr/backend/internal/auth"
 	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/events"
@@ -73,24 +76,39 @@ type deviceGrant struct {
 // Lock order, the one every place that ends devices and sessions together
 // follows (the sweep, a reset, a member's removal, removing a device, this):
 // the member's row, then the member's devices (by id when several), then their
-// sessions. The member's two locks do not conflict (this one holds it FOR NO
-// KEY UPDATE, removing a device FOR KEY SHARE), so only that order keeps this
-// and a removal of the same device from waiting for each other. The devices
-// that give way are locked before their sessions are ended, and so is the
-// device that is renewed. See 00021_devices.sql, "Lock order".
+// sessions. A sign-in, removing a device and signing out everywhere else all
+// hold the member's row FOR NO KEY UPDATE, so they take turns there. The devices that give
+// way are locked before their sessions are ended, and so is the device that is
+// renewed. See 00021_devices.sql, "Lock order" (its note that removing a device
+// holds the member FOR KEY SHARE is out of date: it holds it exclusively).
 //
 // With known (a device of this member that the sign-in matched), the device
 // is renewed: a new marker in its row, its label as of this request, its
-// count of wrong tries cleared, and its previous session replaced. Without
+// count of wrong tries cleared only when the caller says so (clearTries, see
+// startSessionBorn), and its previous session replaced. Without
 // it, a device is made. Either way the member ends with at most MaxDevices
 // current devices, this one among them: the others used longest ago go, with
 // their sessions, as many as it takes, never the device signing in (a member
 // may be over the limit after an upgrade, or when a session an older version
 // made was given a device). replaced is the presented marker that known had.
 func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now time.Time, known *store.Device) (deviceGrant, error) {
+	return s.startSessionBorn(ctx, memberID, sessionHash, now, now, known, true)
+}
+
+// startSessionBorn is startSession for a session that carries the start of
+// another, born: its absolute end (SessionMaxLife) is counted from there, so
+// that replacing a session without a password never lengthens a sign-in.
+// Every other start is born now.
+//
+// The count of wrong tries of a device that is renewed (known) is cleared
+// only when clearTries is true: only a start that follows a right password
+// says so (startSession). A session replaced without a password
+// (SignOutOthers) keeps the count and its pause as they are, so a copied
+// session cannot restart the ladder by replacing itself.
+func (s *AccountService) startSessionBorn(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now, born time.Time, known *store.Device, clearTries bool) (deviceGrant, error) {
 	req := device.From(ctx)
 	session := store.Session{
-		TokenHash: sessionHash, MemberID: memberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
+		TokenHash: sessionHash, MemberID: memberID, CreatedAt: born, LastUsedAt: now, ExpiresAt: sessionEnd(born, now),
 	}
 	if s.Devices == nil {
 		// Nothing is remembered (a service built without the repository).
@@ -143,7 +161,7 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 	}
 	replaced := ""
 	if known != nil {
-		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now); err != nil {
+		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now, clearTries); err != nil {
 			return deviceGrant{}, err
 		}
 		previous, err := s.Devices.EndSessions(ctx, []uuid.UUID{known.ID})
@@ -464,7 +482,7 @@ func (s *DeviceService) List(ctx context.Context) ([]DeviceView, error) {
 		if current, err = a.Devices.OfSession(ctx, id.SessionKey); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		rows, err = a.Devices.ListForMember(ctx, id.MemberID, now, now.Add(-DeviceLifetime))
+		rows, err = a.Devices.ListForMember(ctx, id.MemberID, now, now.Add(-DeviceLifetime), now.Add(-SessionMaxLife))
 		return err
 	})
 	if err != nil {
@@ -502,9 +520,11 @@ func (s *DeviceService) Remove(ctx context.Context, deviceID uuid.UUID) error {
 	now := a.now()
 	var ended []store.EndedSession
 	err := a.HouseholdTx.Do(ctx, func(ctx context.Context) error {
-		// The member's row first, as every write naming the acting member
-		// (docs/tenancy.md): a removal under way is waited for.
-		if err := a.Members.Hold(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
+		// The member's row first, and exclusively, as a sign-in and signing
+		// out everywhere else take it (docs/tenancy.md): what ends this
+		// member's sessions then happens one after the other, so the final
+		// session check of two such requests never waits crosswise.
+		if err := a.Members.HoldExclusive(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn
 		} else if err != nil {
 			return err
@@ -534,4 +554,131 @@ func (s *DeviceService) Remove(ctx context.Context, deviceID uuid.UUID) error {
 	}
 	a.publish(ctx, events.ToMember(id.HouseholdID, id.MemberID), events.Message{Type: events.TypeDevicesChanged})
 	return nil
+}
+
+// SignedOutOthers is what signing out everywhere else gave the asking
+// browser: the value of its new session, and how long the session lasts, for
+// the age of the cookie that carries it.
+type SignedOutOthers struct {
+	Token     string
+	Remaining time.Duration
+}
+
+// SignOutOthers signs the member out everywhere but on the device making the
+// request, and forgets those devices (docs/tenancy.md, "Signing out
+// everywhere else"), in one transaction in the lock order of "Remembered
+// devices": the member's row, then their devices, then their sessions.
+//
+//   - Every session of the member ends, selected by member, so one that has
+//     no device (an older version made it during a rolling deploy) ends too.
+//   - Every device of the member but this one is marked removed, its marker's
+//     hash erased, in one statement.
+//   - This device gets a new session and a new marker, as a sign-in from a
+//     remembered device does, but the new session takes the start of the one
+//     it replaces: the absolute end of a sign-in does not move, so a stolen
+//     session cannot buy time by asking. A session with no device is given
+//     one.
+//
+// The member's row is held exclusively, as a sign-in does, so that a sign-in
+// of the same member on another browser either commits first and is ended
+// here, or waits and starts after; none that began before this commit
+// survives it. ErrNotSignedIn (auth) when the session was ended meanwhile.
+// Once committed, every window on an ended session, the asking one's old one
+// included, is sent session.ended after the answer has been written
+// (afterwrite), and the member's screens read their devices again.
+func (s *DeviceService) SignOutOthers(ctx context.Context) (SignedOutOthers, error) {
+	id, ok := auth.From(ctx)
+	if !ok || id.SessionKey == nil {
+		return SignedOutOthers{}, errNotSignedIn
+	}
+	if s.limiter != nil {
+		if ok, retry := s.limiter.Allow(id.MemberID); !ok {
+			return SignedOutOthers{}, &TooManyError{Limit: LimitDeviceWrites, RetryAfter: retry}
+		}
+	}
+	a := s.accounts
+	now := a.now()
+	token, tokenHash, err := newSessionToken()
+	if err != nil {
+		return SignedOutOthers{}, err
+	}
+	var (
+		grant     deviceGrant
+		ended     []store.EndedSession
+		remaining time.Duration
+	)
+	// The session making the request is ended and replaced here, and found
+	// ended by someone else below: this work is its own check, so it is not
+	// held to the session being on at its end (it no longer is).
+	err = a.HouseholdTx.Do(auth.WithoutSessionGuard(ctx), func(ctx context.Context) error {
+		grant, ended, remaining = deviceGrant{}, nil, 0 // a retried transaction starts afresh
+		if err := a.Members.HoldExclusive(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
+			return auth.ErrNotSignedIn
+		} else if err != nil {
+			return err
+		}
+		asking, err := a.Sessions.Find(ctx, id.SessionKey)
+		if errors.Is(err, store.ErrNotFound) {
+			return auth.ErrNotSignedIn
+		} else if err != nil {
+			return err
+		}
+		if asking.MemberID != id.MemberID || sessionOver(asking.CreatedAt, asking.ExpiresAt, now) {
+			return auth.ErrNotSignedIn
+		}
+		var (
+			known *store.Device
+			keep  uuid.UUID
+		)
+		if asking.DeviceID != uuid.Nil {
+			d, err := a.Devices.Get(ctx, asking.DeviceID)
+			switch {
+			case err == nil:
+				known, keep = &d, d.ID
+			case !errors.Is(err, store.ErrNotFound):
+				return err
+			}
+		}
+		// Takes every device of the member, the asking one included, FOR UPDATE
+		// before any session is deleted below (sign_out_other_devices): the
+		// password check holds that device and then waits on this session, so
+		// the device must be taken first. The rotation in startSessionBorn finds
+		// its row already held.
+		if err := a.Devices.SignOutOthers(ctx, id.MemberID, keep, now); errors.Is(err, store.ErrNotFound) {
+			return auth.ErrNotSignedIn
+		} else if err != nil {
+			return err
+		}
+		if ended, err = a.Sessions.EndAllOf(ctx, id.MemberID); err != nil {
+			return err
+		}
+		// The session making the request was ended by someone else since it
+		// was identified (signed out, its device removed): nothing is left to
+		// sign in again, and nothing is changed.
+		if !slices.ContainsFunc(ended, func(e store.EndedSession) bool { return bytes.Equal(e.TokenHash, id.SessionKey) }) {
+			return auth.ErrNotSignedIn
+		}
+		if grant, err = a.startSessionBorn(ctx, id.MemberID, tokenHash, now, asking.CreatedAt, known, false); errors.Is(err, store.ErrNotFound) {
+			return auth.ErrNotSignedIn
+		} else if err != nil {
+			return err
+		}
+		remaining = sessionEnd(asking.CreatedAt, now).Sub(now)
+		return nil
+	})
+	if err != nil {
+		return SignedOutOthers{}, err
+	}
+	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "member signed out everywhere else",
+		slog.String(observability.KeyMemberID, id.MemberID.String()), slog.String(observability.KeyDeviceID, grant.deviceID.String()),
+		slog.Int(observability.KeyCount, len(ended)))
+	// The devices cookie of the answer; the windows are told once it is written.
+	device.Set(ctx, grant.markers)
+	afterwrite.Do(ctx, func() {
+		for _, e := range ended {
+			a.publish(ctx, events.ToSession(id.HouseholdID, e.MemberID, e.TokenHash), events.Message{Type: events.TypeSessionEnded})
+		}
+		a.publish(ctx, events.ToMember(id.HouseholdID, id.MemberID), events.Message{Type: events.TypeDevicesChanged})
+	})
+	return SignedOutOthers{Token: token, Remaining: remaining}, nil
 }

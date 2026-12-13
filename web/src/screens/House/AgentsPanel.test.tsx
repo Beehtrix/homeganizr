@@ -7,6 +7,13 @@ import { agentKeys } from "../../agents/queries";
 import { RetryKey } from "./AgentLimits";
 import { endSession, sessionKeys } from "../../session/queries";
 import { json, mockSession, renderApp, sam, type Me } from "../../test/server";
+import { reportError } from "../../lib/report-error";
+
+vi.mock("../../lib/report-error", async (original) => ({
+  ...(await original<typeof import("../../lib/report-error")>()),
+  reportError: vi.fn(),
+}));
+beforeEach(() => vi.mocked(reportError).mockClear());
 
 const settingsPath = "GET /api/v1/agent-settings";
 const patch = "PATCH /api/v1/agent-settings";
@@ -81,6 +88,8 @@ const pressTwice = (element: HTMLElement) =>
     element.click();
   });
 const nameField = () => within(panel()).getByLabelText("Name");
+const password = "correct horse";
+const passwordField = () => within(panel()).getByLabelText("Your password");
 const createKey = () => within(panel()).getByRole("button", { name: "Create token" });
 const accessKey = (name: string) => within(panel()).getByRole("radio", { name });
 /** Answers only when told to, so that the first request is still pending at the second press. */
@@ -489,18 +498,20 @@ describe("a new token", () => {
       },
     }));
     await user.type(nameField(), "  Pantry agent ");
+    await user.type(passwordField(), password);
     await user.click(within(panel()).getByRole("radio", { name: "30 days" }));
     await user.click(disclosure(1));
     await user.click(formSwitch("Read Now"));
     await user.click(createKey());
     const block = await within(panel()).findByRole("group", { name: "Your new token" });
     const sent = (server.bodies[create]![0] ?? {}) as {
+      password: string;
       name: string;
       access: string;
       lifetime_days: number;
       tools: string[];
     };
-    expect(sent).toMatchObject({ name: "Pantry agent", access: "read", lifetime_days: 30 });
+    expect(sent).toMatchObject({ name: "Pantry agent", password, access: "read", lifetime_days: 30 });
     expect(sent.tools).toEqual([
       "get_me",
       "get_task",
@@ -527,6 +538,7 @@ describe("a new token", () => {
   test("Done clears the secret from the screen, and from the page's memory: not in the address, storage or the query cache", async () => {
     const { user, client } = await open({}, { [create]: created });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await within(panel()).findByLabelText("Token");
     expect(window.location.href).not.toContain(secret);
@@ -559,6 +571,7 @@ describe("a new token", () => {
   test("leaving the screen drops the secret: coming back shows the empty form", async () => {
     const { user, navigate } = await open({}, { [create]: created });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await within(panel()).findByLabelText("Token");
     await act(async () => navigate("/now"));
@@ -572,6 +585,7 @@ describe("a new token", () => {
     const { user } = await open({}, { [create]: created });
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await user.click(await within(panel()).findByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalledWith(secret);
@@ -582,6 +596,7 @@ describe("a new token", () => {
     const { user } = await open({}, { [create]: created });
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await user.click(await within(panel()).findByRole("button", { name: "Copy" }));
     expect(await within(panel()).findByText(/Select the token and copy it yourself/)).toBeVisible();
@@ -591,6 +606,7 @@ describe("a new token", () => {
     const wait = held(created);
     const { user } = await open({}, { [create]: wait.handler });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     pressTwice(createKey());
     await waitFor(() => expect(count(create)).toBe(1));
     expect(createKey()).toHaveAttribute("aria-disabled", "true");
@@ -637,6 +653,7 @@ describe("a new token", () => {
       { [create]: () => refusal(409, "too_many_tokens", "You already have 10 tokens that work. Revoke one first.") },
     );
     await user.type(nameField(), "Eleventh");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     expect(await within(panel()).findByText("You already have 10 tokens that work. Revoke one first.")).toBeVisible();
     expect(nameField()).toHaveValue("Eleventh");
@@ -650,6 +667,7 @@ describe("a new token", () => {
       { [create]: () => refusal(422, "invalid_name", "A name needs 1 to 60 characters.") },
     );
     await user.type(nameField(), "x");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     expect(await within(panel()).findByText("A name needs 1 to 60 characters.")).toBeVisible();
     expect(nameField()).toHaveAttribute("aria-invalid", "true");
@@ -658,8 +676,153 @@ describe("a new token", () => {
   test("creating is possible while agent access is off", async () => {
     const { user } = await open({ settings: { ...openSettings, enabled: false } }, { [create]: created });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     expect(await within(panel()).findByLabelText("Token")).toBeVisible();
+  });
+
+  describe("the password, asked again", () => {
+    const wrong = () => refusal(422, "wrong_password", "That password isn't right. Check it and try again.");
+    const note = "That password isn't right. Check it and try again.";
+
+    test("the form has a required password field, last before the key, with the line under it", async () => {
+      await open();
+      const field = passwordField();
+      expect(field).toHaveAttribute("type", "password");
+      expect(field).toHaveAttribute("autocomplete", "current-password");
+      expect(field).toHaveAccessibleDescription("Asked again because this opens a new way into your household.");
+      expect(
+        nameField().compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING &&
+          field.compareDocumentPosition(createKey()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    test("left empty it is asked for at the field, with nothing sent; too long it is refused the way the other screens do", async () => {
+      const { user } = await open();
+      await user.type(nameField(), "Pantry agent");
+      await user.click(createKey());
+      expect(await within(panel()).findByText("Type your password to go on.")).toBeVisible();
+      expect(passwordField()).toHaveFocus();
+      expect(passwordField()).toBeInvalid();
+      await user.type(passwordField(), "x".repeat(257));
+      await user.click(createKey());
+      expect(await within(panel()).findByText("That password is too long. Use at most 256 characters.")).toBeVisible();
+      expect(count(create)).toBe(0);
+    });
+
+    test("a wrong password shows the plain note at the field, empties it, focuses it, keeps the rest and creates nothing", async () => {
+      const { user, state, socket } = await open({}, { [create]: wrong });
+      await user.type(nameField(), "Pantry agent");
+      await user.click(accessKey("Read and write"));
+      await user.type(passwordField(), "not it");
+      await user.click(createKey());
+      expect(await within(panel()).findByText(note)).toBeVisible();
+      expect(passwordField()).toHaveValue("");
+      expect(passwordField()).toHaveFocus();
+      expect(passwordField()).toHaveAccessibleDescription(expect.stringContaining(note));
+      expect(nameField()).toHaveValue("Pantry agent");
+      expect(accessKey("Read and write")).toBeChecked();
+      expect(within(panel()).queryByLabelText("Token")).toBeNull();
+      expect(state.tokens).toEqual([]);
+      // Still signed in: the screen stays, the live connection stays, and nobody was sent to sign-in.
+      expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
+      expect(socket.closedByApp).toBe(false);
+      await user.type(passwordField(), "p"); // typing takes the note away
+      expect(within(panel()).queryByText(note)).toBeNull();
+    });
+
+    test("a wait answer shows the usual wait note at the field, no count, and the form stays", async () => {
+      const wait = "Too many tries. Wait a little and try again.";
+      const { user } = await open({}, { [create]: () => refusal(429, "too_many_attempts", wait) });
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      expect(await within(panel()).findByText(wait)).toBeVisible();
+      expect(passwordField()).toHaveFocus();
+      expect(passwordField()).toHaveValue("");
+      expect(nameField()).toHaveValue("Pantry agent");
+      expect(within(panel()).queryByRole("link")).toBeNull(); // no way to a forgotten password: the member is signed in
+      expect(panel().textContent).not.toMatch(/\d+ tries|attempt/i);
+      expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
+    });
+
+    test("an unexpected failure is reported once, without the password, the body or the token; a refusal is not reported", async () => {
+      let answers = 0;
+      const { user } = await open(
+        {},
+        { [create]: () => (++answers === 1 ? refusal(500, "internal", "boom") : wrong()) },
+      );
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      await waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+      const [error, context] = vi.mocked(reportError).mock.calls[0]!;
+      expect(context).toBe("agent token");
+      const shown = JSON.stringify([error, context, String(error)]);
+      expect(shown).not.toContain(password);
+      expect(shown).not.toContain("Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      await within(panel()).findByText(note);
+      expect(reportError).toHaveBeenCalledTimes(1);
+    });
+
+    test("the right password after a wrong one creates the token", async () => {
+      let answers = 0;
+      const { user } = await open({}, { [create]: () => (++answers === 1 ? wrong() : created()) });
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), "not it");
+      await user.click(createKey());
+      await within(panel()).findByText(note);
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      expect(await within(panel()).findByLabelText("Token")).toBeVisible();
+      expect(server.bodies[create]!.map((body) => (body as { password: string }).password)).toEqual([
+        "not it",
+        password,
+      ]);
+    });
+
+    test("after success the password is gone: not beside the secret, and not in the form that comes back", async () => {
+      const { user, client } = await open({}, { [create]: created });
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
+      await user.click(createKey());
+      const block = await within(panel()).findByRole("group", { name: "Your new token" });
+      expect(panel().querySelector("input[type=password]")).toBeNull();
+      expect(block.textContent).not.toContain(password);
+      await user.click(within(panel()).getByRole("button", { name: "Done" }));
+      expect(passwordField()).toHaveValue("");
+      expect(nameField()).toHaveValue("");
+      // Never in a cache, the address or storage.
+      const caches = JSON.stringify([
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => [query.queryKey, query.state.data, query.state.error]),
+        client
+          .getMutationCache()
+          .getAll()
+          .map((mutation) => [mutation.options.mutationKey, mutation.state]),
+      ]);
+      expect(caches).not.toContain(password);
+      expect(window.location.href).not.toContain(password);
+      expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(password);
+    });
+
+    test("pressing Create twice with a password sends one request, and a second try after a wrong one sends one more", async () => {
+      const wait = held(wrong);
+      const { user } = await open({}, { [create]: wait.handler });
+      await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
+      pressTwice(createKey());
+      await user.keyboard("{Enter}{Enter}");
+      expect(count(create)).toBe(1);
+      expect(passwordField()).toHaveAttribute("readonly");
+      act(() => wait.release());
+      await within(panel()).findByText(note);
+      expect(count(create)).toBe(1);
+    });
   });
 });
 
@@ -759,6 +922,7 @@ describe("review fixes", () => {
   test("a shown secret does not survive a change of the signed-in member", async () => {
     const { user, client } = await open({}, { [create]: created });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await within(panel()).findByLabelText("Token");
     act(() => client.setQueryData(sessionKeys.me, otherMember));
@@ -770,6 +934,7 @@ describe("review fixes", () => {
     const wait = held(created);
     const { user, client } = await open({}, { [create]: wait.handler });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await waitFor(() => expect(count(create)).toBe(1));
     act(() => client.setQueryData(sessionKeys.me, otherMember));
@@ -783,6 +948,7 @@ describe("review fixes", () => {
     const wait = held(created);
     const { user, client, navigate } = await open({}, { [create]: wait.handler });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     await waitFor(() => expect(count(create)).toBe(1));
     await act(async () => navigate("/now"));
@@ -805,6 +971,7 @@ describe("review fixes", () => {
     const wait = held(created);
     const { user } = await open({}, { [create]: wait.handler });
     await user.type(nameField(), "Pantry agent");
+    await user.type(passwordField(), password);
     await user.click(disclosure(1));
     await user.click(createKey());
     await waitFor(() => expect(count(create)).toBe(1));
@@ -823,6 +990,7 @@ describe("review fixes", () => {
       { [create]: () => refusal(409, "too_many_new_tokens", "You made several tokens just now. Wait a little.") },
     );
     await user.type(nameField(), "Again");
+    await user.type(passwordField(), password);
     await user.click(createKey());
     expect(await within(panel()).findByText("You made several tokens just now. Wait a little.")).toBeVisible();
     expect(nameField()).toHaveValue("Again");
@@ -1066,6 +1234,7 @@ describe("review round 2", () => {
       const wait = held(() => json(201, { token: made, secret }));
       const { user, signOutAndIn } = await switchHouseholds({ [create]: wait.handler });
       await user.type(nameField(), "Pantry agent");
+      await user.type(passwordField(), password);
       await user.click(createKey());
       await waitFor(() => expect(count(create)).toBe(1));
       await signOutAndIn();

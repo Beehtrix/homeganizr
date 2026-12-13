@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"golang.org/x/text/language"
@@ -51,8 +52,10 @@ type Carrier interface {
 	// Read returns the proof the request carries, and false when it carries
 	// none this carrier may use.
 	Read(r *http.Request) (auth.Proof, bool)
-	// Renewed is called when the session behind the proof was renewed.
-	Renewed(w http.ResponseWriter, proof auth.Proof)
+	// Renewed is called when the session behind the proof was renewed, with
+	// how long it now lasts: a carrier that keeps the proof on the client
+	// keeps it no longer.
+	Renewed(w http.ResponseWriter, proof auth.Proof, remaining time.Duration)
 	// Rejected is called when the proof identifies nobody.
 	Rejected(w http.ResponseWriter, proof auth.Proof)
 }
@@ -223,7 +226,7 @@ func (c *contract) authenticate(ctx context.Context, w http.ResponseWriter, r *h
 				ctx = i18n.WithLanguage(ctx, tag)
 			}
 			if renewed && !checkOnly {
-				carrier.Renewed(w, proof)
+				carrier.Renewed(w, proof, id.SessionRemaining)
 				// The device last used is kept 90 days from now by the server;
 				// the browser's copy of its marker must not run out before.
 				c.renewDevices(w, r)

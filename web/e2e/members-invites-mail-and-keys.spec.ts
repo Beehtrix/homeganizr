@@ -1,8 +1,9 @@
-import { createMember, expect, newBrowserContext, open, test, uniqueEmail, words } from "./support";
+import { createMember, expect, newBrowserContext, open, password, test, uniqueEmail, words } from "./support";
 import {
   addEmail,
   addMember,
   addName,
+  addPassword,
   invite,
   inviteSubject,
   join,
@@ -42,6 +43,7 @@ for (const language of ["fr", "es"] as const) {
       const email = uniqueEmail("ami");
       await panel(page, language).getByLabel(names("members.nameLabel"), { exact: true }).fill("Léa");
       await panel(page, language).getByLabel(names("members.emailLabel"), { exact: true }).fill(email);
+      await addPassword(page, language).fill(password);
       await panel(page, language)
         .getByRole("button", { name: names("members.addKey"), exact: true })
         .click();
@@ -105,12 +107,15 @@ test.describe("the keyboard alone", () => {
     await open(page, "/house", "House");
     await expect(rowOf(page, "Ben")).toBeVisible();
 
-    // Name, Tab, Email, Enter: the form is sent by the keyboard and focus is back on the name for the next one.
+    // Name, Tab, Email, Tab, Your password, Enter: the form is sent by the keyboard and focus is back on the name for the next one.
     await addName(page).focus();
     await page.keyboard.type("Cy");
     await page.keyboard.press("Tab");
     await expect(addEmail(page)).toBeFocused();
     await page.keyboard.type(uniqueEmail("cy"));
+    await page.keyboard.press("Tab");
+    await expect(addPassword(page)).toBeFocused();
+    await page.keyboard.type(password);
     await page.keyboard.press("Enter");
     await expect(rowOf(page, "Cy")).toContainText("Invited");
     await expect(addName(page)).toBeFocused();

@@ -119,7 +119,7 @@ for (const viewport of [phone, computer]) {
       const missing = "00000000-0000-4000-8000-000000000000";
       const refused = [
         await ben.request.get("/api/v1/invites"),
-        await ben.request.post("/api/v1/invites", { data: { name: "Cy", email: uniqueEmail("cy") } }),
+        await ben.request.post("/api/v1/invites", { data: { name: "Cy", email: uniqueEmail("cy"), password } }),
         await ben.request.delete(`/api/v1/invites/${missing}`),
         await ben.request.post(`/api/v1/invites/${missing}/resend`),
         await ben.request.delete(`/api/v1/members/${own[0].id}`),

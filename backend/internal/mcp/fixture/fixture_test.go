@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -105,8 +106,8 @@ type everyone struct{}
 func (everyone) Read(*http.Request) (auth.Proof, bool) {
 	return auth.Proof{Kind: auth.KindSession, Value: "test"}, true
 }
-func (everyone) Renewed(http.ResponseWriter, auth.Proof)  {}
-func (everyone) Rejected(http.ResponseWriter, auth.Proof) {}
+func (everyone) Renewed(http.ResponseWriter, auth.Proof, time.Duration) {}
+func (everyone) Rejected(http.ResponseWriter, auth.Proof)               {}
 
 type anyone struct{}
 

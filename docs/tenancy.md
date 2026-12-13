@@ -94,7 +94,30 @@ sequenceDiagram
 
 ### Sessions
 
-A session is a random 32-byte value; only its SHA-256 is stored. It lasts 30 days after its last use (`last_used_at` is written at most about once an hour). Signing in or confirming a new household issues a new one. Signing out deletes that one. The web cookie is `__Host-homeganizr_session` with HttpOnly, SameSite=Lax, Path=/ and Secure. When `session.cookie-secure` is turned off, which only the development tasks do, it is `homeganizr_session` without Secure. The reader accepts only the name that matches the setting. The cookie reader ignores the cookie on a state-changing request from another site, so a request that needs a session receives 401 `not_signed_in`. Sign-in, signup, confirmation, sign-out and the WebSocket handshake refuse cross-origin requests with 403 `cross_origin`. Expired sessions and stale counters are swept on a timer (`sweep.interval`, default 1h), at start-up and then at each interval, each table in its own transactions. Both counter tables are deleted in batches of 1000 that skip rows a sign-in or a creation holds, so the sweep never waits on them. Expired sessions are deleted in one statement that skips, in the same way, the sessions another transaction holds; those go at a later sweep. A Warn is logged at start-up when the cookie is insecure.
+A session is a random 32-byte value; only its SHA-256 is stored. It lasts 30 days after its last use (`last_used_at` is written at most about once an hour), and never more than 90 days after it started: see [[#How long a session lasts, and how many]]. Signing in or confirming a new household issues a new one. Signing out deletes that one. The web cookie is `__Host-homeganizr_session` with HttpOnly, SameSite=Lax, Path=/ and Secure. When `session.cookie-secure` is turned off, which only the development tasks do, it is `homeganizr_session` without Secure. The reader accepts only the name that matches the setting. The cookie reader ignores the cookie on a state-changing request from another site, so a request that needs a session receives 401 `not_signed_in`. Sign-in, signup, confirmation, sign-out and the WebSocket handshake refuse cross-origin requests with 403 `cross_origin`. Expired sessions and stale counters are swept on a timer (`sweep.interval`, default 1h), at start-up and then at each interval, each table in its own transactions. Both counter tables are deleted in batches of 1000 that skip rows a sign-in or a creation holds, so the sweep never waits on them. Expired sessions are deleted in one statement that skips, in the same way, the sessions another transaction holds; those go at a later sweep. A Warn is logged at start-up when the cookie is insecure.
+
+### How long a session lasts, and how many
+
+The member-facing rules are in [[product#Joining and signing in]] ("Staying signed in") and [[product#Devices]]. Orchestrator's decisions, 2026-12-13, taken while the owner was away, for the owner to confirm.
+
+**Two ends, the earlier one wins.**
+
+| End | Length | Pushed back by use? |
+|---|---|---|
+| Unused | 30 days after the last use | Yes, at each renewal (about once an hour of use) |
+| Absolute | 90 days after the session started | Never |
+
+- **The start is when the password, or an emailed link, was last given** on that device: `sessions.created_at`, which nothing updates. Renewal extends the same row and never issues a new one, so a renewed session keeps its start.
+- **Enforced where a session is read, not only where it is written.** `expires_at` is never set past the absolute end, at creation and at each renewal by this version (an instance of the previous version, during a rolling deploy, still renews without that limit; the lookup below is what holds such a session to it). The lookup that authenticates a request or a socket also refuses, and deletes, a session whose start is more than 90 days old whatever its `expires_at` says. A session that existed before this rule is therefore held to it from its next use, with no migration.
+- **In the code.** The renewal query clamps the new `expires_at` to the row's own `created_at` plus the absolute length, so no caller can write past it. The "Signed in" of the device list takes the absolute end into account as well. The sweep is unchanged and goes by `expires_at` alone: a session past its absolute end that nobody presents again is deleted when its `expires_at` passes, at most 30 days later, and is refused at any use before that. The length has one source, the Go constant, passed to SQL as a parameter; a test fails if SQL writes it as a literal. The session cookie is kept for the lesser of 30 days and what is left of the 90.
+- **No constraint on the table.** A `CHECK` was decided against: during a rolling deploy an instance of the previous version still writes a far `expires_at` on an old session, and would fail on it. The lookup refuses such a session anyway.
+- **Neither length is a setting.** Both are constants (`SessionLifetime`, `SessionMaxLife`), as the 30 days always were: a self-hoster has nothing to configure (decision). 90 days matches how long a device is remembered ([[#Remembered devices]]).
+- **Existing sessions count from when they started**, like new ones. One already older than 90 days ends at its next use. No statement rewrites the `sessions` table for this.
+- **An open socket does not keep a session alive.** The timed check of [[live-updates#Session checks]] goes through the same lookup and renews nothing: a window left open is sent `session.ended` within one check interval of either end.
+- **The one operation that replaces a session without a password**, [[#Signing out everywhere else]], gives the new session the start of the one it replaces. No sequence of requests made with a session cookie yields a session that outlives the 90 days of the sign-in it came from.
+- **After the absolute end** the device is still remembered (its own 90 days count from its last use), so the member signs in again there on the remembered path, outside every wait.
+
+**How many.** There is no session counter. A member's live sessions are bounded by three rules that already hold ([[#Remembered devices]]): every operation that starts a session attaches a device, a device has at most one session (the unique index on `sessions.device_id`), and a member has at most 10 current devices, counted under the member's row lock when a session starts. Adding a second limit beside these was decided against. The exceptions are the two under "Existing sessions" in [[#Remembered devices]], which last until the member's next sign-in. [[#Agent tokens]] are not sessions and are counted on their own.
 
 ### Remembered devices
 
@@ -133,7 +156,7 @@ flowchart TD
 - **A session belongs to a device** (`sessions.device_id`). A device has at most one session: signing in again on it replaces the earlier one. Signing out deletes the session and leaves the device.
 - **Removing goes through an owner-run function**, `remove_device`, called in the member's household transaction: once a row is marked the restrictive policy hides it from the application role, which PostgreSQL also applies to the row an UPDATE leaves, so the application role could not write the mark itself and has no UPDATE right on those columns. The function, `remove_member` and `reset_member_password` reach the rows through the household policy, which binds the owner like any role.
 - **At most 10 current devices per member**, counted in the transaction that creates the session, under the member's row lock (`FOR NO KEY UPDATE`) and once the member's devices are locked too, so a removal under way is never counted. A session start that finds more deletes the ones used longest ago, with their sessions, until 10 remain, never the device signing in. A member can be over 10 only through the two cases under "Existing sessions" below, until their next sign-in; the list shows every current device meanwhile.
-- **Lock order:** the member's row, then the member's devices, then their sessions. A session start that displaces several devices locks them in id order; a reset and a member's removal mark all of the member's devices in one statement, under the member's row lock. A session start, a device's removal, a password reset, a member's removal and the sweep all follow it, so ending a device and its session from two sides cannot deadlock. The device sweep deletes a device's session with it, and can wait a moment on a session another transaction holds.
+- **Lock order:** the member's row, then the member's devices, then their sessions. A session start that displaces several devices locks them in id order; a reset and a member's removal mark all of the member's devices in one statement, under the member's row lock. Every flow that ends sessions of a member first holds that member's row in a mode that makes such flows take turns: a session start, a device's removal and signing out everywhere else `FOR NO KEY UPDATE`, a password reset and a member's removal through their own functions. With the sweep, they all follow the order, as does the check that ends every household transaction of a session ([[#Signing out everywhere else]]), which takes its one lock, on a session, last, so ending a device and its session from two sides cannot deadlock. The device sweep deletes a device's session with it, and can wait a moment on a session another transaction holds.
 - **Last use** follows the session's `last_used_at` (written at most about once an hour) and each sign-in.
 
 **What ends a device.**
@@ -141,21 +164,71 @@ flowchart TD
 | Cause | The row | Its session |
 |---|---|---|
 | The member removes it from the list | Kept, marked with when and by whom; the marker's hash is erased | Deleted; `session.ended` reaches its windows |
+| The member signs out everywhere else ([[#Signing out everywhere else]]) | Every device of the member but the one that asked is marked, with when and by whom, and its hash erased, in one statement | All of the member's sessions are deleted, the asking device's included, which gets a new one in the same transaction; `session.ended` reaches every window of the old ones |
 | A new password chosen from an emailed link | All the member's devices marked and their hashes erased, in the reset's transaction; the resetting browser gets a new device | All deleted, as before |
 | The member is removed from the household | All marked and their hashes erased, in the removal's transaction | All deleted, as before |
 | 90 days without use | Deleted by the sweep, on the same timer as expired sessions | Long expired |
 | An eleventh device | The one used longest ago is deleted | Deleted |
 
-A removal by the member, a reset and a member's removal follow the [[product#Principles|deletion rule]]: the row stays, marked. Erasing the hash at the same moment means a kept row can never match a marker again. Expiry and the eleventh device are housekeeping, like expired sessions, and delete the row. A device that is marked or past its 90 days never matches at sign-in, whether or not the sweep has run.
+A removal by the member, signing out everywhere else, a reset and a member's removal follow the [[product#Principles|deletion rule]]: the row stays, marked. Erasing the hash at the same moment means a kept row can never match a marker again. Expiry and the eleventh device are housekeeping, like expired sessions, and delete the row. A device that is marked or past its 90 days never matches at sign-in, whether or not the sweep has run.
 
-**Operations.** Neither is an MCP tool. Both need a signed-in member.
+**Operations.** None is an MCP tool. All need a signed-in member.
 
 | Operation | Address | Notes |
 |---|---|---|
 | List my devices | `GET /api/v1/devices` | Id, browser and system family (`browser`, `system`), whether it is this device (`current`), whether it is signed in (`signed_in`), the time of last use (`last_used_at`). Nothing about tries or pauses is in the answer. |
 | Remove a device | `DELETE /api/v1/devices/{deviceId}` | 204. 404 `device_not_found`, 409 `current_device` for the device making the request, 429. |
+| Sign out everywhere else | `POST /api/v1/devices/sign-out-others` | 204, with a new session cookie and a new devices cookie. 401, 403 `cross_origin`, 429. See [[#Signing out everywhere else]]. |
 
 Every change to a member's devices publishes `devices.changed` to that member only ([[live-updates#Real-time events]]). Log lines carry ids only, never a marker or a `User-Agent`.
+
+#### Signing out everywhere else
+
+The member-facing rules are in [[product#Devices]] ("Signing out everywhere else"). Orchestrator's decisions, 2026-12-13, for the owner to confirm. The operation answers one promise: once it has answered, nothing issued before it acts as the member, the asking browser's own earlier cookies included.
+
+In one household transaction, in the [[#Remembered devices|lock order]] (the member's row, then the member's devices, then their sessions):
+
+Step 2's device locks are taken before step 1's deletions, so the order above holds.
+
+1. **Every session of the member is deleted, selected by member and not by device**, so a session that has no device yet (made by an instance of the previous version during a rolling deploy) goes too.
+2. **Every device of the member but the asking one is marked removed**, with when and by whom, and its marker's hash erased, as a removal from the list does: the owner-run function `sign_out_other_devices`, one statement, which first takes all of the member's devices in id order, the asking one included.
+3. **The asking device gets a new session and a new marker**, as a sign-in from a remembered device does, except for one thing: the new session takes the **start** of the one it replaces, so the absolute end of [[#How long a session lasts, and how many]] does not move. An asking session that has no device yet is given one here, and a device that had no marker gets its first: from then on it is remembered. The device's count of wrong password tries and its pause are left exactly as they were: a session replaced without a password proves nothing about the password ([[#The password, asked again]]).
+
+The member's row is held as a sign-in holds it (`FOR NO KEY UPDATE`), and as a single device's removal now does too. A sign-in of the same member arriving at the same moment therefore waits: it either committed before, and its session is ended with the others, or starts after, and stays. If the asking session was itself ended in the meantime, nothing changes and the answer is 401.
+
+```mermaid
+sequenceDiagram
+    participant A as This browser
+    participant S as Server
+    participant B as Every other window of the member
+    A->>S: POST /api/v1/devices/sign-out-others (session cookie, same origin)
+    Note over S: one transaction: all sessions deleted, other devices marked and their hashes erased, new session and marker for this device
+    S-->>A: 204, new session cookie, new devices cookie
+    S-->>B: session.ended, then the socket is closed
+    Note over B: other devices: sign-in. Other windows of this browser: still signed in, they reconnect
+    S-->>A: devices.changed
+```
+
+- **Sockets.** `session.ended` is published to every session that was deleted, the asking device's old one included, and their sockets are closed. It goes out after the commit and after the answer, with its new cookies, has been written to the asking browser (the `afterwrite` package holds work until then), so that browser has the best chance of holding the new cookie before its windows are told. The sessions are already gone from the commit on; the publish only tells open windows. A window on another device asks who it is signed in as, is answered `not_signed_in` and shows sign-in. A window of the asking browser gets the same message, finds the same member through the new cookie and reconnects ([[live-updates#Session checks]]).
+- **A request already on its way with an old cookie** cannot finish after the commit. A request is authenticated when it arrives, which can be well before its work is done (a slow body, a wait on a lock). So every household transaction opened for a session ends with a check of that session, as the last statement before the commit (in the household transactor, `endsWithSessionCheck`): if the session is gone or past either end, the transaction rolls back and the answer is 401 `not_signed_in`. A transaction that wrote or locked anything takes the session's row `FOR KEY SHARE`, which a deletion conflicts with: the request either committed before the sign-out, or changes and returns nothing. A transaction that only read makes a plain check, since a lock cannot be taken in a read-only transaction and its answer is sent after the commit anyway. This holds for every way a session ends (sign-out, a device removed, a new password, a member removed), not only this one. The check comes last so that it follows the lock order above, sessions after devices, and it is the only lock it takes. Calls made with an [[#Agent tokens|agent token]] have no session and are not checked this way. The operations that end or replace the asking session themselves (sign-out, this one), the session lookup's own bookkeeping and the step that records the outcome of a password try ([[#The password, asked again]]) leave the check out. It cannot deadlock: it takes its lock last and holds nothing a session-ending flow still needs, and those flows take turns per member. Should PostgreSQL ever report a deadlock anyway, the transaction is rolled back, nothing is written, and the answer is the ordinary 500, safe to retry.
+- **Who may ask.** The member, for themselves only: the operation takes no member or device id, and reads both from the session. It is a `POST` that sets cookies, so it is refused from another origin with 403 `cross_origin` like sign-in and sign-out, and a `GET` on the address is answered 405.
+- **How often.** It shares the per-member limit of device removal.
+- **Not touched:** the password, [[#Agent tokens]], and the sign-in counters. The forgotten devices meet the ordinary [[#Sign-in and creation limits]] at their next sign-in.
+
+**What signing out everywhere else leaves.** Whoever holds a live session of a member can ask for this, as they can remove each device: it needs no password. They sign the member out and keep the one session, which still ends at the absolute end of the sign-in it was copied from. Like a copied marker, a copied session can also spend that device's tries at the password and so keep the device itself waiting at sign-in; the member's other ways in are unchanged. The member's way back is their password, or a link by email, whose new password ends every session and device ([[#Password reset]]). What such a session cannot do is make itself last: see [[#The password, asked again]].
+
+#### The password, asked again
+
+The member-facing rules are in [[product#Devices]] ("The password, asked again"). Orchestrator's decision after the security review, 2026-12-13, for the owner to confirm. A session ends; two operations create access that does not end with it, so both require the acting member's current password in the request body: creating an agent token (`createAgentToken`, [[#Agent tokens]]) and inviting a member (`createInvite`, [[#Members and invites]]). Sending an invite again does not.
+
+- **One check for both**, `AccountService.ConfirmPassword`, made before anything is created or sent.
+- **Wrong tries are counted on the session's device row**, by the code of the remembered sign-in path and on the same columns: one ladder for the device, whether a try was made at sign-in or here. A try is counted before the password is hashed and under the row's lock. A session that has no device yet is given one first, as renewal does.
+- **Only a right password clears the count and the pause**, at sign-in or here, besides the ladder's own hour without a wrong try. Nothing a session cookie can do alone touches them: signing out everywhere else keeps them through the new session, a device cannot remove itself, and a session cannot get a second device or shed its own without the password. So whoever holds a copied session has that one device's ladder against the password (about a dozen tries in the first hour, then four an hour; about seven an hour at most by pausing for an hour between rounds, which is the ladder's own reset) and no other way to start it again. The larger bound on guesses against a member's password stays the one of the ordinary sign-in, per email ([[#What is evicted at the ceiling]]).
+- **No way round the count.** The check refuses to run at all if it has nowhere to count.
+- **Hashing** uses the shared queue with the admission of a remembered device ([[#Passwords]]); one device has one try in flight, so a second request sent at the same moment is asked to wait a second.
+- **Answers.** 422 `wrong_password` on the field `/password`; 429 `too_many_attempts` with `Retry-After` while the device waits; 400 `invalid_request` for a missing, empty or over-long value (1 to 256 characters). None of them is 401: a wrong password never signs the member out.
+- **Not reachable by an agent.** Both operations are reserved for the app, and a token is honoured on the agent endpoint only.
+- **With the final check above**, a request made with a session that has since ended creates nothing even with the right password.
 
 **What remains, stated plainly.**
 

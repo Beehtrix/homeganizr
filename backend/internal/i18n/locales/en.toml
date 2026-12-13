@@ -621,6 +621,10 @@ other = "That email and password don't go together. Check them and try again."
 description = "Sign-in screen: after too many wrong tries for one email from one network, from one network, or for one email overall, tries are refused for a while: 1 minute at first, longer with each further wrong try, at most 15 minutes. The account is never locked for good."
 other = "Too many tries. Wait a little and try again."
 
+[error.wrong_password.again]
+description = "Create-agent-token form and invite form on the House screen: the password typed again, to confirm it is really the member, is not theirs. Shown at the password field; nothing was created or sent, and the member stays signed in. Never blaming."
+other = "That password isn't right. Check it and try again."
+
 [error.password_too_short.creation]
 description = "Create-household screen: the password has fewer than 10 characters. Spaces count; nothing else is required."
 other = "That password is a bit short. Use at least 10 characters."

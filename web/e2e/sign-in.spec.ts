@@ -29,7 +29,7 @@ test.describe("signing in and out", () => {
   test("out from House on the phone, then in again", async ({ page, context }) => {
     const member = await createMember(context.request);
     await open(page, "/house", "House");
-    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     await expect(page).toHaveURL(/\/signin$/);
     expect((await whoAmI(page)).status).toBe(401);
@@ -253,7 +253,7 @@ test.describe("being sent to sign-in, and back", () => {
     const member = await createMember(context.request);
     await open(page, "/upcoming", "Upcoming");
     await page.goto("/house");
-    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     await fillSignIn(page, member.email, password);
     await submitSignIn(page).click();
@@ -264,7 +264,7 @@ test.describe("being sent to sign-in, and back", () => {
     await createMember(context.request);
     await open(page, "/upcoming", "Upcoming");
     await page.goto("/house");
-    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/signin$/);
@@ -298,14 +298,14 @@ signedIn.describe("while signed in", () => {
     await page.route("**/api/v1/session", (route) =>
       route.request().method() === "DELETE" ? route.abort() : route.continue(),
     );
-    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("main")).toContainText(words("en", "shell.signOutFailed"));
     await expect(page).toHaveURL(/\/house$/);
     expect((await whoAmI(page)).status).toBe(200);
 
     // and when it works again, it signs out
     await page.unroute("**/api/v1/session");
-    await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
   });
 
@@ -334,7 +334,7 @@ test.describe("on the computer", () => {
     await open(page, "/now", "Now");
     const rail = page.getByRole("banner");
     await expect(rail).toContainText(member.name);
-    await rail.getByRole("button", { name: "Sign out" }).click();
+    await rail.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     await fillSignIn(page, member.email, password);
     await submitSignIn(page).click();
@@ -355,7 +355,7 @@ test.describe("on the computer", () => {
     await expect(second.getByRole("heading", { level: 1, name: "Now" })).toBeVisible();
 
     await open(page, "/now", "Now");
-    await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
 
     await second.reload();

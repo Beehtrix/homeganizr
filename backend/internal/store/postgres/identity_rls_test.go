@@ -202,7 +202,7 @@ func TestIdentityTablesShowOnlyWhatIsPresented(t *testing.T) {
 	t.Run("rights are the columns and commands the app uses", func(t *testing.T) {
 		for _, sql := range []string{
 			`SELECT created_at FROM credentials`,
-			`SELECT * FROM sessions`,
+			`UPDATE sessions SET created_at = created_at`, // the start of a session is never written again
 			`UPDATE credentials SET password_hash = '$argon2id$y'`,
 			`DELETE FROM credentials`,
 			`UPDATE sessions SET household_id = household_id`,

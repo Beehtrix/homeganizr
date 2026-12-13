@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 )
 
@@ -35,6 +36,18 @@ func (r *SessionRepository) End(ctx context.Context, tokenHash []byte) (bool, er
 	return r.next.End(ctx, tokenHash)
 }
 
+// EndAllOf passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *SessionRepository) EndAllOf(ctx context.Context, memberID uuid.UUID) ([]store.EndedSession, error) {
+	return r.next.EndAllOf(ctx, memberID)
+}
+
+// Find passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *SessionRepository) Find(ctx context.Context, tokenHash []byte) (store.Session, error) {
+	return r.next.Find(ctx, tokenHash)
+}
+
 // Get passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *SessionRepository) Get(ctx context.Context, tokenHash []byte) (store.Session, error) {
@@ -43,6 +56,6 @@ func (r *SessionRepository) Get(ctx context.Context, tokenHash []byte) (store.Se
 
 // Touch passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt time.Time, expiresAt time.Time) error {
-	return r.next.Touch(ctx, tokenHash, lastUsedAt, expiresAt)
+func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt time.Time, expiresAt time.Time, maxLife time.Duration) error {
+	return r.next.Touch(ctx, tokenHash, lastUsedAt, expiresAt, maxLife)
 }

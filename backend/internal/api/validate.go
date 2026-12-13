@@ -17,6 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/homeganizr/homeganizr/backend/internal/afterwrite"
 	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/i18n"
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
@@ -129,6 +130,12 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 		if c.issues[key] && !c.checkIssue(ctx, w, r) {
 			return
 		}
+		var afterWrite *afterwrite.Queue
+		if c.issues[key] {
+			// What an operation that sets cookies publishes about its change
+			// waits until its answer has been written.
+			ctx, afterWrite = afterwrite.With(ctx)
+		}
 		if c.issues[key] && c.devices != nil {
 			// What the browser says about itself, for the operations that
 			// start a session, and the means to answer with the devices
@@ -191,7 +198,30 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 			writeError(ctx, err, w, status)
 			return
 		}
+		if afterWrite == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		answered := false
+		defer func() {
+			// What was queued describes a change that committed: it is told
+			// even when the handler panicked after the commit (the recovery
+			// above this writes the failure). Then nothing is flushed first:
+			// the answer is not written yet, and flushing would send its 200
+			// ahead of the recovery's 500.
+			if !answered {
+				afterWrite.Run()
+			}
+		}()
 		next.ServeHTTP(w, r)
+		answered = true
+		if afterWrite.Pending() {
+			// The answer, with its cookies, is on its way to the browser
+			// before the windows that depend on them are told. (A writer that
+			// cannot flush leaves the answer to the end of the request.)
+			_ = http.NewResponseController(w).Flush()
+			afterWrite.Run()
+		}
 	})
 }
 

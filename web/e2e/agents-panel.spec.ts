@@ -12,7 +12,7 @@ import {
   scrubTokens,
   toolNames,
 } from "./agents";
-import { createMember, expect, open, test, words } from "./support";
+import { createMember, expect, open, password, test, words } from "./support";
 import { calmTimeZone } from "./tasks";
 import { computer, observeLive, phone, settled, writes } from "./tasks";
 
@@ -142,6 +142,7 @@ for (const viewport of [phone, computer]) {
         await press(bens.tool("list_rooms")); // leaves one reading tool out
         await expect(bens.root).toContainText(words("en", "agents.form.toolsChosen_other").replace("{{count}}", "7"));
         await bens.nameField.fill("Kitchen assistant");
+        await bens.passwordField.fill(ben.member.password);
         await press(bens.days("days30"));
 
         await bens.createKey.click();
@@ -237,6 +238,7 @@ test.describe("agent tokens: the cap", () => {
     const panel = agentsPanel(page);
     await expect(panel.root.locator("li[data-row^='token:']")).toHaveCount(10);
     await panel.nameField.fill("One too many");
+    await panel.passwordField.fill(password);
     await panel.createKey.click();
     const note = panel.root.getByRole("status").filter({ hasText: /\S/ });
     await expect(note).toContainText("10 access tokens");
@@ -328,6 +330,7 @@ for (const language of ["fr", "es"] as const) {
         await expectNothingClips(panel.root, `${language} ${width}px, form open`);
         // a token's secret is shown once; the block holds the long address and token
         await panel.nameField.fill("Cuisine");
+        await panel.passwordField.fill(password);
         await panel.createKey.click();
         await expect(panel.tokenField).toBeVisible();
         await expectNothingClips(panel.root, `${language} ${width}px, token shown once`);
@@ -456,6 +459,7 @@ for (const viewport of [phone, computer]) {
 
       // Create token
       await panel.nameField.fill("Twice");
+      await panel.passwordField.fill(password);
       const createHold = await holdRequests(page, "**/api/v1/agent-tokens", "POST");
       await panel.createKey.dblclick();
       await createHold.caught;
@@ -492,6 +496,7 @@ for (const viewport of [phone, computer]) {
       await open(page, "/house", "House");
       const panel = agentsPanel(page);
       await panel.nameField.fill("Yearly");
+      await panel.passwordField.fill(password);
       await press(panel.days("year1"));
       await expect(panel.days("year1")).toBeChecked();
       await panel.createKey.click();
@@ -518,7 +523,11 @@ test("a member who is removed loses their token: it is refused at once", async (
   await createMember(context.request, { name: "Olive", timeZone: calmTimeZone() });
   const ben = await addMemberWindow(context, browser, computer);
   try {
-    const token = await makeToken(ben.page.request, { name: "Ben's agent", access: "read_write" });
+    const token = await makeToken(ben.page.request, {
+      name: "Ben's agent",
+      access: "read_write",
+      password: ben.member.password,
+    });
     expect((await callTool(request, token.secret, "get_now")).isError).toBe(false);
     const gone = await context.request.delete(`/api/v1/members/${ben.member.id}`);
     expect(gone.status()).toBe(204);

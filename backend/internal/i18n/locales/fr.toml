@@ -696,6 +696,9 @@ other = "Cet e-mail et ce mot de passe ne vont pas ensemble. Vérifie-les et ré
 [error.too_many_attempts.sign_in]
 other = "Trop d'essais. Attends un peu, puis réessaie."
 
+[error.wrong_password.again]
+other = "Ce mot de passe n'est pas le bon. Vérifie-le et réessaie."
+
 [error.password_too_short.creation]
 other = "Ce mot de passe est un peu court. Mets au moins 10 caractères."
 

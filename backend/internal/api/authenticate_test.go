@@ -173,12 +173,26 @@ func TestSecuredOperationsNeedAMember(t *testing.T) {
 }
 
 func TestARenewedSessionSendsTheCookieAgain(t *testing.T) {
-	h, _ := authPipeline(t, fakeAuth{id: auth.Identity{MemberID: uuid.New(), HouseholdID: uuid.New()}, renew: true}, NewSessionCookie(true, time.Hour))
+	h, _ := authPipeline(t, fakeAuth{id: auth.Identity{MemberID: uuid.New(), HouseholdID: uuid.New(), SessionRemaining: 24 * time.Hour}, renew: true}, NewSessionCookie(true, time.Hour))
 	rec := send(t, h, withSession(t, http.MethodGet, "/secret", "good"))
 	require.Equal(t, http.StatusNoContent, rec.Code)
 	c := rec.Header().Get("Set-Cookie")
 	assert.Contains(t, c, "homeganizr_session=good")
-	assert.Contains(t, c, "Max-Age=3600")
+	assert.Contains(t, c, "Max-Age=3600", "the cookie's lifetime when the session lasts longer")
+}
+
+// A renewed cookie is never kept past the session's absolute end.
+func TestARenewedSessionsCookieIsNeverKeptPastTheSessionsEnd(t *testing.T) {
+	h, _ := authPipeline(t, fakeAuth{id: auth.Identity{MemberID: uuid.New(), HouseholdID: uuid.New(), SessionRemaining: 90 * time.Second}, renew: true}, NewSessionCookie(true, time.Hour))
+	rec := send(t, h, withSession(t, http.MethodGet, "/secret", "good"))
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	assert.Contains(t, rec.Header().Get("Set-Cookie"), "Max-Age=90;")
+
+	c := NewSessionCookie(true, time.Hour)
+	assert.Contains(t, c.IssueFor("t", 0), "Max-Age=1;", "never zero: a browser drops a zero age")
+	assert.Contains(t, c.IssueFor("t", -time.Minute), "Max-Age=1;")
+	assert.Contains(t, c.IssueFor("t", 1500*time.Millisecond), "Max-Age=1;")
+	assert.Contains(t, c.IssueFor("t", 48*time.Hour), "Max-Age=3600;")
 }
 
 // When identifying fails, the request fails: it is not treated as anonymous.

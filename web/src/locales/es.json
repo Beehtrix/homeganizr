@@ -962,6 +962,17 @@
     "keepKey": "Conservarlo",
     "removeConfirmKey": "Quitar dispositivo",
     "removedSaid": "Dispositivo quitado: {{name}}.",
-    "noteFailed": "No funcionó. Inténtalo de nuevo en un momento."
+    "noteFailed": "No funcionó. Inténtalo de nuevo en un momento.",
+    "signOutOthersKey": "Cerrar otras sesiones",
+    "signOutOthersTitle": "¿Cerrar la sesión en los demás dispositivos?",
+    "signOutOthersText": "Se cierra la sesión en todos los demás dispositivos y dejan de recordarse. Si vuelves a iniciar sesión allí, será como en un dispositivo nuevo. En este dispositivo sigues con la sesión iniciada.",
+    "signOutOthersKeep": "Conservarlos",
+    "signedOutOthers": "Se cerró la sesión en los demás dispositivos."
+  },
+  "passwordAgain": {
+    "label": "Tu contraseña",
+    "line": "Se pide de nuevo porque esto abre una nueva forma de entrar en tu hogar.",
+    "wrong": "Esa contraseña no es correcta. Revísala e inténtalo de nuevo.",
+    "needed": "Escribe tu contraseña para continuar."
   }
 }

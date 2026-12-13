@@ -3,7 +3,14 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { onSessionEnded } from "../api/client";
 import { currentLanguage, setLanguage, type Language } from "../i18n";
 import { clearPendingLanguage, readPendingLanguage } from "./pendingLanguage";
-import { endSession, sessionEpoch, sessionMutationKeys, useMe, useSaveLanguage } from "./queries";
+import {
+  handleNotSignedIn,
+  sessionEpoch,
+  sessionMutationKeys,
+  useMe,
+  useSaveLanguage,
+  watchSiblingTabs,
+} from "./queries";
 
 /** What the session does on top of its queries (see ./queries.ts): the app-wide effects that follow who is signed in. */
 
@@ -16,7 +23,7 @@ export function watchSessionEnd(queryClient: QueryClient): () => void {
   return onSessionEnded({
     session: () => sessionEpoch(queryClient),
     ended: (sentIn) => {
-      if (sentIn === sessionEpoch(queryClient)) endSession(queryClient);
+      if (sentIn === sessionEpoch(queryClient)) handleNotSignedIn(queryClient);
     },
   });
 }
@@ -24,7 +31,14 @@ export function watchSessionEnd(queryClient: QueryClient): () => void {
 /** watchSessionEnd, for the app. Mount once. */
 export function useSessionWatcher() {
   const queryClient = useQueryClient();
-  useEffect(() => watchSessionEnd(queryClient), [queryClient]);
+  useEffect(() => {
+    const stopSession = watchSessionEnd(queryClient);
+    const stopSiblings = watchSiblingTabs(queryClient);
+    return () => {
+      stopSession();
+      stopSiblings();
+    };
+  }, [queryClient]);
 }
 
 /**

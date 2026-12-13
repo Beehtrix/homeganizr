@@ -24,6 +24,7 @@ import {
 } from "../lib/queryKeys";
 import { useSingleShot } from "../lib/useSingleShot";
 import { clearPendingLanguage, readPendingLanguage, writePendingLanguage } from "./pendingLanguage";
+import { openSiblings, type Siblings } from "./siblings";
 
 export type Me = components["schemas"]["Me"];
 
@@ -52,8 +53,15 @@ export const meQuery = () =>
     queryKey: sessionKeys.me,
     queryFn: async ({ signal, client }): Promise<Me | null> => {
       const asked = momentOf(client);
-      const res = await api.GET("/api/v1/me", { signal });
-      const answer = res.response.status === 401 ? null : await ensureOk(res);
+      let res = await api.GET("/api/v1/me", { signal });
+      // A refusal while "sign out everywhere else" is on its way may be only the old cookie: wait for the answer that
+      // brings the new one, then ask again (as `recheck` does), rather than taking it for "nobody is signed in".
+      const state = stateOf(client);
+      if (res.response.status === 401 && holdingEnd(state)) {
+        await untilSettled(state);
+        res = await api.GET("/api/v1/me", { signal, cache: "no-store" });
+      }
+      const answer = res.response.status === 401 ? null : ensureOk(res);
       if (!isCurrent(client, asked)) return client.getQueryData<Me | null>(sessionKeys.me) ?? null;
       const shown = client.getQueryData<Me | null>(sessionKeys.me);
       // Somebody else: the cookie changed hands (another tab signed in). That is a new session, not an update of this one.
@@ -126,6 +134,14 @@ type SessionState = {
   settingCookie: boolean;
   /** A check of the browser's sign-in after `session.ended` is on its way. */
   rechecking: boolean;
+  /** The connection of a `session.ended` that arrived while a check was already on its way: it is brought up when that check ends. */
+  joined: { stop: () => void; reconnect: () => void } | null;
+  /** This window's "sign out everywhere else" requests still on their way, and the line to the browser's other tabs. */
+  pressing: Set<object>;
+  siblings: Map<string, ReturnType<typeof setTimeout>>;
+  line: Siblings | null;
+  /** Called when `pressing` or `siblings` changes: what waits for them to empty. */
+  waiters: Set<() => void>;
   listeners: Set<() => void>;
 };
 
@@ -142,6 +158,11 @@ function stateOf(queryClient: QueryClient): SessionState {
       signingOut: new Set(),
       settingCookie: false,
       rechecking: false,
+      joined: null,
+      pressing: new Set(),
+      siblings: new Map(),
+      line: null,
+      waiters: new Set(),
       listeners: new Set(),
     };
     states.set(queryClient, state);
@@ -259,11 +280,42 @@ export function handleSessionEnded(queryClient: QueryClient, connection: { stop:
     connection.stop();
     return endSession(queryClient);
   }
+  recheck(queryClient, connection);
+}
+
+/**
+ * A request that was answered "not signed in" (any request: see `watchSessionEnd`). It ends the session at once, unless
+ * "sign out everywhere else" is on its way here or in another tab of this browser: that operation replaces the browser's
+ * session, so a request sent just before the browser stored the new cookie is answered "not signed in" for a session
+ * that goes on. Then the browser's sign-in is asked again, after the operation has settled, as for `session.ended`.
+ */
+export function handleNotSignedIn(queryClient: QueryClient) {
+  if (!holdingEnd(stateOf(queryClient))) return endSession(queryClient);
+  recheck(queryClient, null);
+}
+
+/**
+ * The check behind `session.ended` and (while a replacement of the session is on its way) behind a "not signed in"
+ * answer. Waits for "sign out everywhere else" to settle, here and in the browser's other tabs, only when one is on
+ * its way: otherwise it asks at once, with no delay and no retry. What the server answers decides, never what a tab
+ * said.
+ */
+function recheck(queryClient: QueryClient, connection: { stop: () => void; reconnect: () => void } | null) {
   const state = stateOf(queryClient);
-  if (state.rechecking) return; // one check at a time: a second message adds nothing
+  if (state.rechecking) {
+    state.joined = connection ?? state.joined; // one check at a time; its answer serves this connection too
+    return;
+  }
   state.rechecking = true;
+  state.joined = null;
   const asked = state.epoch;
   void (async () => {
+    if (holdingEnd(state)) await untilSettled(state);
+    if (state.epoch !== asked) {
+      state.rechecking = false;
+      state.joined = null;
+      return; // the session changed while waiting (signed out here, signed in again): not this one to end
+    }
     let answer: Me | null | undefined; // undefined: no answer
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), sessionCheckTimeout);
@@ -276,16 +328,91 @@ export function handleSessionEnded(queryClient: QueryClient, connection: { stop:
       clearTimeout(timer);
     }
     state.rechecking = false;
+    const via = connection ?? state.joined;
+    state.joined = null;
     if (state.epoch !== asked) return; // the session changed meanwhile (signed out here, signed in again): not this one to end
     const shown = queryClient.getQueryData<Me | null>(sessionKeys.me);
-    if (answer === undefined) return connection.reconnect();
+    if (answer === undefined) return via?.reconnect();
     if (answer && shown && answer.member.id === shown.member.id) {
       applyMeUpdated(queryClient, answer);
-      return connection.reconnect();
+      if (via) return via.reconnect();
+      // No connection to bring up to date here: what the refused request wanted is read again, reads still on their way with the old cookie cancelled first.
+      return void invalidateEntries(queryClient, {});
     }
-    connection.stop();
+    via?.stop();
     endSession(queryClient);
   })();
+}
+
+/** Whether a "sign out everywhere else" is on its way, here or in another tab of this browser. */
+const holdingEnd = (state: SessionState) => state.pressing.size > 0 || state.siblings.size > 0;
+
+/** Resolves when nothing is on its way any more, or after 10 seconds, whichever comes first. */
+function untilSettled(state: SessionState): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      state.waiters.delete(check);
+      resolve();
+    };
+    const check = () => holdingEnd(state) || done();
+    const timer = setTimeout(done, sessionHoldTimeout);
+    state.waiters.add(check);
+  });
+}
+
+const changed = (state: SessionState) => [...state.waiters].forEach((check) => check());
+
+/**
+ * "Sign out everywhere else" is about to be sent from this window. Until the returned function is called (when its
+ * answer has been seen, and so the browser holds the new cookie), a `session.ended` here, and one in any other tab of
+ * this browser, waits for it before asking the server who the browser is. Tells the other tabs on the way in and out.
+ */
+export function holdSessionEnd(queryClient: QueryClient): () => void {
+  const state = stateOf(queryClient);
+  const token = {};
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; // not randomUUID: it needs a secure page
+  state.pressing.add(token);
+  state.line?.post({ kind: "started", id });
+  return () => {
+    state.pressing.delete(token);
+    state.line?.post({ kind: "settled", id });
+    changed(state);
+  };
+}
+
+/**
+ * Listens to the browser's other tabs: one that has "sign out everywhere else" on its way. What they say only delays
+ * the check after `session.ended`; it signs nobody in or out and skips nothing. A tab that says nothing for 10 seconds is
+ * taken to be gone. Returns a function that stops listening. Mount once.
+ */
+export function watchSiblingTabs(queryClient: QueryClient): () => void {
+  const state = stateOf(queryClient);
+  const line = openSiblings((message) => {
+    const { id } = message;
+    clearTimeout(state.siblings.get(id));
+    if (message.kind === "started") {
+      if (state.siblings.size >= 32 && !state.siblings.has(id)) return; // a bound, whatever is sent
+      state.siblings.set(
+        id,
+        setTimeout(() => {
+          state.siblings.delete(id);
+          changed(state);
+        }, sessionHoldTimeout),
+      );
+    } else {
+      state.siblings.delete(id);
+    }
+    changed(state);
+  });
+  state.line = line;
+  return () => {
+    line.close();
+    if (state.line === line) state.line = null;
+    state.siblings.forEach((timer) => clearTimeout(timer));
+    state.siblings.clear();
+    changed(state);
+  };
 }
 
 /** A `me` read found another member behind the cookie: what the previous member left goes, as at a sign-in. */
@@ -487,6 +614,8 @@ export function useCookieRequest() {
 export const signOutTimeout = 10_000;
 /** How long the check after `session.ended` waits for the server before it counts as no answer. */
 export const sessionCheckTimeout = 10_000;
+/** How long that check waits for a "sign out everywhere else" on its way, here or in another tab, before it goes on. */
+export const sessionHoldTimeout = 10_000;
 
 /** A new session is asked for only once this window's sign-out requests have settled: their answer clears the cookie. */
 async function afterSignOut(queryClient: QueryClient) {

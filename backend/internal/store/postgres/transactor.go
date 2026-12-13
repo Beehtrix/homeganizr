@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/homeganizr/homeganizr/backend/internal/auth"
 	"github.com/homeganizr/homeganizr/backend/internal/lookup"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
+	"github.com/homeganizr/homeganizr/backend/internal/store/postgres/gen"
 	"github.com/homeganizr/homeganizr/backend/internal/tenant"
 )
 
@@ -61,22 +64,45 @@ type Beginner interface {
 // transaction in the context. The row-level security policies of the
 // household tables read that setting, so a query in it sees and writes only
 // that household's rows, whatever its WHERE clause says.
+//
+// It also holds a request to the session it was identified with, for as long
+// as the request's work lasts: see endsWithSessionCheck.
 type Transactor struct {
-	db Beginner
+	db  Beginner
+	now func() time.Time
+}
+
+// TransactorOption configures a Transactor.
+type TransactorOption func(*Transactor)
+
+// WithClock sets the clock the session check reads: the one the services use
+// for the session's own ends, so that a session is judged on the same time
+// when it is renewed and when a request is held to it. Without it, the real
+// clock.
+func WithClock(now func() time.Time) TransactorOption {
+	return func(t *Transactor) { t.now = now }
 }
 
 // NewTransactor returns the household transactor over db (the pool).
-func NewTransactor(db Beginner) *Transactor { return &Transactor{db: db} }
+func NewTransactor(db Beginner, opts ...TransactorOption) *Transactor {
+	t := &Transactor{db: db, now: time.Now}
+	for _, o := range opts {
+		o(t)
+	}
+	return t
+}
 
 // Do runs fn in a transaction scoped to the household of ctx's tenant, and
 // commits when fn returns nil; otherwise, or if fn panics, it rolls back.
-// Without a tenant it returns ErrNoTenant and runs nothing.
+// Without a tenant it returns ErrNoTenant and runs nothing. For a request
+// identified with a session, the transaction ends with the check that the
+// session is still on, and rolls back with auth.ErrNotSignedIn when it is not.
 func (t *Transactor) Do(ctx context.Context, fn func(ctx context.Context) error) error {
 	id, ok := tenant.From(ctx)
 	if !ok {
 		return ErrNoTenant
 	}
-	return run(ctx, t.db, id, nil, readCommitted, fn)
+	return run(ctx, t.db, id, nil, readCommitted, t.now, fn)
 }
 
 // DoInviteRedemption runs the household transaction that claims an invite
@@ -112,7 +138,7 @@ func (t *Transactor) DoSnapshot(ctx context.Context, fn func(ctx context.Context
 	if !ok {
 		return ErrNoTenant
 	}
-	return run(ctx, t.db, id, nil, snapshot, fn)
+	return run(ctx, t.db, id, nil, snapshot, t.now, fn)
 }
 
 // DoConfirmation runs a household transaction that can also claim the
@@ -125,7 +151,7 @@ func (t *Transactor) DoConfirmation(ctx context.Context, tokenHash []byte, fn fu
 	if len(tokenHash) != sha256.Size {
 		return ErrInvalidConfirmationHash
 	}
-	return run(ctx, t.db, id, tokenHash, readCommitted, fn)
+	return run(ctx, t.db, id, tokenHash, readCommitted, t.now, fn)
 }
 
 // IdentityTransactor runs the lookups made before a household is known: a
@@ -147,7 +173,7 @@ func NewIdentityTransactor(db Beginner) *IdentityTransactor { return &IdentityTr
 // Do runs fn in a transaction that names no household, and commits when fn
 // returns nil; otherwise, or if fn panics, it rolls back.
 func (t *IdentityTransactor) Do(ctx context.Context, fn func(ctx context.Context) error) error {
-	return run(ctx, t.db, uuid.Nil, lookup.From(ctx).ConfirmationHash, readCommitted, fn)
+	return run(ctx, t.db, uuid.Nil, lookup.From(ctx).ConfirmationHash, readCommitted, nil, fn)
 }
 
 // hexList writes hashes in hex, separated by commas, the form the devices'
@@ -194,7 +220,7 @@ var (
 	snapshot      = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 )
 
-func run(ctx context.Context, db Beginner, household uuid.UUID, confirmationHash []byte, opts pgx.TxOptions, fn func(ctx context.Context) error) (err error) {
+func run(ctx context.Context, db Beginner, household uuid.UUID, confirmationHash []byte, opts pgx.TxOptions, now func() time.Time, fn func(ctx context.Context) error) (err error) {
 	if _, open := ctx.Value(txKey{}).(*txScope); open {
 		return ErrNestedTransaction
 	}
@@ -243,6 +269,11 @@ func run(ctx context.Context, db Beginner, household uuid.UUID, confirmationHash
 	scope := &txScope{tx: tx, household: household, confirmation: household != uuid.Nil && len(confirmationHash) != 0}
 	if err := fn(context.WithValue(ctx, txKey{}, scope)); err != nil {
 		return err
+	}
+	if household != uuid.Nil && now != nil {
+		if err := endsWithSessionCheck(ctx, tx, household, now()); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if !errors.Is(err, pgx.ErrTxCommitRollback) && !pgconn.SafeToRetry(err) {
@@ -298,4 +329,59 @@ func identityTx(ctx context.Context) (pgx.Tx, error) {
 		return nil, ErrNotIdentityTransaction
 	}
 	return s.tx, nil
+}
+
+// endsWithSessionCheck is the last statement of the work done for a request
+// identified with a session, before the commit: the session must still be
+// on, or the work is rolled back and the request is not signed in
+// (auth.ErrNotSignedIn). A request is identified when it arrives, which can
+// be well before its work is done (a slow body, a wait on the member's row);
+// without this, a session ended meanwhile (signed out, its device removed,
+// everywhere else, a new password, the member removed) would still act.
+//
+// How it holds, by what the transaction did:
+//   - It wrote nothing (no transaction id is assigned yet): one plain look.
+//     A read is ordered where it reads; one that read after the session's
+//     end finds no row and is refused, and one that read before has had no
+//     effect to undo.
+//   - It wrote (or locked a row): the session's row is taken FOR KEY SHARE,
+//     which a deletion of that row conflicts with, and is held until commit
+//     a moment later. An ending of the session either committed before
+//     (no row is found: rolled back) or waits for this commit (the work is
+//     ordered before the ending). A renewal's update does not conflict with
+//     it. Even under a snapshot transaction, which is read-only and so
+//     never needs the lock, the plain look is what runs.
+//
+// The check is last so that it follows the lock order of 00021_devices.sql
+// (the member's row, the devices, the sessions): nothing is taken after it,
+// and what it waits for, a deletion of the session by a flow that locked the
+// member and the devices first, never waits for anything this transaction
+// holds. See docs/tenancy.md, "Signing out everywhere else".
+//
+// Work that ends or replaces its own session opts out
+// (auth.WithoutSessionGuard); an agent's access token is not a session.
+func endsWithSessionCheck(ctx context.Context, tx pgx.Tx, household uuid.UUID, now time.Time) error {
+	key, guarded := auth.SessionGuarded(ctx)
+	if !guarded {
+		return nil
+	}
+	q := gen.New(tx)
+	bornAfter := now.Add(-auth.SessionMaxLife)
+	state, err := q.CheckSessionLive(ctx, gen.CheckSessionLiveParams{HouseholdID: household, TokenHash: key, Now: now, BornAfter: bornAfter})
+	if err != nil {
+		return fmt.Errorf("check the session: %w", err)
+	}
+	if !state.Live {
+		return auth.ErrNotSignedIn
+	}
+	if !state.Wrote {
+		return nil
+	}
+	if _, err := q.HoldSessionLive(ctx, gen.HoldSessionLiveParams{HouseholdID: household, TokenHash: key, Now: now, BornAfter: bornAfter}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return auth.ErrNotSignedIn
+		}
+		return fmt.Errorf("hold the session: %w", err)
+	}
+	return nil
 }
