@@ -15,5 +15,6 @@ Your job is to build screens and components in `web/` for the task you are given
 - Nothing in the UI may show missed, discarded, expired or superseded occurrences, or counts derived from them.
 - Keyboard use, visible focus and reduced motion are requirements, not polish.
 - Before reporting, run `mise run fmt`, then run lint, typecheck, tests and build through `mise`, and open the screen in a browser at both widths.
+- A security problem you find or are given, in your change or in the code around it, is fixed in this same work with a test that fails before the fix. Do not leave it for an issue. If it is too large for your task, stop and tell the orchestrator; it stays with this thread.
 
 End with a report: what you did or found, exactly what you ran to verify it and the result, what you could not verify, and anything in `docs/` that is wrong or missing.
