@@ -41,13 +41,18 @@ INSERT INTO devices (id, household_id, member_id, marker_hash, browser, system, 
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 
 -- name: RotateDevice :execrows
--- Household transaction: a sign-in succeeded from the device. A new marker,
--- the label as of this sign-in, the time, and the count of wrong tries
--- cleared.
+-- Household transaction: a new marker for the device, the label as of now and
+-- the time. The count of wrong tries (and its pause) is cleared only when
+-- clear_tries says so, which a sign-in does after the right password; a
+-- replacement of the session that asked for no password keeps it as it is.
 UPDATE devices
-SET marker_hash = $3, browser = $4, system = $5, last_used_at = $6,
-    failures = 0, level = 0, blocked_until = NULL, last_failure_at = NULL, counting_since = NULL
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL;
+SET marker_hash = @marker_hash, browser = @browser, system = @system, last_used_at = @last_used_at,
+    failures = CASE WHEN @clear_tries::boolean THEN 0 ELSE failures END,
+    level = CASE WHEN @clear_tries::boolean THEN 0 ELSE level END,
+    blocked_until = CASE WHEN @clear_tries::boolean THEN NULL ELSE blocked_until END,
+    last_failure_at = CASE WHEN @clear_tries::boolean THEN NULL ELSE last_failure_at END,
+    counting_since = CASE WHEN @clear_tries::boolean THEN NULL ELSE counting_since END
+WHERE household_id = @household_id AND id = @id AND removed_at IS NULL;
 
 -- name: ListCurrentDevices :many
 -- Household transaction: the member's devices that count, the one used
@@ -74,20 +79,20 @@ WHERE household_id = @household_id AND marker_hash = ANY(sqlc.arg(hashes)::bytea
   AND removed_at IS NULL AND last_used_at > @after;
 
 -- name: LockOwnDevice :one
--- Household transaction: a current device of the household, locked until the
+-- Household transaction: a current device of the member, locked until the
 -- transaction ends, so that tries at the member's password from it are
 -- counted one after the other, as FindDeviceForSignIn does for a sign-in.
 SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
        failures, level, blocked_until, last_failure_at, counting_since
 FROM devices
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+WHERE household_id = @household_id AND member_id = @member_id AND id = @id AND removed_at IS NULL
 FOR UPDATE;
 
 -- name: SaveOwnDeviceTries :execrows
--- Household transaction: the count of wrong tries of a device of the household.
+-- Household transaction: the count of wrong tries of a device of the member.
 UPDATE devices
-SET failures = $3, level = $4, blocked_until = $5, last_failure_at = $6, counting_since = $7
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL;
+SET failures = @failures, level = @level, blocked_until = @blocked_until, last_failure_at = @last_failure_at, counting_since = @counting_since
+WHERE household_id = @household_id AND member_id = @member_id AND id = @id AND removed_at IS NULL;
 
 -- name: AdoptSessionDevice :one
 -- Household transaction: gives a session that has no device one, through the

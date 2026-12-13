@@ -431,12 +431,13 @@ const lockOwnDevice = `-- name: LockOwnDevice :one
 SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
        failures, level, blocked_until, last_failure_at, counting_since
 FROM devices
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+WHERE household_id = $1 AND member_id = $2 AND id = $3 AND removed_at IS NULL
 FOR UPDATE
 `
 
 type LockOwnDeviceParams struct {
 	HouseholdID uuid.UUID
+	MemberID    uuid.UUID
 	ID          uuid.UUID
 }
 
@@ -455,11 +456,11 @@ type LockOwnDeviceRow struct {
 	CountingSince *time.Time
 }
 
-// Household transaction: a current device of the household, locked until the
+// Household transaction: a current device of the member, locked until the
 // transaction ends, so that tries at the member's password from it are
 // counted one after the other, as FindDeviceForSignIn does for a sign-in.
 func (q *Queries) LockOwnDevice(ctx context.Context, arg LockOwnDeviceParams) (LockOwnDeviceRow, error) {
-	row := q.db.QueryRow(ctx, lockOwnDevice, arg.HouseholdID, arg.ID)
+	row := q.db.QueryRow(ctx, lockOwnDevice, arg.HouseholdID, arg.MemberID, arg.ID)
 	var i LockOwnDeviceRow
 	err := row.Scan(
 		&i.ID,
@@ -555,31 +556,38 @@ func (q *Queries) RemoveDevice(ctx context.Context, arg RemoveDeviceParams) (boo
 
 const rotateDevice = `-- name: RotateDevice :execrows
 UPDATE devices
-SET marker_hash = $3, browser = $4, system = $5, last_used_at = $6,
-    failures = 0, level = 0, blocked_until = NULL, last_failure_at = NULL, counting_since = NULL
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+SET marker_hash = $1, browser = $2, system = $3, last_used_at = $4,
+    failures = CASE WHEN $5::boolean THEN 0 ELSE failures END,
+    level = CASE WHEN $5::boolean THEN 0 ELSE level END,
+    blocked_until = CASE WHEN $5::boolean THEN NULL ELSE blocked_until END,
+    last_failure_at = CASE WHEN $5::boolean THEN NULL ELSE last_failure_at END,
+    counting_since = CASE WHEN $5::boolean THEN NULL ELSE counting_since END
+WHERE household_id = $6 AND id = $7 AND removed_at IS NULL
 `
 
 type RotateDeviceParams struct {
-	HouseholdID uuid.UUID
-	ID          uuid.UUID
 	MarkerHash  []byte
 	Browser     string
 	System      string
 	LastUsedAt  time.Time
+	ClearTries  bool
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
 }
 
-// Household transaction: a sign-in succeeded from the device. A new marker,
-// the label as of this sign-in, the time, and the count of wrong tries
-// cleared.
+// Household transaction: a new marker for the device, the label as of now and
+// the time. The count of wrong tries (and its pause) is cleared only when
+// clear_tries says so, which a sign-in does after the right password; a
+// replacement of the session that asked for no password keeps it as it is.
 func (q *Queries) RotateDevice(ctx context.Context, arg RotateDeviceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, rotateDevice,
-		arg.HouseholdID,
-		arg.ID,
 		arg.MarkerHash,
 		arg.Browser,
 		arg.System,
 		arg.LastUsedAt,
+		arg.ClearTries,
+		arg.HouseholdID,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -621,30 +629,32 @@ func (q *Queries) SaveDeviceTries(ctx context.Context, arg SaveDeviceTriesParams
 
 const saveOwnDeviceTries = `-- name: SaveOwnDeviceTries :execrows
 UPDATE devices
-SET failures = $3, level = $4, blocked_until = $5, last_failure_at = $6, counting_since = $7
-WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+SET failures = $1, level = $2, blocked_until = $3, last_failure_at = $4, counting_since = $5
+WHERE household_id = $6 AND member_id = $7 AND id = $8 AND removed_at IS NULL
 `
 
 type SaveOwnDeviceTriesParams struct {
-	HouseholdID   uuid.UUID
-	ID            uuid.UUID
 	Failures      int32
 	Level         int32
 	BlockedUntil  *time.Time
 	LastFailureAt *time.Time
 	CountingSince *time.Time
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	ID            uuid.UUID
 }
 
-// Household transaction: the count of wrong tries of a device of the household.
+// Household transaction: the count of wrong tries of a device of the member.
 func (q *Queries) SaveOwnDeviceTries(ctx context.Context, arg SaveOwnDeviceTriesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, saveOwnDeviceTries,
-		arg.HouseholdID,
-		arg.ID,
 		arg.Failures,
 		arg.Level,
 		arg.BlockedUntil,
 		arg.LastFailureAt,
 		arg.CountingSince,
+		arg.HouseholdID,
+		arg.MemberID,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
