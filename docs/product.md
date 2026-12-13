@@ -726,7 +726,7 @@ A device that has signed in is remembered, so that a stranger who keeps guessing
 - **One list** for both questions, "where am I signed in" and "which devices are remembered": every device that is signed in is remembered, so they are the same devices.
 - **A line shows** the browser and the system in words ("Firefox on Mac"; "A browser" when the app cannot tell), "This device" on the one being used, whether it is signed in ("Signed in" or "Not signed in"), and the day it was last used ("Last used 12 December", in the member's language). Nothing else: no network address, no place, no exact model.
 - **Order.** This device first, then the others, the most recently used first.
-- **Removing.** Every line but this device's has a "Remove" key. It asks once, naming the device: "Remove Firefox on Mac? It is signed out now and no longer remembered. Signing in there again works as on a new device.", with "Remove device" and "Keep it". The device is signed out at once: its open windows go to sign-in ([[#Live updates]]). This device has no such key: "Sign out" is the way to leave it.
+- **Removing.** Every line but this device's has a "Remove" key. It asks once, naming the device: "Remove Firefox on Mac? It is signed out now and no longer remembered. Signing in there again works as on a new device.", with "Remove device" and "Keep it". The dialog also gives the day the device was last used, and the key's spoken name carries it, so two devices that read the same can be told apart. The device is signed out at once: its open windows go to sign-in ([[#Live updates]]). This device has no such key: "Sign out" is the way to leave it.
 - **Under the list**, one line: "A device you don't use for 90 days leaves this list on its own."
 - **No blame, and no trace of anyone's tries.** Nothing in the panel, and nothing the app sends for it, says or depends on how often a password was mistyped, by the member or by anyone else, or whether a device or the email is waiting ([[#Principles]]). A device that is waiting looks like any other.
 - **Room for later.** A key that signs out everywhere belongs under this list; it is not built here.
@@ -734,12 +734,12 @@ A device that has signed in is remembered, so that a stranger who keeps guessing
 - **How often.** Removing devices is limited like other changes a member makes, far above what a hand does.
 - **Kept or deleted.** A device the member removes is kept in the database, marked, like everything a member deletes; so is one forgotten by a new password or by the member's removal. What made it remembered is erased from it at once, so a kept line can never be used again. A device that ran out after 90 days, or gave its place to an eleventh, is housekeeping and is deleted.
 - **Agents.** Neither the list nor removing is a tool: they stay in the app, like sign-in ([[#What an agent can do]]).
-- **A device already signed in when this arrived** shows in the list as "A browser" and is remembered from its next sign-in.
+- **A device already signed in when this arrived** shows in the list as "A browser" and is remembered from its next sign-in. Until then a member can briefly have more than 10 lines; the next sign-in brings it back to 10.
 
 ```mermaid
 stateDiagram-v2
     [*] --> SignedIn: signs in, confirms, joins or chooses a new password
-    SignedIn --> Remembered: signs out, or 30 days without use
+    SignedIn --> Remembered: signs out, or being signed in runs out
     Remembered --> SignedIn: signs in again, held up by nobody else's tries
     SignedIn --> [*]: removed from the list, new password elsewhere, member removed, an eleventh device
     Remembered --> [*]: the same, or 90 days without use
