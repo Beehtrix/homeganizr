@@ -267,6 +267,41 @@ func TestHouseholdSignupValidation(t *testing.T) {
 	s.completeSignup(t, "Bea", "bea@example.com", "éééééééééé", "America/New_York", "en")
 }
 
+// The limits are on the cleaned value, not on what was sent: a name of exactly
+// 80 characters and an email of exactly 254 are accepted, spaces around a name
+// never count against it (up to 200 characters as sent), and what is stored is
+// the trimmed value.
+func TestHouseholdSignupAcceptsTheLimitsAndStoresTheTrimmedValues(t *testing.T) {
+	s := newAppStack(t, appConfig(testHTTPConfig()))
+	name80 := strings.Repeat("n", 80)
+	email254 := strings.Repeat("a", 242) + "@example.com"
+	require.Len(t, email254, 254)
+
+	tests := []struct {
+		label string
+		name  string
+		email string
+	}{
+		{"a name of 80 characters", name80, "name80@example.com"},
+		{"an email of 254 characters", "Bea", email254},
+		{"an 80-character name padded past 80 as sent", "     " + name80 + "     ", "padded@example.com"},
+		{"an 80-character name padded to 200 as sent", strings.Repeat(" ", 60) + name80 + strings.Repeat(" ", 60), "padded200@example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			s.completeSignup(t, tt.name, tt.email, testPassword, "Europe/Paris", "en")
+
+			var storedName, storedEmail string
+			require.NoError(t, s.superuser.QueryRow(t.Context(),
+				`SELECT m.name, c.email FROM members m JOIN credentials c ON c.member_id = m.id WHERE c.email = $1`,
+				tt.email).Scan(&storedName, &storedEmail))
+			assert.Equal(t, strings.TrimSpace(tt.name), storedName)
+			assert.Equal(t, tt.email, storedEmail)
+		})
+	}
+	assert.Empty(t, s.logs.AtLevel("ERROR"))
+}
+
 // A person's name is refused for the reason that is true, on both paths that
 // take one: create household and invite.
 func TestPersonNameRefusalsTellTheReason(t *testing.T) {
