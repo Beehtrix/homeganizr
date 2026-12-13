@@ -47,7 +47,9 @@ export async function readPullRequest(api, repo, number, mode) {
   let issue = null;
   if (parsed.ok) {
     const raw = await api.get(`${base}/issues/${parsed.number}`);
-    if (raw) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
+    // An answer for another repository (the issue was transferred) is not an issue of this repository.
+    const sameRepo = typeof raw?.repository_url === "string" && raw.repository_url.toLowerCase().endsWith(`/repos/${repo.toLowerCase()}`);
+    if (raw && sameRepo) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
   }
 
   const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });

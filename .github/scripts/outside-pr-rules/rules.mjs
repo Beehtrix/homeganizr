@@ -18,6 +18,11 @@ export const PR_BODY_CHARS = 6000;
 export const PR_TITLE_CHARS = 300;
 export const COMMIT_MESSAGE_CHARS = 300;
 export const MAX_HITS_STORED = 50;
+// Text from outside is scanned under hard limits, whatever the patterns do. A line longer than MAX_SCAN_LINE_CHARS is not
+// scanned by the colour rule (it counts as an ordinary line, so it keeps the strict check). The colour rule scans at most
+// MAX_SCAN_TOTAL_CHARS characters in one call; after that every line counts as an ordinary line.
+export const MAX_SCAN_LINE_CHARS = 1000;
+export const MAX_SCAN_TOTAL_CHARS = 200000;
 export const MAX_ITEMS_SHOWN = 10;
 export const REASON_MAX_CHARS = 240;
 export const PATH_MAX_CHARS = 100;
@@ -68,10 +73,31 @@ export function resolveRunMode(eventName, inputDryRun, inputAskModel) {
 // The lock files are skipped by exact name, in any directory. A file such as `notes.lock` is read like any other file.
 export const LOCK_FILE_NAMES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "go.sum", "mise.lock", "skills-lock.json", "Cargo.lock"];
 export const isLockFile = (p) => LOCK_FILE_NAMES.includes(p.slice(p.lastIndexOf("/") + 1));
-// Generated files: `*_gen.go` and Go files in a `gen/` folder (the tools of `mise run generate` write these).
-export const isGeneratedFile = (p) => /_gen\.go$/.test(p) || /(^|\/)gen\/.*\.go$/.test(p);
+// Generated files, as AGENTS.md says: `*_gen.go` and any file under a directory named `gen`.
+export const isGeneratedFile = (p) => /_gen\.go$/.test(p) || /(^|\/)gen\//.test(p);
 // Lock files and generated files do not count for the size and are not read for numbers.
 export const isCountedFile = (p) => !isLockFile(p) && !isGeneratedFile(p);
+
+// The blob of an empty file. GitHub gives a new empty file and a new binary file the same numbers (no lines, no patch); the
+// blob id tells them apart.
+export const EMPTY_BLOB_SHA = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+// Every changed file ends in exactly one of these:
+//   read      the diff is there and the lines are read
+//   lock      skipped by name: a lock file
+//   generated skipped by name: a generated file
+//   nothing   there is nothing to read: the file is removed, a pure rename, or a new empty file
+//   not_read  everything else: a binary file, a diff GitHub left out, a mode change, a shape this code does not know
+// The decision never depends on the `additions` count alone. The default is not_read.
+export function classifyFile(f) {
+  if (!f || typeof f !== "object" || typeof f.filename !== "string") return "not_read";
+  if (isLockFile(f.filename)) return "lock";
+  if (isGeneratedFile(f.filename)) return "generated";
+  if (f.status === "removed") return "nothing";
+  if (typeof f.patch === "string" && f.patch.length > 0) return "read";
+  if (f.status === "renamed" && f.changes === 0) return "nothing";
+  if (f.status === "added" && f.changes === 0 && f.sha === EMPTY_BLOB_SHA) return "nothing";
+  return "not_read";
+}
 
 // ---- Check 1: the Fixes line ----
 const CLOSING_REF_RE =
@@ -134,42 +160,78 @@ const NUMBER_PATTERNS = [
 // A hex colour is `#` and exactly 3, 4, 6 or 8 hex digits, so `#000` is a colour and `#12` is not. It is skipped only where a
 // colour can stand: the value of a style declaration (`--bg: #000;`, `outline: 1px solid #222;`) in a style file, or a quoted
 // value of a property or an attribute (`color: "#000"`, `fill="#fff"`). A comment or a sentence keeps the strict check.
+// Every pattern here reads forward and has no nested quantifier and no two adjacent quantifiers over the same characters, so
+// each runs in time linear in the line. The colour rule also runs under the limits above.
 const HEX = "#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\\b";
+const HEX_G = new RegExp(HEX, "gi");
 const STYLE_FILE_RE = /\.(css|scss)$/i;
 const QUOTED_COLOUR_FILE_RE = /\.(css|scss|svg|ts|tsx|html)$/i;
-// The value of a declaration: every colour in it, not only the first (`linear-gradient(#111, #222)`).
-const DECLARED_HEX_RE = new RegExp(`(?<=(?:^|[{;])\\s*[$@]?[\\w-]+\\s*:[^;{}/*]*)${HEX}`, "gi");
+// The value of a declaration: every colour in it, not only the first (`linear-gradient(#111, #222)`). A match starts at the
+// start of the line or after `{` or `;`, and the value stops at `;`, `{`, `}`, `/` or `*`, so no two matches share text.
+const DECLARATION_RE = /(?:^|[{;])\s*[$@]?[\w-]+\s*:([^;{}/*]*)/g;
 // A colour on a line that only continues a declaration: colours, numbers, functions and separators, no word (`#222 50%, #333);`).
 const CONTINUED_HEX_RE = new RegExp(`${HEX}(?=\\s*(?:\\d+%|[,);]))`, "gi");
-const CONTINUATION_LINE_RE = /^\s*(?:(?:#[0-9a-f]+|[a-z-]+\([^()]*\)|[\d.]+(?:%|px)?|[),;])\s*,?\s*)+$/i;
+// The line is read token by token, one sticky pattern per token kind, each token once: linear.
+const CONTINUATION_TOKENS = [/#[0-9a-f]+(?![0-9a-f])/iy, /[a-z-]+\([^()]*\)/iy, /[\d.]+(?![\d.])(?:%|px)?/iy, /[),;]/y, /\s+/y];
+export function isContinuationLine(text) {
+  let i = 0;
+  let tokens = 0;
+  while (i < text.length) {
+    let advanced = false;
+    for (const re of CONTINUATION_TOKENS) {
+      re.lastIndex = i;
+      const m = re.exec(text);
+      if (m) {
+        if (re !== CONTINUATION_TOKENS[4]) tokens += 1;
+        i += m[0].length;
+        advanced = true;
+        break;
+      }
+    }
+    if (!advanced) return false;
+  }
+  return tokens > 0;
+}
 // Quoted: the value of a colour property or attribute (`color: "#000"`, `fill="#fff"`, `"background-color": "#000"`).
-const COLOUR_KEY = "[\\w-]*(?:colou?r|fill|stroke|background|bg|border|shadow|outline|accent|caret|tint|gradient)[\\w-]*";
-const QUOTED_HEX_RE = new RegExp(`(?<=${COLOUR_KEY}["']?\\s*[:=]\\s*["'])${HEX}(?=["'])`, "gi");
+// The key is read forward from the start of a word and tested in code, so there is no pattern that scans back over a key.
+const COLOUR_KEY_RE = /colou?r|fill|stroke|background|bg|border|shadow|outline|accent|caret|tint|gradient/i;
+const QUOTED_VALUE_RE = new RegExp(`(?<![\\w-])([\\w-]+)(["']?\\s*[:=]\\s*["'])(${HEX})(?=["'])`, "gi");
 // A string in a list of strings (`["#111", "#222"]`) and a Tailwind arbitrary value (`bg-[#111]`).
 const LISTED_HEX_RE = new RegExp(`(?<=[\\[,]\\s*["'])${HEX}(?=["']\\s*[,\\]])`, "gi");
 const ARBITRARY_HEX_RE = new RegExp(`(?<=[\\w:-]-\\[)${HEX}(?=\\])`, "gi");
-export function withoutColours(filename, text) {
+// budget: { left } the characters the colour rule may still scan in this call; null means no total limit.
+export function withoutColours(filename, text, budget = null, maxLine = MAX_SCAN_LINE_CHARS) {
+  if (text.length > maxLine) return text;
+  if (budget) {
+    if (budget.left < text.length) return text;
+    budget.left -= text.length;
+  }
   let out = text;
   if (STYLE_FILE_RE.test(filename)) {
-    out = out.replace(DECLARED_HEX_RE, "");
-    if (CONTINUATION_LINE_RE.test(text)) out = out.replace(CONTINUED_HEX_RE, "");
+    out = out.replace(DECLARATION_RE, (m, value) => m.slice(0, m.length - value.length) + value.replace(HEX_G, ""));
+    if (isContinuationLine(text)) out = out.replace(CONTINUED_HEX_RE, "");
   }
-  if (QUOTED_COLOUR_FILE_RE.test(filename)) out = out.replace(QUOTED_HEX_RE, "").replace(LISTED_HEX_RE, "").replace(ARBITRARY_HEX_RE, "");
+  if (QUOTED_COLOUR_FILE_RE.test(filename)) {
+    out = out
+      .replace(QUOTED_VALUE_RE, (m, key, mid) => (COLOUR_KEY_RE.test(key) ? `${key}${mid}` : m))
+      .replace(LISTED_HEX_RE, "")
+      .replace(ARBITRARY_HEX_RE, "");
+  }
   return out;
 }
 
-// files: [{ filename, patch, additions }]. Returns { hits: [{ path, line, kind }], total, unread }.
-// unread: the number of files with added lines whose diff the API did not give. Nobody read those lines.
+// files: [{ filename, status, patch, changes, sha }]. Returns { hits, total, unread, read, lock, generated, nothing }.
+// Each file is counted in exactly one of: read, lock, generated, nothing, unread (see classifyFile). Nobody read the lines of
+// the `unread` files, so the number check cannot pass while one exists.
 export function findNumbers(files) {
   const hits = [];
   let total = 0;
-  let unread = 0;
+  const count = { read: 0, lock: 0, generated: 0, nothing: 0, not_read: 0 };
+  const budget = { left: MAX_SCAN_TOTAL_CHARS };
   for (const f of files) {
-    if (!isCountedFile(f.filename)) continue;
-    if (typeof f.patch !== "string") {
-      if ((f.additions ?? 0) > 0) unread += 1;
-      continue;
-    }
+    const kind = classifyFile(f);
+    count[kind] += 1;
+    if (kind !== "read") continue;
     let line = 0;
     for (const raw of f.patch.split("\n")) {
       const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
@@ -178,7 +240,7 @@ export function findNumbers(files) {
         continue;
       }
       if (raw.startsWith("+")) {
-        const text = withoutColours(f.filename, raw.slice(1));
+        const text = withoutColours(f.filename, raw.slice(1), budget);
         for (const [kind, re] of NUMBER_PATTERNS) {
           if (re.test(text)) {
             total += 1;
@@ -194,12 +256,13 @@ export function findNumbers(files) {
       }
     }
   }
-  return { hits, total, unread };
+  return { hits, total, unread: count.not_read, read: count.read, lock: count.lock, generated: count.generated, nothing: count.nothing };
 }
 
 // ---- Check 4: protected paths ----
 // Files that steer the tools and the agents of the team. AGENTS.md, CLAUDE.md, GEMINI.md, .mcp.json, .claude/, .codex/,
-// .tool-versions, mise/config.toml and mise-tasks/ are protected at the root only; the mise configuration files and .npmrc in any directory.
+// .tool-versions, .gitmodules, mise/config.toml and mise-tasks/ are protected at the root only; the mise configuration files,
+// .gitattributes (it can fold a file in the review screen), .npmrc, the lock files and the generated files in any directory.
 const MISE_FILE_RE = /^\.?mise(\.[\w-]+)*\.toml$/;
 const ROOT_AGENT_FILES = ["agents.md", "claude.md", "gemini.md", ".mcp.json"];
 export function protectedGroup(path, openapiChanged) {
@@ -209,9 +272,10 @@ export function protectedGroup(path, openapiChanged) {
   if (p.startsWith(".claude/") || p.startsWith(".codex/") || ROOT_AGENT_FILES.includes(p)) return "agent";
   if (p.startsWith(".githooks/") || p.includes("/scripts/") || p.startsWith("scripts/") || p.endsWith(".sh")) return "script";
   if (p.startsWith("mise-tasks/") || p.startsWith(".mise-tasks/")) return "script";
-  if (["package.json", "package-lock.json", "go.mod", "go.sum", "mise.lock", "skills-lock.json", ".npmrc"].includes(base)) return "deps";
+  // Every file that the number check skips by name is protected (a test checks this).
+  if (["package.json", "go.mod", ".npmrc"].includes(base) || LOCK_FILE_NAMES.some((n) => n.toLowerCase() === base)) return "deps";
   if (MISE_FILE_RE.test(base) || /(^|\/)\.mise\//.test(p) || /(^|\/)\.config\/mise\//.test(p)) return "tooling";
-  if (p === ".tool-versions" || p === "mise/config.toml") return "tooling";
+  if (p === ".tool-versions" || p === "mise/config.toml" || p === ".gitmodules" || base === ".gitattributes") return "tooling";
   if (p === "compose.yaml" || p.startsWith("ops/") || /^dockerfile/.test(base)) return "tooling";
   if (isGeneratedFile(p) && !openapiChanged) return "generated";
   return null;
@@ -270,7 +334,7 @@ export function checkSize(files, changedFiles) {
   for (const f of counted) {
     lines += (f.additions ?? 0) + (f.deletions ?? 0);
     if (typeof f.patch === "string") chars += f.patch.length;
-    else if ((f.changes ?? 0) > 0) unreadable = true; // GitHub left the diff out: it cannot be read
+    if (classifyFile(f) === "not_read") unreadable = true; // nobody can read it: the size is not known
   }
   const listedAll = changedFiles <= MAX_LISTED_FILES;
   const count = listedAll ? counted.length : changedFiles;
@@ -316,7 +380,7 @@ export function validateFacts(raw) {
   if (!x || !["pass", "fail"].includes(x.state) || !FIX_CODES.includes(x.code) || !(x.issue === null || isInt(x.issue, 9999999)))
     throw new Error("facts: fixes");
   if (!a || typeof a.found !== "boolean") throw new Error("facts: agent");
-  if (!n || !isInt(n.total) || !isInt(n.unread) || !isHits(n.hits, (h) => isInt(h.line) && KINDS.includes(h.kind))) throw new Error("facts: numbers");
+  if (!n || !isInt(n.total) || !isInt(n.unread) || !isInt(n.read) || !isInt(n.lock) || !isInt(n.generated) || !isInt(n.nothing) || !isHits(n.hits, (h) => isInt(h.line) && KINDS.includes(h.kind))) throw new Error("facts: numbers");
   if (!p || !["pass", "open", "fail", "unchecked"].includes(p.state) || !isInt(p.total) || !isHits(p.hits, (h) => GROUPS.includes(h.group) && typeof h.issueMatch === "boolean"))
     throw new Error("facts: protected");
   if (!t || !["pass", "fail", "exempt", "unchecked"].includes(t.state)) throw new Error("facts: tests");
@@ -334,7 +398,7 @@ export function validateFacts(raw) {
     waiting: { openCount: w.openCount, waits: w.waits },
     fixes: { state: x.state, code: x.code, issue: x.issue },
     agent: { found: a.found },
-    numbers: { total: n.total, unread: n.unread, hits: n.hits.map((h) => ({ path: h.path, line: h.line, kind: h.kind })) },
+    numbers: { total: n.total, unread: n.unread, read: n.read, lock: n.lock, generated: n.generated, nothing: n.nothing, hits: n.hits.map((h) => ({ path: h.path, line: h.line, kind: h.kind })) },
     protected: { state: p.state, total: p.total, hits: p.hits.map((h) => ({ path: h.path, group: h.group, issueMatch: h.issueMatch })) },
     tests: { state: t.state },
   };

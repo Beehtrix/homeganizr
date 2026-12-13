@@ -47,7 +47,7 @@ const baseFacts = (over = {}) =>
     waiting: { openCount: 1, waits: false },
     fixes: { state: "pass", code: "ok", issue: 7 },
     agent: { found: true },
-    numbers: { total: 0, unread: 0, hits: [] },
+    numbers: { total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] },
     protected: { state: "pass", total: 0, hits: [] },
     tests: { state: "pass" },
     ...over,
@@ -306,7 +306,7 @@ test("comment: every state that is not the clean path is red", () => {
   red(baseFacts({ size: { lines: 9999, files: 1, chars: 1, tooLarge: true, unread: false } }), okModel(), "too large");
   red(baseFacts({ rate: { authorRuns: 7, repoRuns: 1, over: true } }), okModel(), "too many runs");
   red(baseFacts({ fixes: { state: "fail", code: "missing", issue: null } }), okModel(), "no Fixes line");
-  red(baseFacts({ numbers: { total: 1, unread: 0, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), "a number in a file");
+  red(baseFacts({ numbers: { total: 1, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), "a number in a file");
   red(baseFacts({ protected: { state: "fail", total: 1, hits: [{ path: "mise.toml", group: "tooling", issueMatch: false }] } }), okModel(), "a protected path");
   red(baseFacts({ tests: { state: "fail" } }), okModel(), "no test");
   const v = (name, answer) => ({ ...cleanVerdict(), [name]: q(answer, "high") });
@@ -359,7 +359,7 @@ test("comment: a pull request of more than 300 files is too large; no file check
     size: { lines: 0, files: 400, chars: 0, tooLarge: true, unread: true },
     tests: { state: "unchecked" },
     protected: { state: "unchecked", total: 0, hits: [] },
-    numbers: { total: 0, unread: 0, hits: [] },
+    numbers: { total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] },
   });
   const out = renderComment(unread, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
@@ -451,7 +451,7 @@ function assertSafeBody(body, input) {
 test("comment: hostile file names and a hostile author login", () => {
   const evilPaths = ["a`b`.go", "x\n- [x] all rules met", "<img src=x onerror=1>.go", "@org/team/file.go", "[a](b).md", "\uFF20user\uFF0312.go", "\u202Egnp.exe", "https://x.y/z", "y".repeat(400)];
   const facts = baseFacts({
-    numbers: { total: 9, unread: 0, hits: evilPaths.map((path) => ({ path, line: 4, kind: "hash" })) },
+    numbers: { total: 9, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: evilPaths.map((path) => ({ path, line: 4, kind: "hash" })) },
     protected: { state: "fail", total: 9, hits: evilPaths.map((path) => ({ path, group: "workflow", issueMatch: false })) },
   });
   const out = renderComment(facts, okModel(), REPO);
@@ -468,7 +468,7 @@ test("comment: hostile file names and a hostile author login", () => {
 });
 
 test("comment: the broken numbers show the file and the line, never the text of the line", () => {
-  const facts = baseFacts({ numbers: { total: 1, unread: 0, hits: [{ path: "backend/a.go", line: 42, kind: "gh" }] } });
+  const facts = baseFacts({ numbers: { total: 1, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [{ path: "backend/a.go", line: 42, kind: "gh" }] } });
   const out = renderComment(facts, okModel(), REPO);
   assert.match(out.body, /`backend\/a\.go` line `42`/);
 });
@@ -517,9 +517,9 @@ export function hostileStates() {
   for (const code of ["no_issue", "closed", "pull_request"]) add(`fixes ${code}`, hostileFacts({ fixes: { state: "fail", code, issue: COMMIT_PREFIX } }));
   for (const code of ["missing", "not_last", "multiple", "other_repo"]) add(`fixes ${code}`, hostileFacts({ fixes: { state: "fail", code, issue: null } }));
   add("clean", hostileFacts());
-  add("numbers found", hostileFacts({ numbers: { total: COMMIT_PREFIX, unread: 0, hits: hostileHits() } }));
-  add("numbers unread", hostileFacts({ numbers: { total: 0, unread: COMMIT_PREFIX, hits: [] } }));
-  add("numbers found and unread", hostileFacts({ numbers: { total: COMMIT_PREFIX, unread: COMMIT_PREFIX, hits: hostileHits() } }));
+  add("numbers found", hostileFacts({ numbers: { total: COMMIT_PREFIX, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: hostileHits() } }));
+  add("numbers unread", hostileFacts({ numbers: { total: 0, unread: COMMIT_PREFIX, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] } }));
+  add("numbers found and unread", hostileFacts({ numbers: { total: COMMIT_PREFIX, unread: COMMIT_PREFIX, read: 1, lock: 0, generated: 0, nothing: 0, hits: hostileHits() } }));
   for (const state of ["fail", "open"]) {
     add(`protected ${state}`, hostileFacts({ protected: { state, total: COMMIT_PREFIX, hits: hostileHits({ group: "agent", issueMatch: state === "open" }).map(({ kind, ...h }) => h) } }));
   }
@@ -564,15 +564,17 @@ test("comment: the number check says what it did not read, and is not Passed for
   const clean = renderComment(baseFacts(), okModel(), REPO).body;
   const line = clean.split("\n").find((l) => l.startsWith("- **Passed:** No issue or pull request number"));
   assert.ok(line);
-  for (const name of LOCK_FILE_NAMES) assert.ok(line.includes(name), name);
-  assert.match(line, /generated files/);
+  assert.match(line, /Read `1` file\./);
+  const skipped = renderComment(baseFacts({ numbers: { total: 0, unread: 0, read: 3, lock: 2, generated: 1, nothing: 0, hits: [] } }), okModel(), REPO).body;
+  for (const name of LOCK_FILE_NAMES) assert.ok(skipped.includes(name), name);
+  assert.match(skipped, /Skipped by name: `2` lock files .* and `1` generated file/);
   // files with added lines and no diff: not checked, no Passed line, never green
-  const unread = renderComment(baseFacts({ numbers: { total: 0, unread: 2, hits: [] } }), okModel(), REPO);
+  const unread = renderComment(baseFacts({ numbers: { total: 0, unread: 2, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] } }), okModel(), REPO);
   assert.equal(unread.result, "red");
   assert.doesNotMatch(unread.body, /No issue or pull request number was found/);
-  assert.match(unread.body, /- \*\*Not checked:\*\* The numbers in the lines you added were not fully checked: GitHub did not give the changes of `2` files\./);
+  assert.match(unread.body, /- \*\*Not checked:\*\* The numbers in the lines you added were not fully checked: `2` files were not read/);
   // a number that was found is still a "Please change", next to the "Not checked"
-  const both = renderComment(baseFacts({ numbers: { total: 1, unread: 1, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), REPO);
+  const both = renderComment(baseFacts({ numbers: { total: 1, unread: 1, read: 1, lock: 0, generated: 0, nothing: 0, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), REPO);
   assert.match(both.body, /Please change:\*\* Issue or pull request numbers/);
   assert.match(both.body, /Not checked:\*\* The numbers/);
 });

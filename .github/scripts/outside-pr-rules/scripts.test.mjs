@@ -36,7 +36,7 @@ const facts = (over = {}) => ({
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
   agent: { found: true },
-  numbers: { total: 0, unread: 0, hits: [] },
+  numbers: { total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] },
   protected: { state: "pass", total: 0, hits: [] },
   tests: { state: "pass" },
   ...over,
@@ -150,7 +150,7 @@ test("result: the text of a dry run (the run summary) holds no bare number and n
   const prefix = 5312238;
   const hostile = [
     facts({ fixes: { state: "fail", code: "no_issue", issue: prefix }, dryRun: true }),
-    facts({ numbers: { total: prefix, unread: prefix, hits: [{ path: `docs/${prefix}.md`, line: prefix, kind: "hash" }] }, dryRun: true }),
+    facts({ numbers: { total: prefix, unread: prefix, read: 1, lock: 0, generated: 0, nothing: 0, hits: [{ path: `docs/${prefix}.md`, line: prefix, kind: "hash" }] }, dryRun: true }),
     facts({ waiting: { openCount: prefix, waits: true }, dryRun: true }),
     facts({ size: { lines: prefix, files: prefix, chars: prefix, tooLarge: true, unread: true }, rate: { authorRuns: prefix, repoRuns: prefix, over: true }, dryRun: true }),
   ];
@@ -354,7 +354,7 @@ const prData = (over = {}) => ({
 });
 
 test("gather: reads only through GET requests of the API, never a checkout", async () => {
-  const api = fakeGitHub({ pr: prData(), issue: { state: "open", title: "T", body: "B" }, pulls: [{ number: 5, created_at: "2026-01-01T00:00:00Z", user: { login: "Someone" } }] });
+  const api = fakeGitHub({ pr: prData(), issue: { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" }, pulls: [{ number: 5, created_at: "2026-01-01T00:00:00Z", user: { login: "Someone" } }] });
   const read = await readPullRequest(api, REPO, 5, MODE);
   assert.equal(read.stop, null);
   assert.equal(read.input.issue.isPullRequest, false);
@@ -380,7 +380,7 @@ test("gather: a pull request that moves while it is read, a hostile login, or a 
 });
 
 test("gather: an issue number that is a pull request is marked as one", async () => {
-  const api = fakeGitHub({ pr: prData(), issue: { state: "open", pull_request: { url: "x" } } });
+  const api = fakeGitHub({ pr: prData(), issue: { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", pull_request: { url: "x" } } });
   const read = await readPullRequest(api, REPO, 5, {});
   assert.equal(read.input.issue.isPullRequest, true);
 });
@@ -398,7 +398,7 @@ test("gather: a pull request whose base is not main is not checked, on an event 
 });
 
 test("gather: more than 300 files are not read, and no file check says anything about them", async () => {
-  const api = fakeGitHub({ pr: prData({ changed_files: 400, body: "No agent was used.\n\nFixes #7" }), files: [{ filename: "a.go", patch: "+x" }], issue: { state: "open", title: "T", body: "B" } });
+  const api = fakeGitHub({ pr: prData({ changed_files: 400, body: "No agent was used.\n\nFixes #7" }), files: [{ filename: "a.go", patch: "+x" }], issue: { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" } });
   const read = await readPullRequest(api, REPO, 5, MODE);
   assert.equal(read.stop, null);
   assert.deepEqual(read.input.files, [], "the file list is not read for a pull request this large");
@@ -462,8 +462,26 @@ test("gather: a linked issue that answers 404 or 410 does not exist; another err
   for (const status of [500, 502, 403, 429]) {
     await assert.rejects(() => readPullRequest(makeApi("tok", fakeFetch(githubRoutes(status))), REPO, 5, {}), new RegExp(`answered ${status}`), String(status));
   }
-  const ok = await readPullRequest(makeApi("tok", fakeFetch(githubRoutes(200, { state: "open", title: "T", body: "B" }))), REPO, 5, MODE);
+  const ok = await readPullRequest(makeApi("tok", fakeFetch(githubRoutes(200, { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" }))), REPO, 5, MODE);
   assert.equal(ok.input.issue.state, "open");
+});
+
+test("gather: an issue that the answer places in another repository, or that redirects, counts as not found", async () => {
+  const other = { repository_url: "https://api.github.com/repos/Other/repo", state: "open", title: "T", body: "B" };
+  const read = await readPullRequest(makeApi("tok", fakeFetch(githubRoutes(200, other))), REPO, 5, MODE);
+  assert.equal(read.input.issue, null, "an answer for another repository");
+  assert.equal(analyze(read.input, "0123456789abcdef0123456789abcdef").facts.fixes.code, "no_issue");
+  const noUrl = await readPullRequest(makeApi("tok", fakeFetch(githubRoutes(200, { state: "open", title: "T", body: "B" }))), REPO, 5, MODE);
+  assert.equal(noUrl.input.issue, null, "an answer that does not say its repository");
+  // a redirect is never followed: the client asks with redirect "manual" and takes a 301 as "not found"
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(init.redirect);
+    return { status: 301, ok: false, json: async () => ({}) };
+  };
+  assert.equal(await makeApi("tok", fetchImpl).get("/repos/o/r/issues/7"), null);
+  assert.deepEqual(calls, ["manual"]);
+  await assert.rejects(() => makeApi("tok", fetchImpl).post("/repos/o/r/issues/7/comments", { body: "x" }), /answered 301/);
 });
 
 // ---- the GitHub client ----
@@ -527,7 +545,7 @@ test("gather: the files of a pull request are read page after page, and the fact
       ? (u.searchParams.get("page") === "1" ? filesPage1 : filesPage2)
       : /\/pulls\/5$/.test(u.pathname) ? prData({ changed_files: 101 })
       : /\/commits/.test(u.pathname) ? []
-      : /\/issues\/7$/.test(u.pathname) ? { state: "open", title: "T", body: "B" }
+      : /\/issues\/7$/.test(u.pathname) ? { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" }
       : /\/actions\//.test(u.pathname) ? { total_count: 0, workflow_runs: [] }
       : [];
     return { status: 200, ok: true, json: async () => body };

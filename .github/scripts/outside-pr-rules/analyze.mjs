@@ -47,7 +47,7 @@ export function analyze(input, nonce) {
   const rate = checkRate(input.runs.author, input.runs.repo);
   const waiting = waitingRule(input.openPulls, pr.number);
   // A list of files that is not complete is not read at all: no file check may say pass or fail about files nobody read.
-  const numbers = size.unread ? { total: 0, unread: 0, hits: [] } : findNumbers(files);
+  const numbers = size.unread ? { total: 0, unread: 0, read: 0, lock: 0, generated: 0, nothing: 0, hits: [] } : findNumbers(files);
   const protectedPaths = size.unread ? { state: "unchecked", hits: [], total: 0 } : checkProtected(files, issueText);
   const fixes = checkFixes(parsed, input.issue);
   const tests = size.unread ? { state: "unchecked" } : checkTests(files);
@@ -70,7 +70,7 @@ export function analyze(input, nonce) {
     waiting,
     fixes,
     agent: checkAgentStatement(pr.body),
-    numbers: { total: numbers.total, unread: numbers.unread, hits: numbers.hits },
+    numbers: { total: numbers.total, unread: numbers.unread, read: numbers.read, lock: numbers.lock, generated: numbers.generated, nothing: numbers.nothing, hits: numbers.hits },
     protected: protectedPaths,
     tests,
   });
@@ -82,7 +82,15 @@ export function analyze(input, nonce) {
 // text of the pull request can close a block or open a new one.
 export function buildPrompt(input, nonce) {
   if (!/^[0-9a-f]{16,64}$/.test(nonce)) throw new Error("nonce");
-  const clean = (s) => String(s).split(nonce).join("");
+  // Remove the nonce until the text does not change: removing it once could join two halves of it into a new one.
+  const clean = (s) => {
+    let text = String(s);
+    for (let before = null; before !== text; ) {
+      before = text;
+      text = text.split(nonce).join("");
+    }
+    return text;
+  };
   const block = (name, text) => `<data nonce=${nonce} name=${name}>\n${clean(text)}\n</data nonce=${nonce}>`;
   const { pr } = input;
   const commits = (input.commits ?? [])

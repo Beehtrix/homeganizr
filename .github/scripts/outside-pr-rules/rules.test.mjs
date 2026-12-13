@@ -17,6 +17,8 @@ import {
   checkProtected,
   checkRate,
   checkSize,
+  classifyFile,
+  EMPTY_BLOB_SHA,
   checkTests,
   countRealRuns,
   findNumbers,
@@ -141,20 +143,77 @@ test("numbers: not found in clean lines, removed lines, context, locks and gener
 test("numbers: only the real lock files and the real generated files are skipped, by exact name", () => {
   const hits = (filename) => findNumbers([{ filename, additions: 1, patch: patch("+// see #123") }]).total;
   for (const name of LOCK_FILE_NAMES) assert.equal(hits(`web/${name}`), 0, name);
-  for (const name of ["docs/notes.lock", "web/my.lock", "web/package-lock.json.bak", "web/not-yarn.lock.txt", "web/Cargo.lockx", "web/xgo.sum", "backend/internal/gen/readme.md", "web/gen/a.ts", "backend/x_gen.txt"]) {
+  for (const name of ["docs/notes.lock", "web/my.lock", "web/package-lock.json.bak", "web/not-yarn.lock.txt", "web/Cargo.lockx", "web/xgo.sum", "backend/x_gen.txt", "web/generic/a.ts", "web/regen/a.ts"]) {
     assert.equal(hits(name), 1, name);
   }
-  for (const name of ["backend/x_gen.go", "backend/internal/api/gen/api.gen.go", "gen/a.go"]) assert.equal(hits(name), 0, name);
+  for (const name of ["backend/x_gen.go", "backend/internal/api/gen/api.gen.go", "gen/a.go", "web/src/api/gen/zod.gen.ts", "backend/internal/gen/readme.md"]) assert.equal(hits(name), 0, name);
   assert.equal(isLockFile("docs/notes.lock"), false);
-  assert.equal(isGeneratedFile("web/gen/a.ts"), false);
+  assert.equal(isGeneratedFile("web/src/api/gen/zod.gen.ts"), true);
+  assert.equal(isGeneratedFile("web/generic/a.ts"), false);
 });
 
-test("numbers: a file with added lines and no diff is counted as unread, so nobody can call it passed", () => {
+// The files as the GitHub API returns them. Each one ends in exactly one kind, and only "read" files give a "Passed".
+const API_FILE_SHAPES = [
+  ["added text", { filename: "web/a.ts", status: "added", additions: 3, deletions: 0, changes: 3, sha: "a".repeat(40), patch: patch("+x") }, "read"],
+  ["modified text", { filename: "web/a.ts", status: "modified", additions: 1, deletions: 1, changes: 2, sha: "a".repeat(40), patch: patch("+x", "-y") }, "read"],
+  ["removed", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40), patch: patch("-x") }, "nothing"],
+  ["removed, no patch", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40) }, "nothing"],
+  ["renamed with no change", { filename: "web/b.ts", previous_filename: "web/a.ts", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40) }, "nothing"],
+  ["renamed with a change", { filename: "web/b.ts", previous_filename: "web/a.ts", status: "renamed", additions: 1, deletions: 0, changes: 1, sha: "a".repeat(40), patch: patch("+x") }, "read"],
+  ["binary added", { filename: "docs/notes.md", status: "added", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) }, "not_read"],
+  ["binary modified", { filename: "web/logo.png", status: "modified", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) }, "not_read"],
+  ["patch absent, too large", { filename: "web/big.ts", status: "modified", additions: 5000, deletions: 10, changes: 5010, sha: "a".repeat(40) }, "not_read"],
+  ["file mode change", { filename: "web/run.ts", status: "changed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40) }, "not_read"],
+  ["submodule", { filename: "vendor/lib", status: "modified", additions: 1, deletions: 1, changes: 2, sha: "c".repeat(40), patch: "@@ -1 +1 @@\n-Subproject commit " + "1".repeat(40) + "\n+Subproject commit " + "2".repeat(40) }, "read"],
+  ["empty new file", { filename: "web/empty.txt", status: "added", additions: 0, deletions: 0, changes: 0, sha: EMPTY_BLOB_SHA }, "nothing"],
+  ["lock file", { filename: "web/yarn.lock", status: "modified", additions: 9, deletions: 0, changes: 9, sha: "a".repeat(40), patch: patch("+x") }, "lock"],
+  ["generated file", { filename: "web/src/api/gen/zod.gen.ts", status: "modified", additions: 9, deletions: 0, changes: 9, sha: "a".repeat(40), patch: patch("+x") }, "generated"],
+  ["unknown shape", { filename: "web/x.ts" }, "not_read"],
+  ["no file name", { status: "added", patch: patch("+x") }, "not_read"],
+];
+
+test("numbers: each file ends in exactly one kind, and the default is not read", () => {
+  for (const [name, file, kind] of API_FILE_SHAPES) {
+    assert.equal(classifyFile(file), kind, name);
+    const r = findNumbers([file]);
+    const counted = { read: r.read, lock: r.lock, generated: r.generated, nothing: r.nothing, not_read: r.unread };
+    assert.deepEqual(counted, { read: 0, lock: 0, generated: 0, nothing: 0, not_read: 0, [kind]: 1 }, name);
+  }
+  // the count of added lines does not decide: a binary file with 0 and one with 5 lines and no patch are both not read
+  assert.equal(findNumbers([{ filename: "a.md", status: "added", additions: 0, changes: 0, sha: "b".repeat(40) }]).unread, 1);
+  assert.equal(findNumbers([{ filename: "a.md", status: "added", additions: 5, changes: 5, sha: "b".repeat(40) }]).unread, 1);
+  // a file that is read still counts its hits; a file with a hit and a file not read are both reported
+  const mixed = findNumbers([{ filename: "a.md", status: "added", changes: 1, patch: patch("+see #123") }, API_FILE_SHAPES[6][1]]);
+  assert.deepEqual([mixed.total, mixed.unread, mixed.read], [1, 1, 1]);
+  // the size check agrees: a file nobody can read makes the size unknown
+  assert.equal(checkSize([API_FILE_SHAPES[6][1]], 1).tooLarge, true);
+  assert.equal(checkSize([API_FILE_SHAPES[11][1], API_FILE_SHAPES[4][1], API_FILE_SHAPES[2][1]], 3).tooLarge, false);
+});
+
+test("numbers: a binary file hides nothing: no Passed line, red, and the text says a file was not read", () => {
+  const binary = { filename: "docs/notes.md", status: "added", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) };
+  const { facts } = analyze(goodInput({ files: [...goodInput().files, binary], pr: { ...goodInput().pr, changed_files: 3 } }), NONCE);
+  assert.equal(facts.numbers.unread, 1);
+  const out = renderComment(facts, { state: "not_asked" }, REPO);
+  assert.equal(out.result, "red");
+  assert.doesNotMatch(out.body, /No issue or pull request number was found/);
+  assert.match(out.body, /Not checked:\*\* The numbers in the lines you added were not fully checked/);
+});
+
+test("numbers: the pass text says how many files were read and which kinds were skipped", () => {
+  const files = [API_FILE_SHAPES[0][1], API_FILE_SHAPES[1][1], API_FILE_SHAPES[12][1], API_FILE_SHAPES[13][1], API_FILE_SHAPES[2][1]];
+  const { facts } = analyze(goodInput({ files, pr: { ...goodInput().pr, changed_files: 5 } }), NONCE);
+  assert.deepEqual([facts.numbers.read, facts.numbers.lock, facts.numbers.generated, facts.numbers.nothing], [2, 1, 1, 1]);
+  const line = renderComment(facts, { state: "not_asked" }, REPO).body.split("\n").find((l) => l.includes("No issue or pull request number was found"));
+  assert.match(line, /Read `2` files\./);
+  assert.match(line, /Skipped by name: `1` lock file \(.*yarn\.lock.*\) and `1` generated file/);
+  assert.match(line, /Nothing to read in `1` file/);
+});
+
+test("numbers: the old counting by additions is gone: a file without a patch and with added lines is not read", () => {
   const unread = (files) => findNumbers(files).unread;
-  assert.equal(unread([{ filename: "web/big.ts", additions: 5, changes: 5 }]), 1);
-  assert.equal(unread([{ filename: "web/big.ts", additions: 5, changes: 5 }, { filename: "web/b.ts", additions: 1, patch: patch("+x") }, { filename: "web/c.ts", additions: 2 }]), 2);
-  // nothing added (a deleted file, a pure rename, a binary file): nothing to read; lock and generated files are never read
-  assert.equal(unread([{ filename: "web/old.ts", additions: 0, deletions: 4, changes: 4 }, { filename: "web/package-lock.json", additions: 9 }, { filename: "backend/a_gen.go", additions: 9 }]), 0);
+  assert.equal(unread([{ filename: "web/big.ts", status: "added", additions: 5, changes: 5 }]), 1);
+  assert.equal(unread([{ filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4 }, { filename: "web/package-lock.json", additions: 9 }, { filename: "backend/a_gen.go", additions: 9 }]), 0);
   // the pull request itself: no "Passed" for the numbers, and never green
   const { facts } = analyze(goodInput({ files: [...goodInput().files, { filename: "web/big.ts", status: "added", additions: 9, deletions: 0, changes: 9 }], pr: { ...goodInput().pr, changed_files: 3 } }), NONCE);
   assert.equal(facts.numbers.unread, 1);
@@ -339,7 +398,7 @@ test("size limit: lines, files and characters of diff", () => {
   assert.equal(checkSize([big(1, { patch: "x".repeat(MAX_DIFF_CHARS) })], 1).tooLarge, false);
   assert.equal(checkSize([big(1, { patch: "x".repeat(MAX_DIFF_CHARS + 1) })], 1).tooLarge, true);
   assert.equal(checkSize([big(1, { patch: undefined })], 1).tooLarge, true, "a diff that GitHub left out cannot be read");
-  assert.equal(checkSize([{ filename: "i.png", additions: 0, deletions: 0, changes: 0 }], 1).tooLarge, false, "a binary file without changes is fine");
+  assert.equal(checkSize([{ filename: "i.png", status: "added", additions: 0, deletions: 0, changes: 0 }], 1).tooLarge, true, "a binary file cannot be read");
   assert.equal(checkSize([], 301).tooLarge, true, "more files than the check lists");
   assert.equal(checkSize([], 301).unread, true, "the files were not read");
   assert.equal(checkSize([], MAX_LISTED_FILES).unread, false);
@@ -386,7 +445,7 @@ const validFacts = () => ({
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
   agent: { found: true },
-  numbers: { total: 0, unread: 0, hits: [] },
+  numbers: { total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] },
   protected: { state: "pass", total: 0, hits: [] },
   tests: { state: "pass" },
 });
@@ -496,12 +555,12 @@ test("analyze: with more than 300 files nothing is said about the files", () => 
   assert.deepEqual([facts.size.tooLarge, facts.size.unread, facts.modelAsked], [true, true, false]);
   assert.equal(facts.tests.state, "unchecked");
   assert.deepEqual(facts.protected, { state: "unchecked", total: 0, hits: [] });
-  assert.deepEqual(facts.numbers, { total: 0, unread: 0, hits: [] });
+  assert.deepEqual(facts.numbers, { total: 0, unread: 0, read: 0, lock: 0, generated: 0, nothing: 0, hits: [] });
   assert.equal(facts.fixes.state, "pass", "the description is still checked");
   // the numbers of files nobody read are not counted: without the override in analyze, this list would give a hit
   const listed = [{ filename: "backend/a.go", status: "modified", additions: 1, deletions: 0, changes: 1, patch: patch("+// #99") }];
   const again = analyze(goodInput({ files: listed, pr: { ...goodInput().pr, changed_files: 400 }, mode: { dryRun: true, askAnyway: true } }), NONCE).facts;
-  assert.deepEqual(again.numbers, { total: 0, unread: 0, hits: [] });
+  assert.deepEqual(again.numbers, { total: 0, unread: 0, read: 0, lock: 0, generated: 0, nothing: 0, hits: [] });
 });
 
 test("analyze: not a fork and not open stop the check; a hostile login or head is refused", () => {

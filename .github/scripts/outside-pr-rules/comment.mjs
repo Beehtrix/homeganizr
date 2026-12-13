@@ -238,11 +238,18 @@ export function renderComment(facts, model, repo) {
         f.numbers.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} line ${lit(h.line)} (${KIND_TEXT[h.kind]})`),
       );
     } else if (f.numbers.unread === 0) {
-      // "Passed" is only for lines that were read. The text says what was not read.
-      add("pass", `No issue or pull request number was found in the lines you added. Not read: the lock files (${LOCK_FILE_NAMES.join(", ")}) and the generated files (files that end in _gen.go, and Go files in a gen folder).`);
+      // "Passed" is only for lines that were read. The text says how many files were read and which kinds were skipped.
+      const n = f.numbers;
+      const parts = [`Read ${lit(n.read)} ${n.read === 1 ? "file" : "files"}.`];
+      const skipped = [];
+      if (n.lock > 0) skipped.push(`${lit(n.lock)} lock ${n.lock === 1 ? "file" : "files"} (${LOCK_FILE_NAMES.join(", ")})`);
+      if (n.generated > 0) skipped.push(`${lit(n.generated)} generated ${n.generated === 1 ? "file" : "files"} (files that end in _gen.go, and files in a gen folder)`);
+      if (skipped.length > 0) parts.push(`Skipped by name: ${skipped.join(" and ")}.`);
+      if (n.nothing > 0) parts.push(`Nothing to read in ${lit(n.nothing)} ${n.nothing === 1 ? "file" : "files"} (removed, renamed without a change, or empty).`);
+      add("pass", `No issue or pull request number was found in the lines you added. ${parts.join(" ")}`);
     }
     if (f.numbers.unread > 0) {
-      unchecked.push(`The numbers in the lines you added were not fully checked: GitHub did not give the changes of ${lit(f.numbers.unread)} files. A person on the team will look.`);
+      unchecked.push(`The numbers in the lines you added were not fully checked: ${lit(f.numbers.unread)} ${f.numbers.unread === 1 ? "file was" : "files were"} not read (a binary file, or GitHub did not give its changes). A person on the team will look.`);
     }
 
     const prot = f.protected;
