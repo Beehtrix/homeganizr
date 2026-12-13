@@ -565,6 +565,8 @@ func TestTaskTextRules(t *testing.T) {
 		"title of 121":                {title: strings.Repeat("é", 121), want: service.ErrTitleTooLong},
 		"line break in title":         {title: "a\nb", want: service.ErrTitleUnusable},
 		"tab in title":                {title: "a\tb", want: service.ErrTitleUnusable},
+		"tab at the end of title":     {title: "a\t", want: service.ErrTitleUnusable},
+		"line break at the end":       {title: "a\n", want: service.ErrTitleUnusable},
 		"zero-width space in title":   {title: "a\u200bb", want: service.ErrTitleUnusable},
 		"line separator in title":     {title: "a b", want: service.ErrTitleUnusable},
 		"bidi override in title":      {title: "a\u202eb", want: service.ErrTitleUnusable},

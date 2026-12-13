@@ -36,7 +36,14 @@ const (
 // variation selector right after a character, are allowed). Otherwise it
 // returns why, checked in that order.
 func cleanLine(s string, maxChars int) (string, lineProblem) {
-	s = unifySpaces(norm.NFC.String(s))
+	s = norm.NFC.String(s)
+	// unifySpaces trims the ends, so a control character there would be erased
+	// before the check below could see it. The product rule refuses such a
+	// name or title outright, so look at the edges before the trim (#149).
+	if hasEdgeControl(s) {
+		return "", lineUnusable
+	}
+	s = unifySpaces(s)
 	n := utf8.RuneCountInString(s)
 	switch {
 	case n == 0:
@@ -49,6 +56,20 @@ func cleanLine(s string, maxChars int) (string, lineProblem) {
 		return "", lineBlank
 	}
 	return s, lineOK
+}
+
+// hasEdgeControl reports whether s begins or ends with a control character or
+// a line or paragraph separator: the characters trimming would remove without
+// the rule ever refusing them.
+func hasEdgeControl(s string) bool {
+	first, _ := utf8.DecodeRuneInString(s)
+	last, _ := utf8.DecodeLastRuneInString(s)
+	for _, r := range [2]rune{first, last} {
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // cleanLines returns a text of several lines ready to store, under the rule

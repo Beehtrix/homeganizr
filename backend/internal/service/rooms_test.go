@@ -150,7 +150,7 @@ func TestRoomNameRules(t *testing.T) {
 		err  error
 	}{
 		"plain":                 {in: "Kitchen", want: "Kitchen"},
-		"trimmed":               {in: "  Kitchen \t", want: "Kitchen"},
+		"trimmed":               {in: "  Kitchen  ", want: "Kitchen"},
 		"inner spaces collapse": {in: "Guest  room", want: "Guest room"},
 		"forty characters":      {in: long, want: long},
 		"forty-one characters":  {in: long + "x", err: service.ErrRoomNameTooLong},
@@ -192,6 +192,10 @@ func TestRoomNameRules(t *testing.T) {
 		"tag characters":        {in: "K\U000e0061\U000e0062\U000e007f", err: service.ErrRoomNameUnusable},
 		"line separator":        {in: "Kit\u2028chen", err: service.ErrRoomNameUnusable},
 		"paragraph separator":   {in: "Kit\u2029chen", err: service.ErrRoomNameUnusable},
+		"tab at the end":        {in: "Kitchen\t", err: service.ErrRoomNameUnusable},
+		"tab at the start":      {in: "\tKitchen", err: service.ErrRoomNameUnusable},
+		"newline at the end":    {in: "Kitchen\n", err: service.ErrRoomNameUnusable},
+		"carriage return":       {in: "\rKitchen", err: service.ErrRoomNameUnusable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, ctx := newRoomsFixture(t)
