@@ -775,7 +775,7 @@ What remains, stated plainly:
 
 - Someone who holds a member's signed-in browser, or a copy of what it keeps, can press "Sign out everywhere else" themselves, as they can already remove each device: the member is then signed out and their devices are new again. The member gets back in with their password, or with a link by email if they are made to wait, and a new password from that link ends the other person's access ([[#Forgotten password]]). Left alone, that access ends on its own 90 days after the sign-in it was copied from, at the latest.
 - A browser that keeps nothing (a private window, cookies cleared on closing) is a new device every time. It gets the ordinary waits, and the link by email.
-- Someone who gets hold of what a browser keeps for a remembered device, which takes access to that device, gains the tries described above and nothing else: about a dozen an hour at first, then four an hour. They can also tell, by trying, whether an email they guess is the one that device belongs to. Choosing a new password from an emailed link ends it.
+- Someone who gets hold of what a browser keeps for a remembered device, which takes access to that device, gains the tries described above and nothing else: about a dozen in the first hour, then four an hour, or about seven an hour at most for someone who stops for an hour between rounds to start the count again. They can also tell, by trying, whether an email they guess is the one that device belongs to. Choosing a new password from an emailed link ends it.
 - A device is recognised by what the browser keeps, not by the machine: two browsers on one computer are two devices.
 
 How this is built is in [[tenancy#Remembered devices]].
