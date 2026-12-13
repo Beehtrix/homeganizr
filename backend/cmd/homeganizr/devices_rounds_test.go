@@ -89,7 +89,7 @@ func (h *hookedDevices) LockPresented(ctx context.Context, id uuid.UUID) (store.
 	return d, err
 }
 
-func (h *hookedDevices) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time) error {
+func (h *hookedDevices) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time, clearTries bool) error {
 	h.mu.Lock()
 	err := h.rotateErr
 	h.rotateErr = nil
@@ -97,7 +97,7 @@ func (h *hookedDevices) Rotate(ctx context.Context, id uuid.UUID, markerHash []b
 	if err != nil {
 		return err
 	}
-	return h.DeviceRepository.Rotate(ctx, id, markerHash, browser, system, at)
+	return h.DeviceRepository.Rotate(ctx, id, markerHash, browser, system, at, clearTries)
 }
 
 // hooked builds an app stack whose devices' storage the returned hooks control.
@@ -258,11 +258,11 @@ func TestEvictingADeviceAndRemovingItAtTheSameTimeNeverFail(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "").Code, "the oldest device's session ended")
 }
 
-// A removal that commits after the eleventh sign-in has read the member's
-// devices must not cost a second device: the sign-in locks the devices first
-// and counts them then, so the removed one is not counted and nobody else is
-// signed out.
-func TestARemovalDuringTheEleventhSignInDoesNotDisplaceAnotherDevice(t *testing.T) {
+// A removal asked while the eleventh sign-in is counting the member's devices
+// waits for it (both take the member's row exclusively), then removes its
+// device: the sign-in displaced the oldest device as the limit asks, and no
+// other device is signed out for it.
+func TestARemovalDuringTheEleventhSignInWaitsAndDisplacesNoOtherDevice(t *testing.T) {
 	s, hooks := hooked(t, func() appStack { return newAppStack(t, proxiedConfig()) })
 	ada := s.newMember(t, "ada@example.com")
 	browsers := []*browser{ada}
@@ -277,17 +277,29 @@ func TestARemovalDuringTheEleventhSignInDoesNotDisplaceAnotherDevice(t *testing.
 	newest := browsers[len(browsers)-1]
 	s.clock.Advance(time.Minute)
 
-	var removal *httptest.ResponseRecorder
+	var (
+		wg      sync.WaitGroup
+		removal *httptest.ResponseRecorder
+	)
 	hooks.afterCurrent = func() {
-		removal = s.asBrowser(t, newest, http.MethodDelete, "/api/v1/devices/"+removed.String(), "")
+		wg.Go(func() {
+			removal = s.asBrowser(t, newest, http.MethodDelete, "/api/v1/devices/"+removed.String(), "")
+		})
+		s.waitForALockWait(t, 1) // the removal waits for the sign-in's hold of the member
 	}
 	eleventh := newBrowser()
 	rec := s.signInAs(t, eleventh, "198.51.100.60", "ada@example.com", testPassword)
+	wg.Wait()
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotNil(t, removal, "the removal ran")
 	require.Equal(t, http.StatusNoContent, removal.Code, removal.Body.String())
-	assert.Len(t, s.listDevices(t, eleventh), 10)
-	assert.Equal(t, http.StatusOK, s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "").Code, "the oldest device is still signed in")
+	assert.Len(t, s.listDevices(t, eleventh), 9, "ten, the oldest displaced by the limit, one removed")
+	assert.Equal(t, http.StatusUnauthorized, s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "").Code, "the oldest device's session ended")
+	for i, b := range browsers[1:] {
+		if i+1 != 4 {
+			assert.Equal(t, http.StatusOK, s.asBrowser(t, b, http.MethodGet, "/api/v1/me", "").Code, "browser %d is still signed in", i+1)
+		}
+	}
 }
 
 // A session an older version made after the upgrade has no device; the next

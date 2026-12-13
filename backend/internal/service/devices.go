@@ -91,14 +91,20 @@ type deviceGrant struct {
 // may be over the limit after an upgrade, or when a session an older version
 // made was given a device). replaced is the presented marker that known had.
 func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now time.Time, known *store.Device) (deviceGrant, error) {
-	return s.startSessionBorn(ctx, memberID, sessionHash, now, now, known)
+	return s.startSessionBorn(ctx, memberID, sessionHash, now, now, known, true)
 }
 
 // startSessionBorn is startSession for a session that carries the start of
 // another, born: its absolute end (SessionMaxLife) is counted from there, so
 // that replacing a session without a password never lengthens a sign-in.
 // Every other start is born now.
-func (s *AccountService) startSessionBorn(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now, born time.Time, known *store.Device) (deviceGrant, error) {
+//
+// The count of wrong tries of a device that is renewed (known) is cleared
+// only when clearTries is true: only a start that follows a right password
+// says so (startSession). A session replaced without a password
+// (SignOutOthers) keeps the count and its pause as they are, so a copied
+// session cannot restart the ladder by replacing itself.
+func (s *AccountService) startSessionBorn(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now, born time.Time, known *store.Device, clearTries bool) (deviceGrant, error) {
 	req := device.From(ctx)
 	session := store.Session{
 		TokenHash: sessionHash, MemberID: memberID, CreatedAt: born, LastUsedAt: now, ExpiresAt: sessionEnd(born, now),
@@ -154,7 +160,7 @@ func (s *AccountService) startSessionBorn(ctx context.Context, memberID uuid.UUI
 	}
 	replaced := ""
 	if known != nil {
-		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now); err != nil {
+		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now, clearTries); err != nil {
 			return deviceGrant{}, err
 		}
 		previous, err := s.Devices.EndSessions(ctx, []uuid.UUID{known.ID})
@@ -513,9 +519,11 @@ func (s *DeviceService) Remove(ctx context.Context, deviceID uuid.UUID) error {
 	now := a.now()
 	var ended []store.EndedSession
 	err := a.HouseholdTx.Do(ctx, func(ctx context.Context) error {
-		// The member's row first, as every write naming the acting member
-		// (docs/tenancy.md): a removal under way is waited for.
-		if err := a.Members.Hold(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
+		// The member's row first, and exclusively, as a sign-in and signing
+		// out everywhere else take it (docs/tenancy.md): what ends this
+		// member's sessions then happens one after the other, so the final
+		// session check of two such requests never waits crosswise.
+		if err := a.Members.HoldExclusive(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn
 		} else if err != nil {
 			return err
@@ -644,7 +652,7 @@ func (s *DeviceService) SignOutOthers(ctx context.Context) (SignedOutOthers, err
 		if !slices.ContainsFunc(ended, func(e store.EndedSession) bool { return bytes.Equal(e.TokenHash, id.SessionKey) }) {
 			return auth.ErrNotSignedIn
 		}
-		if grant, err = a.startSessionBorn(ctx, id.MemberID, tokenHash, now, asking.CreatedAt, known); errors.Is(err, store.ErrNotFound) {
+		if grant, err = a.startSessionBorn(ctx, id.MemberID, tokenHash, now, asking.CreatedAt, known, false); errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn
 		} else if err != nil {
 			return err

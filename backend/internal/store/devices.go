@@ -76,22 +76,26 @@ type DeviceRepository interface {
 	// identity transaction may change of it; ErrNotFound when no presented
 	// device has that id.
 	SaveTries(ctx context.Context, id uuid.UUID, t Throttle) error
-	// LockOwn returns a current device of the transaction's household, by id,
-	// locked until the transaction ends, so that tries at its member's
-	// password made from a session (not a sign-in) are counted one after the
-	// other (household transaction); ErrNotFound when it is gone or removed.
-	LockOwn(ctx context.Context, id uuid.UUID) (Device, error)
+	// LockOwn returns a current device of the member, in the transaction's
+	// household, by id, locked until the transaction ends, so that tries at
+	// the member's password made from a session (not a sign-in) are counted
+	// one after the other (household transaction); ErrNotFound when it is
+	// gone, removed or another member's.
+	LockOwn(ctx context.Context, memberID, id uuid.UUID) (Device, error)
 	// SaveOwnTries writes the count of wrong tries of a current device of the
-	// transaction's household (household transaction); ErrNotFound when it is
-	// gone or removed.
-	SaveOwnTries(ctx context.Context, id uuid.UUID, t Throttle) error
+	// member (household transaction); ErrNotFound when it is gone, removed or
+	// another member's.
+	SaveOwnTries(ctx context.Context, memberID, id uuid.UUID, t Throttle) error
 	// Create makes a device for a member of the transaction's household
 	// (household transaction).
 	Create(ctx context.Context, d NewDevice) error
 	// Rotate gives the device a new marker hash and label, writes its last
-	// use and clears its count of wrong tries (household transaction);
-	// ErrNotFound when the device is not a current one of the household.
-	Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time) error
+	// use (household transaction); ErrNotFound when the device is not a
+	// current one of the household. Its count of wrong tries and its pause
+	// are cleared only when clearTries is true, which only a sign-in whose
+	// password was right asks for: a session replaced without a password
+	// keeps both.
+	Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser, system string, at time.Time, clearTries bool) error
 	// Current returns the member's devices last used after after, the one
 	// used longest ago first (household transaction).
 	Current(ctx context.Context, memberID uuid.UUID, after time.Time) ([]DeviceRef, error)

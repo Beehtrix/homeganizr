@@ -144,6 +144,14 @@ func guardEnders(phoneDevice uuid.UUID) map[string]func(t *testing.T, s appStack
 func TestARequestHeldWhileItsSessionEndsChangesNothing(t *testing.T) {
 	for _, req := range guardedRequests() {
 		for endName := range guardEnders(uuid.Nil) {
+			if req.name == "creating an agent token" && endName == "the device is removed" {
+				// Removing a device takes the member's row exclusively, as the
+				// creation of a token does: the two take turns, so a removal
+				// cannot end the session while the creation is held in the
+				// middle of its work. What the check does for the creation is
+				// shown by the other ender and by signing out everywhere else.
+				continue
+			}
 			t.Run(req.name+" while "+endName, func(t *testing.T) {
 				s, _, laptop, phone, phoneDevice := guardSetup(t, func() appStack { return newAppStack(t, proxiedConfig()) })
 				end := guardEnders(phoneDevice)[endName]
@@ -289,6 +297,7 @@ func TestTheSessionCheckNeverDeadlocksWithTheFlowsThatEndSessions(t *testing.T) 
 		phone := newBrowser()
 		require.Equal(t, http.StatusOK, s.signInAs(t, phone, fmt.Sprintf("198.51.100.%d", 170+round), "ada@example.com", testPassword).Code)
 		phoneDevice := s.deviceIDOf(t, phone)
+		adaDevice := s.deviceIDOf(t, ada)
 
 		type call struct {
 			name string
@@ -316,6 +325,9 @@ func TestTheSessionCheckNeverDeadlocksWithTheFlowsThatEndSessions(t *testing.T) 
 			{"ada removes the phone's device", func() *httptest.ResponseRecorder {
 				return s.asBrowser(t, ada, http.MethodDelete, "/api/v1/devices/"+phoneDevice.String(), "")
 			}},
+			{"the phone removes ada's other device, crossing the removal above", func() *httptest.ResponseRecorder {
+				return s.asBrowser(t, phone.copyOf(), http.MethodDelete, "/api/v1/devices/"+adaDevice.String(), "")
+			}},
 			{"ada signs out everywhere else", func() *httptest.ResponseRecorder { return s.signOutOthers(t, ada.copyOf()) }},
 			{"ada signs in again", func() *httptest.ResponseRecorder {
 				return s.signInAs(t, newBrowser(), fmt.Sprintf("198.51.100.%d", 190+round), "ada@example.com", testPassword)
@@ -338,7 +350,7 @@ func TestTheSessionCheckNeverDeadlocksWithTheFlowsThatEndSessions(t *testing.T) 
 			})
 		}
 		wg.Add(1)
-		go func() { // the sweeps and a new password, meanwhile
+		go func() { // the sweeps, meanwhile
 			defer wg.Done()
 			<-start
 			_, _ = s.sweeper.Accounts.Sweep(t.Context())

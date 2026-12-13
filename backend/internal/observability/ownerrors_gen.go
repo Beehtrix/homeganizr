@@ -245,6 +245,7 @@ var ownFormats = []string{
 	"the occurrence is no longer open",
 	"the occurrence is not in the state the change needs",
 	"the occurrence's task was deleted",
+	"the password cannot be asked again: the service was built without the devices repository",
 	"the password is longer than 256 characters",
 	"the password is not the signed-in member's",
 	"the password is shorter than 10 characters",

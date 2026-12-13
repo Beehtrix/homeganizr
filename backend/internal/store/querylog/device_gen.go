@@ -102,9 +102,9 @@ func (r *DeviceRepository) Lock(ctx context.Context, ids []uuid.UUID) error {
 	return err
 }
 
-func (r *DeviceRepository) LockOwn(ctx context.Context, id uuid.UUID) (store.Device, error) {
+func (r *DeviceRepository) LockOwn(ctx context.Context, memberID uuid.UUID, id uuid.UUID) (store.Device, error) {
 	start := time.Now()
-	r0, err := r.next.LockOwn(ctx, id)
+	r0, err := r.next.LockOwn(ctx, memberID, id)
 	r.log.Observe(ctx, "device", "LockOwn", start, err)
 	return r0, err
 }
@@ -130,16 +130,16 @@ func (r *DeviceRepository) Remove(ctx context.Context, memberID uuid.UUID, id uu
 	return err
 }
 
-func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser string, system string, at time.Time) error {
+func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser string, system string, at time.Time, clearTries bool) error {
 	start := time.Now()
-	err := r.next.Rotate(ctx, id, markerHash, browser, system, at)
+	err := r.next.Rotate(ctx, id, markerHash, browser, system, at, clearTries)
 	r.log.Observe(ctx, "device", "Rotate", start, err)
 	return err
 }
 
-func (r *DeviceRepository) SaveOwnTries(ctx context.Context, id uuid.UUID, t store.Throttle) error {
+func (r *DeviceRepository) SaveOwnTries(ctx context.Context, memberID uuid.UUID, id uuid.UUID, t store.Throttle) error {
 	start := time.Now()
-	err := r.next.SaveOwnTries(ctx, id, t)
+	err := r.next.SaveOwnTries(ctx, memberID, id, t)
 	r.log.Observe(ctx, "device", "SaveOwnTries", start, err)
 	return err
 }

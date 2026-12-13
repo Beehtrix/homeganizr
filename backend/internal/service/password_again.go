@@ -17,6 +17,12 @@ import (
 // The request creates and sends nothing, and the member stays signed in.
 var ErrWrongPassword = errors.New("the password is not the signed-in member's")
 
+// errNoDevices: the service was built without the devices repository, which
+// is where a password try is counted. The password is then not checked at
+// all: unlimited tries are never an option, so this is a refusal that
+// answers as a server error and says so in the log.
+var errNoDevices = errors.New("the password cannot be asked again: the service was built without the devices repository")
+
 // ConfirmPassword asks the signed-in member for their own current password
 // again (docs/product.md, "Devices", "The password, asked again"). Two
 // operations ask for it, because each opens a way into the household that
@@ -33,7 +39,12 @@ var ErrWrongPassword = errors.New("the password is not the signed-in member's")
 // and under the row's lock, so tries sent together cannot exceed the ladder;
 // one made during a pause is refused without being hashed; hashing is
 // admitted through the same queue (Passwords.AdmitRemembered); and a try
-// that never reached the check is given back. The work is bookkeeping
+// that the queue refused before the check is given back (one whose hashing
+// then fails, a timeout in the queue, stays counted, as at sign-in). Only a
+// right password clears the count: replacing a session without one
+// (SignOutOthers) keeps it. The service must have the devices repository: a
+// service built without it refuses (errNoDevices), it never checks a
+// password with no count of tries. The work is bookkeeping
 // about the password, not an effect for the member, so what settles a try
 // is not held to the session being on; the counting is (it is a write of
 // the request's own transaction: a session that ended counts nothing).
@@ -51,16 +62,18 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 	if !ok || id.SessionKey == nil {
 		return errNotSignedIn
 	}
+	if s.Devices == nil {
+		return errNoDevices // never check a password with no count of tries
+	}
 	now := s.now()
 	var (
 		dev           store.Device
 		cred          store.Credential
-		counted       bool
 		retry         time.Duration
 		before, after store.Throttle
 	)
 	err := s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
-		counted, retry = false, 0 // a retried transaction starts afresh
+		retry = 0 // a retried transaction starts afresh
 		c, err := s.Credentials.GetByMember(ctx, id.MemberID)
 		if errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn // removed while this request was on its way
@@ -69,14 +82,11 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 			return err
 		}
 		cred = c
-		if s.Devices == nil {
-			return nil // nothing is remembered: a service built without the repository
-		}
 		deviceID, err := s.deviceOfSession(ctx, id.SessionKey, now)
 		if err != nil {
 			return err
 		}
-		d, err := s.Devices.LockOwn(ctx, deviceID)
+		d, err := s.Devices.LockOwn(ctx, id.MemberID, deviceID)
 		if errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn // the device was removed: so was the session
 		}
@@ -92,10 +102,10 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in tries paused",
 				slog.String(keyLimit, throttleDevice), slog.String(observability.KeyDeviceID, d.ID.String()), observability.Millis(keyPauseMS, wait))
 		}
-		if err := s.Devices.SaveOwnTries(ctx, d.ID, t); err != nil {
+		if err := s.Devices.SaveOwnTries(ctx, id.MemberID, d.ID, t); err != nil {
 			return err
 		}
-		dev, before, after, counted = d, d.Tries, t, true
+		dev, before, after = d, d.Tries, t
 		return nil
 	})
 	switch {
@@ -105,16 +115,6 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 		return err
 	}
 
-	if !counted {
-		okPassword, err := s.Passwords.Verify(ctx, password, cred.PasswordHash)
-		if err != nil {
-			return err
-		}
-		if !okPassword {
-			return ErrWrongPassword
-		}
-		return nil
-	}
 	// One try in flight per device on this instance, and no other cap of the
 	// hashing queue; a try the queue refuses never reaches the check, so it is
 	// given back.
@@ -124,7 +124,7 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "password hashing refused: a remembered device already has a try",
 				slog.String(keyLimit, hashingDevice), slog.Int(keyRefused, n))
 		}
-		if gerr := s.settleOwnDevice(ctx, dev.ID, before, after, false); gerr != nil {
+		if gerr := s.settleOwnDevice(ctx, id.MemberID, dev.ID, before, after, false); gerr != nil {
 			return gerr
 		}
 		return &TooManyError{Limit: LimitSignIn, RetryAfter: hashingRetryAfter}
@@ -140,7 +140,7 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 	// A right password starts the device's count again, as it does at sign-in.
 	// It runs even when the client has gone away; a failure is logged and
 	// fails nothing (the count then simply stays).
-	if err := s.settleOwnDevice(ctx, dev.ID, before, after, true); err != nil {
+	if err := s.settleOwnDevice(ctx, id.MemberID, dev.ID, before, after, true); err != nil {
 		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "password try not given back",
 			slog.String(observability.KeyMemberID, id.MemberID.String()), slog.String(observability.KeyDeviceID, dev.ID.String()), observability.Err(err))
 	}
@@ -174,11 +174,11 @@ func (s *AccountService) deviceOfSession(ctx context.Context, tokenHash []byte, 
 // when the password was right, the try alone is taken back when it never
 // reached the check), within settleTimeout and even when the client has gone
 // away. A device that is gone has nothing to give back.
-func (s *AccountService) settleOwnDevice(ctx context.Context, id uuid.UUID, before, after store.Throttle, right bool) error {
+func (s *AccountService) settleOwnDevice(ctx context.Context, memberID, id uuid.UUID, before, after store.Throttle, right bool) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	return s.HouseholdTx.Do(auth.WithoutSessionGuard(ctx), func(ctx context.Context) error {
-		d, err := s.Devices.LockOwn(ctx, id)
+		d, err := s.Devices.LockOwn(ctx, memberID, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
@@ -189,7 +189,7 @@ func (s *AccountService) settleOwnDevice(ctx context.Context, id uuid.UUID, befo
 		if right {
 			t = forgetTries(d.Tries)
 		}
-		err = s.Devices.SaveOwnTries(ctx, id, t)
+		err = s.Devices.SaveOwnTries(ctx, memberID, id, t)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
