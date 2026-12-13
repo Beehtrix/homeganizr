@@ -942,7 +942,10 @@ const sweepBatch = 1000
 // wrong try would start from zero anyway), a household-creation window that
 // is over. Each kind is deleted in its own transactions, the counters in
 // batches that pass over any a sign-in or a creation holds, so the sweep
-// never waits for one. serve runs it on a ticker (Sweeper); it logs nothing itself.
+// never waits for one. Expired sessions are passed over the same way when
+// another transaction holds them (a removal, a sign-out, a password reset,
+// a renewal), and a later run deletes any that are left. serve runs it on a
+// ticker (Sweeper); it logs nothing itself.
 func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 	now := s.now()
 	var r SweepResult

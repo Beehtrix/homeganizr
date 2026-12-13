@@ -9,7 +9,16 @@
 -- The sweep now takes the rows it can have, in one order, and leaves the rest
 -- for its next run: FOR UPDATE SKIP LOCKED, ordered by the primary key, then a
 -- delete of exactly those rows. It never waits, so it can never be part of a
--- deadlock, and the sessions it skips are the ones a removal is deleting now.
+-- deadlock. A session it passes over is held by another transaction: a
+-- removal, a sign-out or a password reset, which deletes it when it commits,
+-- or a request renewing it. If that transaction rolls back instead, the next
+-- sweep deletes the session. A count of 0 can therefore mean that every
+-- expired session was held, not only that none had expired.
+--
+-- 00016_password_resets.sql says, in reset_member_password, that the session
+-- sweep waits for each expired session held. That is no longer so; the
+-- reset's way of taking a member's sessions all at once or not at all stays
+-- right, and the two still cannot deadlock.
 
 -- Locking a row, as FOR UPDATE does, also needs an UPDATE policy that lets
 -- the row through, and forced row-level security binds the function's owner
