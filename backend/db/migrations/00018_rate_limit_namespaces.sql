@@ -6,9 +6,15 @@
 -- tell.
 --
 -- Rows that exist when this runs get the empty namespace, which no flow
--- counts against its ceiling: they stay harmless until the sweep removes them
--- (a counter lives at most about an hour) and count for nothing meanwhile.
--- Adding a column with a constant default rewrites nothing.
+-- counts against its ceiling: they count against no flow. One still in use
+-- keeps the empty namespace until its key has been quiet for a window (the
+-- upsert restarts a busy row in place, without changing its namespace); the
+-- rest are swept within about two sweep intervals. Their number is bounded by
+-- what the table held at the upgrade. Adding a column with a constant default
+-- rewrites nothing.
+--
+-- The DEFAULT '' is kept so that an instance of the previous version, which
+-- does not know the column, can still insert during a rolling deploy.
 --
 -- No grant changes: the application role holds SELECT and INSERT on the
 -- whole table (00003), so it reads and writes the new column, and UPDATE

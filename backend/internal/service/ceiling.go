@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -124,7 +125,7 @@ func (c *counterCeiling) reached(ctx context.Context, table, namespace string, n
 			c.mu.Unlock()
 			return false, err
 		}
-		t.rows, t.known, t.countedAt = n, true, now
+		t.rows, t.known, t.countedAt = maps.Clone(n), true, now
 	}
 	// While another caller recounts, the last count (0 before the first)
 	// stands.
@@ -152,7 +153,11 @@ func (c *counterCeiling) reached(ctx context.Context, table, namespace string, n
 func (c *counterCeiling) added(table, namespace string, n int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tables[table].rows[namespace] += n
+	t := c.tables[table]
+	if t.rows == nil {
+		t.rows = map[string]int64{}
+	}
+	t.rows[namespace] += n
 }
 
 // swept records that a sweep started at now: the next is due one interval

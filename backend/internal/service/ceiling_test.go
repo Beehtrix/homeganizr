@@ -140,3 +140,34 @@ func TestTheWarnLimiter(t *testing.T) {
 	assert.Equal(t, 3, w.note("a", at.Add(time.Minute)), "the two held back and this one")
 	assert.Equal(t, 0, w.note("a", at.Add(time.Minute+time.Second)))
 }
+
+// A count that returns no map and no error leaves the table empty: adding a
+// row afterwards must not panic.
+func TestTheCeilingToleratesACountWithoutAMap(t *testing.T) {
+	c := newCounterCeiling(3, time.Hour)
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	full, err := c.reached(t.Context(), tableRateLimits, LimitAgentTokens, at, func(context.Context) (map[string]int64, error) {
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.False(t, full)
+	require.NotPanics(t, func() { c.added(tableRateLimits, LimitAgentTokens, 3) })
+	full, err = c.reached(t.Context(), tableRateLimits, LimitAgentTokens, at.Add(time.Second), nil)
+	require.NoError(t, err)
+	assert.True(t, full)
+}
+
+// The ceiling keeps its own copy of what a count returned.
+func TestTheCeilingCopiesTheCount(t *testing.T) {
+	c := newCounterCeiling(3, time.Hour)
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	counted := map[string]int64{LimitAgentTokens: 1}
+	_, err := c.reached(t.Context(), tableRateLimits, LimitAgentTokens, at, func(context.Context) (map[string]int64, error) {
+		return counted, nil
+	})
+	require.NoError(t, err)
+	counted[LimitAgentTokens] = 99
+	full, err := c.reached(t.Context(), tableRateLimits, LimitAgentTokens, at.Add(time.Second), nil)
+	require.NoError(t, err)
+	assert.False(t, full)
+}
