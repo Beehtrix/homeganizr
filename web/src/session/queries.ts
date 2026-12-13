@@ -494,6 +494,37 @@ export function useAcceptInvite() {
   );
 }
 
+/**
+ * Asks for a password-reset link (requestPasswordReset). The answer is the same whatever the email (202, no body); a
+ * refusal (invalid email, wait note) is the server's own words, anything else a plain failure.
+ */
+export function useRequestPasswordReset() {
+  return useHouseholdCredentialMutation(async (body: components["schemas"]["PasswordResetRequest"]) => {
+    const res = await api.POST("/api/v1/password-reset-requests", { body });
+    if (res.response.status !== 202) throw serverError(res.error, res.response.status);
+  });
+}
+
+/**
+ * Chooses a new password with a reset link (resetPassword) and starts the member's session through the same barriers
+ * as sign-in. A link the server cannot use answers 410: that is `null` (the screen says so), not an error. A browser
+ * that is already signed in is refused as the server would (409, `password_reset_already_signed_in`) without a request.
+ */
+export function useResetPassword() {
+  const queryClient = useQueryClient();
+  return useHouseholdCredentialMutation(
+    async (body: components["schemas"]["PasswordResetCompletion"]) => {
+      await afterSignOut(queryClient);
+      if (queryClient.getQueryData<Me | null>(sessionKeys.me)) throw new ServerMessage("", 409, "password_reset_already_signed_in");
+      const res = await api.POST("/api/v1/password-resets", { body });
+      return res.response.status === 410 ? null : ensureOk(res);
+    },
+    (me) => {
+      if (me) startSession(queryClient, me);
+    },
+  );
+}
+
 export const signOutMutation = (queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: sessionMutationKeys.signOut,

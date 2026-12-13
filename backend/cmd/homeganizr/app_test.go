@@ -54,6 +54,10 @@ func appConfig(httpCfg config.HTTPConfig) config.Config {
 		Rooms:      config.RoomsConfig{WriteRatePerMinute: 6000, WriteBurst: 1000},
 		Tasks:      config.TasksConfig{WriteRatePerMinute: 6000, WriteBurst: 1000, UndoWindow: service.DefaultUndoWindow, RollForwardInterval: time.Minute},
 		Invites:    config.InvitesConfig{Lifetime: 7 * 24 * time.Hour, HouseholdMailLimit: 20},
+		PasswordResets: config.PasswordResetsConfig{
+			Lifetime: service.DefaultPasswordResetLifetime, RequestLimit: service.DefaultPasswordResetRequestLimit,
+			RequestNetworkLimit: service.DefaultPasswordResetRequestNetworkLimit, RecipientLimit: service.DefaultPasswordResetRecipientLimit,
+		},
 		AgentTokens: config.AgentTokensConfig{
 			FailureLimit: service.DefaultAgentTokenFailureLimit, FailureNetworkLimit: service.DefaultAgentTokenFailureNetworkLimit,
 			WriteRatePerMinute: 6000, WriteBurst: 1000, CreationLimit: service.DefaultAgentTokenCreationLimit,
@@ -74,11 +78,13 @@ type appStack struct {
 	stack
 	clock   *clock
 	mailbox capturedMail
-	// admin is a pool of the migration role, which sees every row, for
-	// checking what the app wrote.
-	admin *pgxpool.Pool
-	pool  *pgxpool.Pool
-	hub   *events.Hub
+	// superuser is a pool of the bootstrap superuser, which skips row-level
+	// security and so sees every row, for seeding and checking what the app
+	// wrote. It is not the migration role: that one is a plain owner, bound
+	// by the policies (testdb).
+	superuser *pgxpool.Pool
+	pool      *pgxpool.Pool
+	hub       *events.Hub
 	// sweeper is the sweep serve runs on a ticker; tests call it directly.
 	sweeper service.Sweeper
 	// rollForwarder is the roll-forward job serve runs on a ticker; tests
@@ -127,7 +133,14 @@ func newAppStackHashing(t *testing.T, cfg config.Config, hashing func(int, int, 
 
 func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, int, int) service.PasswordConfig, mailbox capturedMail) appStack {
 	t.Helper()
-	adminURL, appURL := testdb.Migrated(t)
+	return newAppStackSending(t, cfg, hashing, mailbox, mailbox)
+}
+
+// newAppStackSending is the app stack whose delivery worker sends through
+// sender; mailbox is what the stack's tests read (sender may deliver to it).
+func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, int) service.PasswordConfig, mailbox capturedMail, sender service.ConfirmationSender) appStack {
+	t.Helper()
+	ownerURL, appURL := testdb.Migrated(t)
 	logger, rec := logtest.New(t)
 	ctx := observability.WithLogger(t.Context(), logger)
 	// Eight connections, unless the configuration names a size.
@@ -142,11 +155,11 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 	t.Cleanup(pool.Close)
 	require.NoError(t, postgres.CheckApplicationRole(ctx, pool), "the stack runs as the application role")
 	// Four connections: a test may hold two rows and still look around.
-	admin, err := postgres.NewPool(ctx, adminURL, postgres.PoolConfig{
+	superuser, err := postgres.NewPool(ctx, testdb.SuperuserURL(t, ownerURL), postgres.PoolConfig{
 		MaxConns: 4, MaxConnLifetime: time.Hour, StatementTimeout: 10 * time.Second, IdleInTransactionTimeout: 10 * time.Second,
 	})
 	require.NoError(t, err)
-	t.Cleanup(admin.Close)
+	t.Cleanup(superuser.Close)
 
 	c := &clock{t: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}
 	m := observability.NewMetrics()
@@ -155,7 +168,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 	a, err := wireApp(ctx, wiring{
 		pool: pool, health: p, cfg: cfg, reg: m.Registerer(), version: "t", now: c.Now, hashing: hashing,
 		liveChecks: checks.Ticker, livePings: pings.Ticker,
-		confirmationSender: mailbox, publicOrigin: "https://web.example.test",
+		confirmationSender: sender, publicOrigin: "https://web.example.test",
 	})
 	require.NoError(t, err)
 	mailCtx, stopMail := context.WithCancel(ctx)
@@ -189,7 +202,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 	return appStack{
 		stack:         stack{public: newPublicHandler(apiHandler, srv, m, cfg.HTTP, logger, a.clients), metrics: m, pinger: p, logs: rec},
 		clock:         c,
-		admin:         admin,
+		superuser:     superuser,
 		pool:          pool,
 		hub:           a.hub,
 		sweeper:       a.sweeper,
@@ -206,7 +219,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 			other, err := wireApp(ctx, wiring{
 				pool: pool, health: &pinger{}, cfg: cfg, reg: observability.NewMetrics().Registerer(), version: "t", now: c.Now, hashing: hashing,
 				liveChecks: eventstest.NewTicks().Ticker, livePings: eventstest.NewTicks().Ticker,
-				confirmationSender: mailbox, publicOrigin: "https://web.example.test",
+				confirmationSender: sender, publicOrigin: "https://web.example.test",
 			})
 			require.NoError(t, err)
 			return other.rollForwarder
@@ -252,7 +265,7 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 func (s appStack) rows(t *testing.T, table string) int {
 	t.Helper()
 	var n int
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n))
 	return n
 }
 

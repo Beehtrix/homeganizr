@@ -68,6 +68,23 @@ func (r *CredentialRepository) GetByMember(ctx context.Context, memberID uuid.UU
 	return store.Credential{MemberID: c.MemberID, HouseholdID: c.HouseholdID, Email: c.Email, PasswordHash: *c.PasswordHash}, nil
 }
 
+func (r *CredentialRepository) HoldVerifier(ctx context.Context, memberID uuid.UUID, passwordHash string) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	held, err := q.HoldCredentialVerifier(ctx, gen.HoldCredentialVerifierParams{
+		HouseholdID: household, MemberID: memberID, PasswordHash: passwordHash,
+	})
+	if err != nil {
+		return err
+	}
+	if !held {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 // SessionRepository stores sessions.
 type SessionRepository struct{}
 

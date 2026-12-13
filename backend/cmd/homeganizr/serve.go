@@ -358,6 +358,16 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		func(r store.PendingConfirmationRepository) store.PendingConfirmationRepository {
 			return cache.NewPendingConfirmationRepository(r)
 		})
+	passwordResets := wire(c, store.PasswordResetRepository(postgres.NewPasswordResetRepository()),
+		func(r store.PasswordResetRepository, l querylog.QueryLog) store.PasswordResetRepository {
+			return querylog.NewPasswordResetRepository(r, l)
+		},
+		func(r store.PasswordResetRepository, g prometheus.Registerer) store.PasswordResetRepository {
+			return querymetrics.NewPasswordResetRepository(r, g)
+		},
+		func(r store.PasswordResetRepository) store.PasswordResetRepository {
+			return cache.NewPasswordResetRepository(r)
+		})
 	agentTokens := wire(c, store.AgentTokenRepository(postgres.NewAgentTokenRepository()),
 		func(r store.AgentTokenRepository, l querylog.QueryLog) store.AgentTokenRepository {
 			return querylog.NewAgentTokenRepository(r, l)
@@ -391,7 +401,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		Sessions: sessions, Throttles: throttles, RateLimits: rateLimits,
 		HouseholdTx: householdTx, IdentityTx: postgres.NewIdentityTransactor(pool),
 		Passwords: passwords, Now: now, Events: hub,
-		PendingConfirmations: pending, ConfirmationTx: householdTx,
+		PendingConfirmations: pending, ConfirmationTx: householdTx, PasswordResets: passwordResets,
 	}, service.AccountConfig{
 		CreationOpen:         cfg.Households.CreationOpen,
 		CreationLimit:        cfg.Households.CreationLimit,
@@ -423,6 +433,10 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 	membership := service.NewMembershipService(accounts, confirmations, invites, tasks, householdTx, hub, service.MembershipConfig{
 		InviteLifetime: cfg.Invites.Lifetime, HouseholdMailLimit: cfg.Invites.HouseholdMailLimit,
 	})
+	resets := service.NewPasswordResetService(accounts, confirmations, passwordResets, householdTx, service.PasswordResetConfig{
+		Lifetime: cfg.PasswordResets.Lifetime, RequestLimit: cfg.PasswordResets.RequestLimit,
+		RequestNetworkLimit: cfg.PasswordResets.RequestNetworkLimit, RecipientLimit: cfg.PasswordResets.RecipientLimit,
+	})
 	agents := service.NewAgentService(accounts, agentTokens,
 		service.NewMemberLimiter(cfg.AgentTokens.WriteRatePerMinute, cfg.AgentTokens.WriteBurst, now),
 		service.AgentConfig{
@@ -432,7 +446,8 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 	return app{
 		handler: handler.New(service.NewHealthService(health, w.version), schedules, accounts, cookie).
 			WithLive(hub).WithRooms(roomService).WithTasks(taskService).WithMembers(memberService).
-			WithConfirmations(confirmations).WithMembership(membership).WithAgents(agents).WithHouseholds(householdService),
+			WithConfirmations(confirmations).WithMembership(membership).WithAgents(agents).WithHouseholds(householdService).
+			WithPasswordResets(resets),
 		confirmations: confirmations,
 		auth: apiAuth{
 			authenticator: service.Authenticator{Sessions: accounts, Tokens: agents},

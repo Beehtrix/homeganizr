@@ -195,6 +195,7 @@ const (
 	ErrorTooManyRequests           MessageID = "error.too_many_requests.wait"
 	ErrorInvalidNameBlank          MessageID = "error.invalid_name.blank"
 	ErrorInvalidNameCharacters     MessageID = "error.invalid_name.characters"
+	ErrorInvalidNameTooLong        MessageID = "error.invalid_name.too_long"
 	ErrorInvalidEmailShape         MessageID = "error.invalid_email.shape"
 	ErrorInvalidRoomNameBlank      MessageID = "error.invalid_name.room_blank"
 	ErrorInvalidRoomNameCharacters MessageID = "error.invalid_name.room_characters"
@@ -338,6 +339,19 @@ const (
 	MailInviteBody                MessageID = "mail.invite.body"
 	MailInviteLink                MessageID = "mail.invite.link"
 	MailInviteExistingAccountBody MessageID = "mail.invite_existing_account.body"
+)
+
+// Forgotten password.
+const (
+	ErrorPasswordResetLink     MessageID = "error.password_reset.link_unusable"
+	ErrorPasswordResetSignedIn MessageID = "error.password_reset.already_signed_in"
+	ErrorPasswordResetDelivery MessageID = "error.password_reset.delivery_unavailable"
+	ErrorPasswordResetTooMany  MessageID = "error.too_many_requests.password_reset"
+
+	MailPasswordResetSubject     MessageID = "mail.password_reset.subject"
+	MailPasswordResetBodyHours   MessageID = "mail.password_reset.body_hours"
+	MailPasswordResetBodyMinutes MessageID = "mail.password_reset.body_minutes"
+	MailPasswordResetLink        MessageID = "mail.password_reset.link"
 )
 
 // Agent access: access tokens, the household's limits, and the agent

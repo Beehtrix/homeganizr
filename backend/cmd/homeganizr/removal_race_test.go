@@ -19,7 +19,7 @@ import (
 func (s appStack) removeDuring(t *testing.T, household, member string, write func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx := t.Context()
-	tx, err := s.admin.Begin(ctx)
+	tx, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('homeganizr.tasks:' || $1::text, 0))`, household)
@@ -35,7 +35,7 @@ func (s appStack) removeDuring(t *testing.T, household, member string, write fun
 	go func() { answer <- write() }()
 	require.Eventually(t, func() bool {
 		var waiting int
-		err := s.admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+		err := s.superuser.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting)
 		return err == nil && waiting > 0
 	}, 5*time.Second, 5*time.Millisecond, "the write waits for the removal")
@@ -82,7 +82,7 @@ func TestWritesRacingTheRemovalOfAMember(t *testing.T) {
 	noRowNamesKim := func(t *testing.T, r race) {
 		t.Helper()
 		var n int
-		require.NoError(t, r.s.admin.QueryRow(t.Context(),
+		require.NoError(t, r.s.superuser.QueryRow(t.Context(),
 			`SELECT (SELECT count(*) FROM occurrences WHERE acted_by = $1) + (SELECT count(*) FROM tasks WHERE assignee_id = $1)
 			 + (SELECT count(*) FROM sessions WHERE member_id = $1)`, r.kimID).Scan(&n))
 		assert.Zero(t, n)
@@ -187,7 +187,7 @@ func TestTheRemovalWaitsForATaskWriteInProgress(t *testing.T) {
 			tasksAPI{s, kimCookie}.create(t, taskBody(t, "Kim's", "noDate", "", map[string]any{"assignee_id": kimID}))
 
 			ctx := t.Context()
-			tx, err := s.admin.Begin(ctx)
+			tx, err := s.superuser.Begin(ctx)
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback(ctx) }()
 			args := []any{household}
@@ -201,7 +201,7 @@ func TestTheRemovalWaitsForATaskWriteInProgress(t *testing.T) {
 			go func() { answer <- ada.do(t, http.MethodDelete, "/api/v1/members/"+kimID, "") }()
 			require.Eventually(t, func() bool {
 				var waiting int
-				err := s.admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+				err := s.superuser.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
 					WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting)
 				return err == nil && waiting > 0
 			}, 5*time.Second, 5*time.Millisecond, "the removal waits")
@@ -241,7 +241,7 @@ func TestTheRemovalLeavesTheTasksTheMemberOnlyActedOn(t *testing.T) {
 	require.Equal(t, http.StatusOK, kim.do(t, http.MethodPost, occurrencePath(open, "complete"), "").Code)
 
 	ctx := t.Context()
-	tx, err := s.admin.Begin(ctx)
+	tx, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, task.ID)
@@ -251,7 +251,7 @@ func TestTheRemovalLeavesTheTasksTheMemberOnlyActedOn(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.NoError(t, tx.Commit(ctx))
 	var actedBy *string
-	require.NoError(t, s.admin.QueryRow(ctx, `SELECT acted_by::text FROM occurrences WHERE id = $1`, open).Scan(&actedBy))
+	require.NoError(t, s.superuser.QueryRow(ctx, `SELECT acted_by::text FROM occurrences WHERE id = $1`, open).Scan(&actedBy))
 	assert.Nil(t, actedBy, "what Kim did stays recorded, naming nobody")
 }
 
@@ -297,7 +297,7 @@ func TestRepeatingTaskWritesRacingTheRemovalOfAMember(t *testing.T) {
 	noRowNamesKim := func(t *testing.T, r race) {
 		t.Helper()
 		var n int
-		require.NoError(t, r.s.admin.QueryRow(t.Context(),
+		require.NoError(t, r.s.superuser.QueryRow(t.Context(),
 			`SELECT (SELECT count(*) FROM occurrences WHERE acted_by = $1) + (SELECT count(*) FROM tasks WHERE assignee_id = $1)
 			 + (SELECT count(*) FROM sessions WHERE member_id = $1)`, r.kimID).Scan(&n))
 		assert.Zero(t, n)

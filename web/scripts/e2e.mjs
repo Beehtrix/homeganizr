@@ -1,7 +1,20 @@
 // Runs the Playwright specs against a scratch database and cache (scripts/scratch.mjs): created and migrated first,
 // dropped at the end, whatever the result. Arguments go on to `playwright test`.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createScratch } from "./scratch.mjs";
+
+// The backend is built once, here, and playwright.config.ts starts the binary for both servers. Built at the start of
+// every run (Go's build cache makes that quick), so the binary is never older than the source. bin/ is git-ignored.
+// The version is what the live-version spec expects from the first server; the second one is only read for household creation.
+const build = spawnSync(
+  "go",
+  ["build", "-ldflags", "-X main.version=v1.1.0", "-o", "../bin/homeganizr-e2e", "./cmd/homeganizr"],
+  { cwd: new URL("../../backend/", import.meta.url).pathname, stdio: "inherit" },
+);
+if (build.status !== 0) {
+  console.error("e2e: building the backend failed");
+  process.exit(build.status ?? 1);
+}
 
 const scratch = await createScratch("homeganizr_e2e");
 let child;

@@ -4,23 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"io"
-	"net/url"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/homeganizr/homeganizr/backend/internal/logtest"
 	"github.com/homeganizr/homeganizr/backend/internal/lookup"
-	"github.com/homeganizr/homeganizr/backend/internal/migrate"
-	"github.com/homeganizr/homeganizr/backend/internal/observability"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 	"github.com/homeganizr/homeganizr/backend/internal/tenant"
-	"github.com/homeganizr/homeganizr/backend/internal/testdb"
 )
 
 func confirmationHash(label string) []byte {
@@ -80,7 +73,7 @@ func TestPendingConfirmationIdentityScope(t *testing.T) {
 		require.NoError(t, err)
 		assert.Zero(t, tag.RowsAffected(), "read proof cannot claim in an identity transaction")
 		// A read has no row lock, even while the identity transaction is open.
-		_, err = d.admin.Exec(ctx, `SELECT token_hash FROM pending_household_confirmations WHERE token_hash = $1 FOR UPDATE NOWAIT`, first)
+		_, err = d.superuser.Exec(ctx, `SELECT token_hash FROM pending_household_confirmations WHERE token_hash = $1 FOR UPDATE NOWAIT`, first)
 		return err
 	}))
 	require.ErrorIs(t, d.inIdentityPresenting(t, lookup.WithEmail(ctx, details.Email), func(ctx context.Context) error {
@@ -201,9 +194,9 @@ func TestPendingConfirmationCompletesAtomically(t *testing.T) {
 	rollback := errors.New("roll back after writing session")
 	require.ErrorIs(t, completePending(ctx, d, first, details, func() error { return rollback }), rollback)
 	for _, table := range []string{"households", "members", "credentials", "sessions"} {
-		assert.Zero(t, count(t, ctx, d.admin, "SELECT count(*) FROM "+table), table)
+		assert.Zero(t, count(t, ctx, d.superuser, "SELECT count(*) FROM "+table), table)
 	}
-	assert.Equal(t, 2, count(t, ctx, d.admin, `SELECT count(*) FROM pending_household_confirmations`))
+	assert.Equal(t, 2, count(t, ctx, d.superuser, `SELECT count(*) FROM pending_household_confirmations`))
 
 	claimed := make(chan struct{})
 	allowCommit := make(chan struct{})
@@ -232,7 +225,7 @@ func TestPendingConfirmationCompletesAtomically(t *testing.T) {
 	}()
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		var waiting bool
-		err := d.admin.QueryRow(ctx, `SELECT EXISTS (
+		err := d.superuser.QueryRow(ctx, `SELECT EXISTS (
 			SELECT 1 FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock'
 				AND query LIKE '-- name: ClaimPendingConfirmation%'
@@ -248,50 +241,13 @@ func TestPendingConfirmationCompletesAtomically(t *testing.T) {
 	// credential. Its claim rolls back with the second household.
 	require.ErrorIs(t, completePending(ctx, d, second, signupDetails("Second"), func() error { return nil }), store.ErrEmailInUse)
 	for _, table := range []string{"households", "members", "credentials", "sessions"} {
-		assert.Equal(t, 1, count(t, ctx, d.admin, "SELECT count(*) FROM "+table), table)
+		assert.Equal(t, 1, count(t, ctx, d.superuser, "SELECT count(*) FROM "+table), table)
 	}
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM pending_household_confirmations WHERE token_hash = $1`, second))
-}
-
-// Run the migrations as an owner that is subject to forced RLS. The
-// sweeper must succeed through its own policies, as it would in production.
-func confirmationSweepDB(t *testing.T) tenancyDB {
-	t.Helper()
-	ctx := observability.WithLogger(t.Context(), logtest.Discard())
-	adminURL := testdb.New(t)
-	appURL := testdb.AppURL(t, adminURL)
-	admin, err := NewPool(ctx, adminURL, testPoolCfg)
-	require.NoError(t, err)
-	t.Cleanup(admin.Close)
-
-	role := "hz_test_role_" + uuid.NewString()
-	ident := pgx.Identifier{role}.Sanitize()
-	_, err = admin.Exec(ctx, "CREATE ROLE "+ident+" NOLOGIN NOSUPERUSER NOBYPASSRLS")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		ctx := context.WithoutCancel(ctx)
-		_, err := admin.Exec(ctx, "DROP OWNED BY "+ident)
-		assert.NoError(t, err)
-		_, err = admin.Exec(ctx, "DROP ROLE "+ident)
-		assert.NoError(t, err)
-	})
-	_, err = admin.Exec(ctx, "GRANT CREATE, USAGE ON SCHEMA public TO "+ident+" WITH GRANT OPTION")
-	require.NoError(t, err)
-	ownerURL, err := url.Parse(adminURL)
-	require.NoError(t, err)
-	params := ownerURL.Query()
-	params.Set("role", role)
-	ownerURL.RawQuery = params.Encode()
-	require.NoError(t, migrate.Run(ctx, migrate.Config{DatabaseURL: ownerURL.String(), AppRole: testdb.AppRole()}, migrate.Up, io.Discard))
-
-	app, err := NewPool(ctx, appURL, testPoolCfg)
-	require.NoError(t, err)
-	t.Cleanup(app.Close)
-	return tenancyDB{adminURL: adminURL, appURL: appURL, admin: admin, app: app}
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM pending_household_confirmations WHERE token_hash = $1`, second))
 }
 
 func TestExpiredConfirmationsAreHiddenAndSweptInBoundedBatches(t *testing.T) {
-	d := confirmationSweepDB(t)
+	d := newTenancyDB(t)
 	ctx := t.Context()
 	repo := NewPendingConfirmationRepository()
 	live, expired := confirmationHash("live"), confirmationHash("expired")
@@ -303,7 +259,7 @@ func TestExpiredConfirmationsAreHiddenAndSweptInBoundedBatches(t *testing.T) {
 		_, err := repo.Get(ctx, expired)
 		return err
 	}))
-	_, err := d.admin.Exec(ctx, `UPDATE pending_household_confirmations
+	_, err := d.superuser.Exec(ctx, `UPDATE pending_household_confirmations
 		SET created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1`, expired)
 	require.NoError(t, err)
 	require.ErrorIs(t, d.inIdentityPresenting(t, proof, func(ctx context.Context) error {
@@ -312,14 +268,14 @@ func TestExpiredConfirmationsAreHiddenAndSweptInBoundedBatches(t *testing.T) {
 	}), store.ErrNotFound)
 	require.ErrorIs(t, completePending(ctx, d, expired, signupDetails("Expired"), func() error { return nil }), store.ErrNotFound)
 
-	_, err = d.admin.Exec(ctx, `INSERT INTO pending_household_confirmations
+	_, err = d.superuser.Exec(ctx, `INSERT INTO pending_household_confirmations
 		(token_hash, email, name, password_hash, language, time_zone, created_at, expires_at)
 		SELECT sha256(convert_to(i::text, 'UTF8')), 'expired@example.com', 'Expired', '$argon2id$fixture', 'en', 'UTC',
 			now() - interval '25 hours', now() - interval '1 hour'
 		FROM generate_series(1, 1001) AS i`)
 	require.NoError(t, err)
 
-	lock, err := d.admin.Begin(ctx)
+	lock, err := d.superuser.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lock.Rollback(context.WithoutCancel(ctx)) })
 	_, err = lock.Exec(ctx, `SELECT token_hash FROM pending_household_confirmations WHERE token_hash = $1 FOR UPDATE`, expired)
@@ -337,13 +293,13 @@ func TestExpiredConfirmationsAreHiddenAndSweptInBoundedBatches(t *testing.T) {
 	require.NoError(t, lock.Rollback(ctx))
 	sweep(1)
 	sweep(0)
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM pending_household_confirmations WHERE token_hash = $1`, live))
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM pending_household_confirmations WHERE token_hash = $1`, live))
 }
 
 func TestPendingConfirmationGrants(t *testing.T) {
 	d := newTenancyDB(t)
 	ctx := t.Context()
-	assert.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM pg_class
+	assert.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM pg_class
 		WHERE oid = 'pending_household_confirmations'::regclass AND relrowsecurity AND relforcerowsecurity`))
 	for _, sql := range []string{
 		`ALTER TABLE pending_household_confirmations NO FORCE ROW LEVEL SECURITY`,

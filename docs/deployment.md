@@ -1,28 +1,45 @@
 # Homeganizr — deployment
 
-Status: the two-user database setup and SMTP configuration described here are built. No hosting target is chosen yet.
+Status: the database roles and SMTP configuration described here are built, and the tests run against the same roles. No hosting target is chosen yet.
 
 ## Database users
 
-Use PostgreSQL 15 or later and create the database with UTF-8 encoding. The commands enforce the minimum version. The operator is responsible for the encoding. Use two database roles.
+Use PostgreSQL 15 or later and create the database with UTF-8 encoding. The commands enforce the minimum version. The operator is responsible for the encoding. Use two database roles, neither of them a superuser.
 
 | User | Used by | Must be |
 |---|---|---|
-| Migration user | `homeganizr migrate` only | The owner of the database's tables. May be the database's admin user. |
+| Migration user | `homeganizr migrate` only | The owner of the database, and so of its `public` schema and of every table and function the migrations create. **Recommended: not a superuser and without the right to bypass row-level security** (owner's decision, 2026-12-12). It needs no other privilege: no migration creates an extension or a role. |
 | Application user | `homeganizr serve` | An ordinary user: **not** a superuser, **not** the owner of the database, of a schema or of any table, without the right to bypass row-level security, to create roles or databases, to replicate, or to create objects in the database or its schemas, and not a member of PostgreSQL's built-in all-data, maintenance, monitoring or server-file roles. |
 
 Forced row-level security filters household data, including in queries run by a table owner. Superusers and roles with `BYPASSRLS` bypass that policy. An owner can change the policy itself. `serve` checks the application role and refuses privileges that would let it undermine isolation. See [[tenancy#Households and tenancy]].
 
-### Who creates the application user
+### Why the migration user should not be a superuser
 
-- **Development (Docker):** an init script creates it automatically the first time the database container starts. Nothing to do.
-- **Everywhere else:** the operator creates it by hand, once, before the first `homeganizr migrate`. Migrations do not create it. They grant it its rights on each table, and stop with a clear message if it does not exist.
+The migrations create functions that run with their owner's rights. Some of them rely on policies written for the owner: the clean-up of expired sessions, confirmations and password reset links, the search for households whose tasks need rolling forward, and the functions that create, use and retire password reset links and remove a member ([[tenancy#The roles in tests and development]] has the list). When the owner is an ordinary role, PostgreSQL applies those policies, and the functions can do exactly what they allow. When the owner is a superuser, PostgreSQL skips every policy, and a mistake in one goes unnoticed.
 
-### Creating it by hand
+**This is the setup the tests run against.** Every test database, on a developer's machine and in CI, belongs to a migration user that is not a superuser, and is migrated by it ([[tenancy#The roles in tests and development]]). A deployment that follows the recommendation runs what was tested. A deployment whose migration user is a superuser runs a combination no test covers: it works today, since the policies are in place, but nothing would show a policy that is missing there.
 
-Run as the database admin, replacing the name, password and database name with your own:
+### Who creates the users
+
+- **Development (Docker):** an init script creates both users and gives the database to the migration user the first time the database container starts. `mise run db:up` repeats both steps on every start, so an older database follows; see [[development#Database roles]]. Nothing to do.
+- **Everywhere else:** the operator creates both by hand, once, before the first `homeganizr migrate`. Migrations create no role. They grant the application user its rights on each table, and stop with a clear message if it does not exist.
+
+### Creating them by hand
+
+Run as the database admin, replacing the names, passwords and database name with your own. The admin is needed for these statements only:
 
 ```sql
+CREATE ROLE homeganizr_owner
+  LOGIN
+  NOSUPERUSER
+  NOCREATEDB
+  NOCREATEROLE
+  NOBYPASSRLS
+  NOREPLICATION
+  PASSWORD 'choose-a-strong-password';
+
+CREATE DATABASE homeganizr OWNER homeganizr_owner ENCODING 'UTF8';
+
 CREATE ROLE homeganizr_app
   LOGIN
   NOSUPERUSER
@@ -39,7 +56,7 @@ Then give each command its own connection:
 
 | Setting | Value |
 |---|---|
-| `HOMEGANIZR_MIGRATE_DATABASE_URL` | Connection string of the migration user |
+| `HOMEGANIZR_MIGRATE_DATABASE_URL` | Connection string of the migration user. Not the admin's. |
 | `HOMEGANIZR_DATABASE_URL` | Connection string of the application user |
 | `HOMEGANIZR_MIGRATE_APP_ROLE` | The application user's name, if it is not `homeganizr_app`. Migrations grant this user its rights. |
 
@@ -53,9 +70,24 @@ SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication FROM p
 
 `homeganizr serve` checks more than this query and refuses to start if its user breaks any rule in the table above, or if the server is older than PostgreSQL 15.
 
+Run as the migration user, the same query should return `f` in every column too. `homeganizr migrate` does not check this: a superuser still works, it is only not what the tests cover.
+
+### A database that already belongs to a superuser
+
+A deployment migrated by the admin user keeps working. To move it to an ordinary migration user, back the database up, stop `serve`, and as the admin:
+
+1. Create the migration user as above. Start the admin's session with `SET search_path = pg_catalog, pg_temp;`, so that nothing in `public` can stand in for a built-in function while the admin is connected, and write every name in steps 2 and 3 with its schema (`public.tasks`): with that search path a bare table name is not found.
+2. Give it the database, the `public` schema, and every table, sequence, function and type in that schema (`ALTER … OWNER TO`). Do not use `REASSIGN OWNED`: the admin also owns the server's own databases.
+3. Re-point the policies that name the admin. The policies for the owner's functions were created `TO CURRENT_USER`, and PostgreSQL stored the role that ran the migration, so each must be changed with `ALTER POLICY … TO` the new user. `SELECT policyname, tablename, roles FROM pg_policies` lists them.
+4. Point `HOMEGANIZR_MIGRATE_DATABASE_URL` at the new user and run `homeganizr migrate status`.
+
+From then on, do not change rows in that database as the admin. A trigger belongs to the table's owner but runs with the rights of whoever writes the row, so the admin's write would run the migration user's code as a superuser, whatever the search path. Make manual data changes as the migration user or with a role kept for that.
+
+`ops/postgres/handover.sql` does steps 2 and 3 in one transaction for the development database, reading the objects from the catalog. It is written for development and is run there on every start; read it before using it elsewhere. [[development#Database roles]] lists what it moves and what it leaves. Everything the migrations create is among what it moves.
+
 ## Mail server
 
-`homeganizr serve` requires a mail server for [[product#Joining and signing in|email confirmation]]. It checks the settings at startup and names those that need attention. Database migrations can run before mail is configured.
+`homeganizr serve` requires a mail server for [[product#Joining and signing in|email confirmation]], invites and [[product#Forgotten password|password reset links]]. It checks the settings at startup and names those that need attention. Database migrations can run before mail is configured.
 
 | Setting | Required value or default |
 |---|---|
@@ -81,14 +113,15 @@ For development, `mise run db:up` starts Mailpit alongside PostgreSQL and Valkey
 | Who may create a household | Anyone who reaches the app, by default. Set `HOMEGANIZR_HOUSEHOLDS_CREATION_OPEN=false` once your household exists if the app is reachable from the internet. `HOMEGANIZR_HOUSEHOLDS_CREATION_LIMIT` (5) and `HOMEGANIZR_HOUSEHOLDS_CREATION_WINDOW` (1h) limit confirmation email requests per network address, `HOMEGANIZR_HOUSEHOLDS_CREATION_NETWORK_LIMIT` (50) per IPv6 /48. |
 | On the public internet | Put rate limiting in front of the app. Its own limits slow guessing, but a flood from many addresses can still crowd out real sign-ins, and can fill the counters so that sign-in from new devices waits for the clean-up. Not yet suited to a deployment serving many households for that reason. |
 | Invites | An invite link lasts `HOMEGANIZR_INVITES_LIFETIME` (168h). One household can send `HOMEGANIZR_INVITES_HOUSEHOLD_MAIL_LIMIT` (20) invite messages an hour. There is no ceiling per day or across the deployment yet: on a deployment where anyone can create a household, many households together can send invite mail to arbitrary addresses (the mail carries no text of the sender's, only their confirmed address). Close household creation or put rate limiting in front of the app. See [[tenancy#Members and invites]]. |
+| Password reset | A reset link lasts `HOMEGANIZR_PASSWORD_RESETS_LIFETIME` (1h, between 5m and 24h). One address receives at most one reset message a minute and `HOMEGANIZR_PASSWORD_RESETS_RECIPIENT_LIMIT` (5) an hour. One network address may ask `HOMEGANIZR_PASSWORD_RESETS_REQUEST_LIMIT` (5) times an hour and one IPv6 /48 `HOMEGANIZR_PASSWORD_RESETS_REQUEST_NETWORK_LIMIT` (50) times. See [[tenancy#Password reset]]. |
 | Sign-in limits | `HOMEGANIZR_SIGN_IN_EMAIL_LIMIT` (50) wrong tries for one email from all addresses within `HOMEGANIZR_SIGN_IN_EMAIL_WINDOW` (1h) pause that email. |
 | Counter size | Once the cached row count reaches `HOMEGANIZR_COUNTERS_MAX_ROWS` (1,000,000), operations that need a new counter row can get the wait response until clean-up. Concurrent requests can exceed that threshold briefly. See [[tenancy#Sign-in and creation limits]]. |
-| Password checking | The hashing queue covers sign-in, household signup and confirmation, and accepting an invite. `HOMEGANIZR_PASSWORDS_MAX_WAITING` defaults to 64 waiting requests and `HOMEGANIZR_PASSWORDS_MAX_PER_ADDRESS` to 3 waiting or in flight per address. |
+| Password checking | The hashing queue covers sign-in, household signup and confirmation, accepting an invite and choosing a new password from a reset link. `HOMEGANIZR_PASSWORDS_MAX_WAITING` defaults to 64 waiting requests and `HOMEGANIZR_PASSWORDS_MAX_PER_ADDRESS` to 3 waiting or in flight per address. |
 | Proxy and `Host` | A proxy in front of the app must pass the `Host` header through unchanged; the check against requests from other sites compares it with the browser's `Origin`. |
 | Proxy and live updates | The app keeps one WebSocket open per window on `/api/v1/live`. A proxy in front of the app must forward the upgrade (the `Upgrade` and `Connection` headers, over HTTP/1.1), pass `Origin` through unchanged, and keep an idle connection open for longer than `HOMEGANIZR_LIVE_PING_INTERVAL` (default 30s). Without this the app still works, but changes made elsewhere appear only after a reload. One member may hold `HOMEGANIZR_LIVE_MAX_CONNECTIONS_PER_MEMBER` (10) connections and the instance `HOMEGANIZR_LIVE_MAX_CONNECTIONS` (10000); each open connection's session is checked again every `HOMEGANIZR_LIVE_SESSION_CHECK_INTERVAL` (1m). |
 | Agent token limits | `HOMEGANIZR_AGENT_TOKENS_FAILURE_LIMIT` (20) wrong tokens an hour from one address and `HOMEGANIZR_AGENT_TOKENS_FAILURE_NETWORK_LIMIT` (200) from one IPv6 /48 before a wrong token is asked to wait; `HOMEGANIZR_AGENT_TOKENS_CREATION_LIMIT` (50) tokens a member may create in 30 days; `HOMEGANIZR_AGENT_TOKENS_WRITE_RATE_PER_MINUTE` (10) and `HOMEGANIZR_AGENT_TOKENS_WRITE_BURST` (5) for a member's changes to tokens and limits. See [[tenancy#Agent tokens]]. |
-| Clean-up | Expired sessions, expired household confirmations and old counters are removed at startup and every `HOMEGANIZR_SWEEP_INTERVAL` (1h, at least 1m). `HOMEGANIZR_SIGN_IN_EMAIL_WINDOW` is at most 1h. |
-| Migrations | Use the same migration role for each run, before starting a new version of `serve`. An advisory lock serializes concurrent runs. A migration gives up after five seconds waiting for a table lock. |
+| Clean-up | Expired sessions, expired household confirmations, expired password reset links and old counters are removed at startup and every `HOMEGANIZR_SWEEP_INTERVAL` (1h, at least 1m). `HOMEGANIZR_SIGN_IN_EMAIL_WINDOW` is at most 1h. |
+| Migrations | Use the same migration role for each run: the policies for the owner's functions name the role that ran the migration that created them. Run it before starting a new version of `serve`. An advisory lock serializes concurrent runs. A migration gives up after five seconds waiting for a table lock. |
 
 The database operator sets `log_parameter_max_length` for the application role or database using an administrative role with permission to change it. Verify both logging settings from an application connection with `SHOW log_parameter_max_length` and `SHOW log_parameter_max_length_on_error`.
 

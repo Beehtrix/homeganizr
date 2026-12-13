@@ -279,8 +279,8 @@ export const zMemberColour = z.enum([
 ]);
 
 export const zHouseholdSignup = z.object({
-    name: z.string().check(z.minLength(1), z.maxLength(80)),
-    email: z.string().check(z.maxLength(254)),
+    name: z.string().check(z.minLength(1), z.maxLength(200)),
+    email: z.string().check(z.maxLength(600)),
     password: z.string().check(z.maxLength(256)),
     time_zone: z.string().check(z.maxLength(64))
 });
@@ -437,6 +437,15 @@ export const zCreateInviteRequest = z.object({
 });
 
 export const zAcceptInviteRequest = z.object({
+    token: z.string().check(z.minLength(1), z.maxLength(256)),
+    password: z.string().check(z.minLength(1), z.maxLength(256))
+});
+
+export const zPasswordResetRequest = z.object({
+    email: z.string().check(z.minLength(1), z.maxLength(254))
+});
+
+export const zPasswordResetCompletion = z.object({
     token: z.string().check(z.minLength(1), z.maxLength(256)),
     password: z.string().check(z.minLength(1), z.maxLength(256))
 });
@@ -885,6 +894,15 @@ export const zAcceptInviteBody = zAcceptInviteRequest;
  * The person is now a member and is signed in.
  */
 export const zAcceptInviteResponse = zMe;
+
+export const zRequestPasswordResetBody = zPasswordResetRequest;
+
+export const zResetPasswordBody = zPasswordResetCompletion;
+
+/**
+ * The password is changed and the member is signed in.
+ */
+export const zResetPasswordResponse = zMe;
 
 export const zUpdateHouseholdBody = zUpdateHouseholdRequest;
 

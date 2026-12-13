@@ -131,7 +131,7 @@ func TestRoomsFromAddingToRemoving(t *testing.T) {
 	replacement := api.create(t, "Kitchen")
 	assert.NotEqual(t, kitchen.Id, replacement.Id)
 	var marked bool
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT deleted_at IS NOT NULL AND deleted_by IS NOT NULL
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT deleted_at IS NOT NULL AND deleted_by IS NOT NULL
 		FROM rooms WHERE id = $1`, kitchen.Id).Scan(&marked))
 	assert.True(t, marked)
 	assert.Equal(t, []string{"Garage", "Entrance", "Kitchen"}, roomNames(api.list(t)))
@@ -292,7 +292,7 @@ func TestRoomLimitHoldsUnderConcurrentAdds(t *testing.T) {
 	s := newAppStack(t, appConfig(testHTTPConfig()))
 	api := roomsAPI{s, s.createHousehold(t, "ada@example.com", "en")}
 	me := decodeMe(t, api.do(t, http.MethodGet, "/api/v1/me", ""))
-	_, err := s.admin.Exec(t.Context(), `INSERT INTO rooms (id, household_id, name, name_key, position)
+	_, err := s.superuser.Exec(t.Context(), `INSERT INTO rooms (id, household_id, name, name_key, position)
 		SELECT gen_random_uuid(), $1, 'Room ' || n, 'room ' || n, n FROM generate_series(0, 94) AS n`, me.Household.Id)
 	require.NoError(t, err)
 
@@ -437,7 +437,7 @@ func TestRoomOrderHoldsUnderConcurrentChanges(t *testing.T) {
 
 func requireDistinctPlaces(t *testing.T, s appStack, household uuid.UUID) {
 	t.Helper()
-	rows, err := s.admin.Query(t.Context(), `SELECT position FROM rooms WHERE household_id = $1 AND deleted_at IS NULL ORDER BY position`, household)
+	rows, err := s.superuser.Query(t.Context(), `SELECT position FROM rooms WHERE household_id = $1 AND deleted_at IS NULL ORDER BY position`, household)
 	require.NoError(t, err)
 	positions, err := pgx.CollectRows(rows, pgx.RowTo[int])
 	require.NoError(t, err)

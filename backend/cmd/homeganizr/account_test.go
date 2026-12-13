@@ -65,7 +65,7 @@ func TestTheProductionHashingParameters(t *testing.T) {
 	s := newAppStackHashing(t, appConfig(httpCfg), service.DefaultPasswordConfig)
 	s.createHousehold(t, "ada@example.com", "en")
 	var hash string
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT password_hash FROM credentials").Scan(&hash))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT password_hash FROM credentials").Scan(&hash))
 	assert.True(t, strings.HasPrefix(hash, "$argon2id$v=19$m=19456,t=2,p=1$"), "stored with the production parameters")
 	assert.Equal(t, http.StatusOK, s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", testPassword)).Code)
 	assert.Equal(t, http.StatusUnauthorized, s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", "wrong password")).Code)
@@ -236,6 +236,10 @@ func TestHouseholdSignupValidation(t *testing.T) {
 		{"blank name", householdBody(t, "   ", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a name of zero-width spaces", householdBody(t, "\u200b\u200b", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a name of invisible characters", householdBody(t, " \u2060\ufeff\u3164\u2800 ", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
+		{"a name of 81 characters", householdBody(t, strings.Repeat("n", 81), "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
+		{"an email of 255 characters", householdBody(t, "Bea", strings.Repeat("a", 243)+"@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_email"},
+		{"a name of 201 characters", householdBody(t, strings.Repeat("n", 201), "bea@example.com", testPassword, "Europe/Paris"), http.StatusBadRequest, "invalid_request"},
+		{"an email of 601 characters", householdBody(t, "Bea", strings.Repeat("a", 589)+"@example.com", testPassword, "Europe/Paris"), http.StatusBadRequest, "invalid_request"},
 		{"not an email", householdBody(t, "Bea", "bea", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_email"},
 		{"a NUL in the name", householdBody(t, "A\x00da", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a bell in the name", householdBody(t, "Bea\a", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
@@ -261,6 +265,75 @@ func TestHouseholdSignupValidation(t *testing.T) {
 
 	// Ten characters are enough, counted as characters and not bytes.
 	s.completeSignup(t, "Bea", "bea@example.com", "éééééééééé", "America/New_York", "en")
+}
+
+// The limits are on the cleaned value, not on what was sent: a name of exactly
+// 80 characters and an email of exactly 254 are accepted, spaces around a name
+// never count against it (up to 200 characters as sent), and what is stored is
+// the trimmed value.
+func TestHouseholdSignupAcceptsTheLimitsAndStoresTheTrimmedValues(t *testing.T) {
+	s := newAppStack(t, appConfig(testHTTPConfig()))
+	name80 := strings.Repeat("n", 80)
+	email254 := strings.Repeat("a", 242) + "@example.com"
+	require.Len(t, email254, 254)
+
+	tests := []struct {
+		label string
+		name  string
+		email string
+	}{
+		{"a name of 80 characters", name80, "name80@example.com"},
+		{"an email of 254 characters", "Bea", email254},
+		{"an 80-character name padded past 80 as sent", "     " + name80 + "     ", "padded@example.com"},
+		{"an 80-character name padded to 200 as sent", strings.Repeat(" ", 60) + name80 + strings.Repeat(" ", 60), "padded200@example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			s.completeSignup(t, tt.name, tt.email, testPassword, "Europe/Paris", "en")
+
+			var storedName, storedEmail string
+			require.NoError(t, s.superuser.QueryRow(t.Context(),
+				`SELECT m.name, c.email FROM members m JOIN credentials c ON c.member_id = m.id WHERE c.email = $1`,
+				tt.email).Scan(&storedName, &storedEmail))
+			assert.Equal(t, strings.TrimSpace(tt.name), storedName)
+			assert.Equal(t, tt.email, storedEmail)
+		})
+	}
+	assert.Empty(t, s.logs.AtLevel("ERROR"))
+}
+
+// A person's name is refused for the reason that is true, on both paths that
+// take one: create household and invite.
+func TestPersonNameRefusalsTellTheReason(t *testing.T) {
+	s := newInviteAppStack(t, appConfig(testHTTPConfig()))
+	created := s.completeSignup(t, "Ada", "owner@example.com", testPassword, "Europe/Paris", "en")
+	owner := membersAPI{s, sessionCookie(created)}
+
+	for _, tt := range []struct {
+		label string
+		name  string
+		id    i18n.MessageID
+	}{
+		{"blank", "   ", i18n.ErrorInvalidNameBlank},
+		{"invisible characters only", "\u200b\u200b", i18n.ErrorInvalidNameBlank},
+		{"a control character", "Be\na", i18n.ErrorInvalidNameCharacters},
+		{"81 characters", strings.Repeat("n", 81), i18n.ErrorInvalidNameTooLong},
+		{"81 characters between spaces", "  " + strings.Repeat("n", 81) + "  ", i18n.ErrorInvalidNameTooLong},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			want := i18n.Render(i18n.English, tt.id, nil)
+
+			signup := s.call(t, http.MethodPost, requestConfirmationPath,
+				householdBody(t, tt.name, "new@example.com", testPassword, "Europe/Paris"))
+			e := requireRefusal(t, signup, http.StatusUnprocessableEntity, "invalid_name")
+			assert.Equal(t, want, e.Message)
+
+			invite := owner.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, tt.name, "new@example.com"))
+			e = requireRefusal(t, invite, http.StatusUnprocessableEntity, "invalid_name")
+			assert.Equal(t, want, e.Message)
+		})
+	}
+	assert.Empty(t, owner.invites(t))
 }
 
 func TestSignupAndInvitesRequireAVisibleNameBase(t *testing.T) {

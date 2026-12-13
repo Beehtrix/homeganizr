@@ -55,10 +55,10 @@ const (
 var portNames = []string{"POSTGRES_PORT", "VALKEY_PORT", "BACKEND_PORT", "METRICS_PORT", "WEB_PORT", "E2E_PORT", "SCREENSHOT_PORT", "MAILPIT_SMTP_PORT", "MAILPIT_WEB_PORT"}
 
 // derivedKeys follow the ports; an assignment outside the managed block can override them.
-var derivedKeys = []string{"HOMEGANIZR_ADDR", metricsAddrKey, "HOMEGANIZR_VALKEY_URL", "HOMEGANIZR_DATABASE_URL", "HOMEGANIZR_MIGRATE_DATABASE_URL", "HOMEGANIZR_BACKEND_URL"}
+var derivedKeys = []string{"HOMEGANIZR_ADDR", metricsAddrKey, "HOMEGANIZR_VALKEY_URL", "HOMEGANIZR_DATABASE_URL", "HOMEGANIZR_MIGRATE_DATABASE_URL", "HOMEGANIZR_TEST_SUPERUSER_URL", "HOMEGANIZR_BACKEND_URL"}
 
-// databaseURLKeys are the connection URLs (serve's and migrate's), which must use the block's database port.
-var databaseURLKeys = []string{"HOMEGANIZR_DATABASE_URL", "HOMEGANIZR_MIGRATE_DATABASE_URL"}
+// databaseURLKeys are the connection URLs (serve's, migrate's and the tests' superuser), which must use the block's database port.
+var databaseURLKeys = []string{"HOMEGANIZR_DATABASE_URL", "HOMEGANIZR_MIGRATE_DATABASE_URL", "HOMEGANIZR_TEST_SUPERUSER_URL"}
 
 // ownedKeys are the variables a block is authoritative for.
 func ownedKeys() []string {

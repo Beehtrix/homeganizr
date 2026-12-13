@@ -1,5 +1,5 @@
 // Package lookup carries the email, session token hash, household
-// confirmation or invite token hash, or access token hash a request presents
+// confirmation, invite or password reset token hash, or access token hash a request presents
 // before a household is known.
 // The identity transactor scopes each lookup to those values.
 package lookup
@@ -18,6 +18,8 @@ type Presented struct {
 	InviteHash []byte
 	// AgentTokenHash is the SHA-256 of a personal access token's secret.
 	AgentTokenHash []byte
+	// PasswordResetHash is the SHA-256 of a password reset link's token.
+	PasswordResetHash []byte
 }
 
 type presentedKey struct{}
@@ -54,6 +56,13 @@ func WithInvite(ctx context.Context, tokenHash []byte) context.Context {
 func WithAgentToken(ctx context.Context, tokenHash []byte) context.Context {
 	p := From(ctx)
 	p.AgentTokenHash = tokenHash
+	return context.WithValue(ctx, presentedKey{}, p)
+}
+
+// WithPasswordReset returns ctx presenting the password reset token hash alongside any existing proof.
+func WithPasswordReset(ctx context.Context, tokenHash []byte) context.Context {
+	p := From(ctx)
+	p.PasswordResetHash = tokenHash
 	return context.WithValue(ctx, presentedKey{}, p)
 }
 

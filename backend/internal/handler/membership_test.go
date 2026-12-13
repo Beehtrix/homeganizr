@@ -157,6 +157,7 @@ func TestMembershipAnswers(t *testing.T) {
 		{"create", service.ErrNotOwner, 403, "not_household_owner"},
 		{"create", service.ErrInvalidName, 422, "invalid_name"},
 		{"create", service.ErrNameUnusable, 422, "invalid_name"},
+		{"create", service.ErrNameTooLong, 422, "invalid_name"},
 		{"create", service.ErrInvalidEmail, 422, "invalid_email"},
 		{"create", service.ErrAlreadyInvited, 409, "already_invited"},
 		{"create", service.ErrHouseholdFull, 409, "household_full"},

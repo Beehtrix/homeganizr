@@ -36,6 +36,9 @@ var (
 	ErrNotConfirmationTransaction = errors.New("confirmation claim outside a confirmation transaction")
 	// ErrNotInviteRedemption: an invite claim ran outside a redemption transaction.
 	ErrNotInviteRedemption = errors.New("invite claim outside a redemption transaction")
+	// ErrNotPasswordReset: a password reset redemption ran outside a
+	// password reset transaction.
+	ErrNotPasswordReset = errors.New("password reset redemption outside a password reset transaction")
 	// ErrInvalidConfirmationHash: confirmation scope needs a SHA-256 hash.
 	ErrInvalidConfirmationHash = errors.New("invalid confirmation token hash")
 	// ErrTenantChanged: the context's tenant is not the household the
@@ -85,6 +88,17 @@ func (t *Transactor) DoInviteRedemption(ctx context.Context, fn func(ctx context
 	})
 }
 
+// DoPasswordReset runs the household transaction that uses a password reset
+// link, writes the new password and creates the new session. Only this
+// transaction can call PasswordResetRepository.Redeem.
+func (t *Transactor) DoPasswordReset(ctx context.Context, fn func(ctx context.Context) error) error {
+	return t.Do(ctx, func(ctx context.Context) error {
+		scope, _ := ctx.Value(txKey{}).(*txScope)
+		scope.passwordReset = true
+		return fn(ctx)
+	})
+}
+
 // DoSnapshot runs fn as Do does, in a read-only transaction at REPEATABLE
 // READ: every statement in it sees the database as it was at one moment
 // (when its first statement ran), whatever other transactions commit
@@ -120,7 +134,7 @@ func (t *Transactor) DoConfirmation(ctx context.Context, tokenHash []byte, fn fu
 // of the household tables would show it no row anyway. It sets, for that
 // transaction alone, what the context presents (lookup.WithEmail,
 // lookup.WithSession, lookup.WithConfirmation, lookup.WithInvite,
-// lookup.WithAgentToken). Row-level security scopes
+// lookup.WithAgentToken, lookup.WithPasswordReset). Row-level security scopes
 // each lookup to its presented value.
 type IdentityTransactor struct {
 	db Beginner
@@ -136,11 +150,12 @@ func (t *IdentityTransactor) Do(ctx context.Context, fn func(ctx context.Context
 }
 
 // setPresented sets, for the current transaction only, the email, the
-// session token hash, the invite token hash and the access token hash (in
-// hex) the identity tables', the invites' and the access tokens' policies
-// compare with.
+// session token hash, the invite token hash, the access token hash and the
+// password reset token hash (in hex) the identity tables', the invites', the
+// access tokens' and the password resets' policies compare with.
 const setPresented = "SELECT set_config('app.sign_in_email', $1, true), set_config('app.session_token_hash', $2, true), " +
-	"set_config('app.invite_token_hash', $3, true), set_config('app.agent_token_hash', $4, true)"
+	"set_config('app.invite_token_hash', $3, true), set_config('app.agent_token_hash', $4, true), " +
+	"set_config('app.password_reset_token_hash', $5, true)"
 
 type txKey struct{}
 
@@ -151,6 +166,7 @@ type txScope struct {
 	household        uuid.UUID
 	confirmation     bool
 	inviteRedemption bool
+	passwordReset    bool
 }
 
 // setHousehold sets the household for the current transaction only.
@@ -200,9 +216,10 @@ func run(ctx context.Context, db Beginner, household uuid.UUID, confirmationHash
 		if _, err := tx.Exec(ctx, setHousehold, household.String()); err != nil {
 			return fmt.Errorf("set the transaction's household: %w", err)
 		}
-	} else if p := lookup.From(ctx); p.Email != "" || p.SessionHash != nil || p.InviteHash != nil || p.AgentTokenHash != nil {
+	} else if p := lookup.From(ctx); p.Email != "" || p.SessionHash != nil || p.InviteHash != nil || p.AgentTokenHash != nil ||
+		p.PasswordResetHash != nil {
 		if _, err := tx.Exec(ctx, setPresented, p.Email, hex.EncodeToString(p.SessionHash), hex.EncodeToString(p.InviteHash),
-			hex.EncodeToString(p.AgentTokenHash)); err != nil {
+			hex.EncodeToString(p.AgentTokenHash), hex.EncodeToString(p.PasswordResetHash)); err != nil {
 			return fmt.Errorf("set what the transaction presents: %w", err)
 		}
 	}

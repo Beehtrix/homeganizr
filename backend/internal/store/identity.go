@@ -38,6 +38,13 @@ type CredentialRepository interface {
 	// GetByMember reads the credential of a member of the transaction's
 	// household (household transaction); ErrNotFound for anyone else.
 	GetByMember(ctx context.Context, memberID uuid.UUID) (Credential, error)
+	// HoldVerifier holds the live credential of a member of the
+	// transaction's household until the transaction ends, against a change
+	// of password (household transaction), and checks that its verifier is
+	// still passwordHash. ErrNotFound when the credential is gone or its
+	// password was changed since passwordHash was read. A change under way
+	// is waited for.
+	HoldVerifier(ctx context.Context, memberID uuid.UUID, passwordHash string) error
 }
 
 // Session is a signed-in device. Only the hash of its secret value is kept.

@@ -22,6 +22,11 @@ SELECT member_id, household_id, email, password_hash
 FROM credentials
 WHERE household_id = $1 AND member_id = $2;
 
+-- name: HoldCredentialVerifier :one
+-- Household transaction: holds the member's live credential until the
+-- transaction ends, and says whether its verifier is still the one given.
+SELECT public.hold_credential_verifier(@household_id::uuid, @member_id::uuid, @password_hash::text)::boolean AS held;
+
 -- name: CreateSession :exec
 -- Household transaction.
 INSERT INTO sessions (token_hash, member_id, household_id, created_at, last_used_at, expires_at)

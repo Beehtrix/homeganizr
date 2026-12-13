@@ -48,6 +48,13 @@ const bodyShapes = {
     token: "string",
     password: "string",
   } satisfies Record<keyof Schemas["AcceptInviteRequest"], "string">,
+  "POST /api/v1/password-reset-requests": {
+    email: "string",
+  } satisfies Record<keyof Schemas["PasswordResetRequest"], "string">,
+  "POST /api/v1/password-resets": {
+    token: "string",
+    password: "string",
+  } satisfies Record<keyof Schemas["PasswordResetCompletion"], "string">,
   "POST /api/v1/invites": {
     name: "string",
     email: "string",

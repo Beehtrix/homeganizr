@@ -33,23 +33,38 @@ var testPoolCfg = PoolConfig{
 	IdleInTransactionTimeout: 5 * time.Second,
 }
 
-// tenancyDB is a migrated database with a pool for the application role
-// (app) and one for the admin (admin, which owns the tables).
+// tenancyDB is a migrated database, migrated and owned by the owner role (not
+// a superuser, bound by the forced policies), with a pool for each of three
+// roles: the application role (app), the owner (owner: what the migrations
+// and the SECURITY DEFINER functions run as) and the bootstrap superuser
+// (superuser), which skips row-level security and is for raw seeding and
+// inspection that looks past the policies on purpose.
 type tenancyDB struct {
-	adminURL, appURL string
-	app, admin       *pgxpool.Pool
+	ownerURL, superURL, appURL string
+	app, owner, superuser      *pgxpool.Pool
 }
 
 func newTenancyDB(t *testing.T) tenancyDB {
 	t.Helper()
-	adminURL, appURL := testdb.Migrated(t)
-	app, err := NewPool(t.Context(), appURL, testPoolCfg)
-	require.NoError(t, err)
-	t.Cleanup(app.Close)
-	admin, err := NewPool(t.Context(), adminURL, testPoolCfg)
-	require.NoError(t, err)
-	t.Cleanup(admin.Close)
-	return tenancyDB{adminURL: adminURL, appURL: appURL, app: app, admin: admin}
+	ownerURL, appURL := testdb.Migrated(t)
+	return openTenancyDB(t, ownerURL, appURL)
+}
+
+// openTenancyDB opens the three pools on a database already migrated as the
+// owner role.
+func openTenancyDB(t *testing.T, ownerURL, appURL string) tenancyDB {
+	t.Helper()
+	superURL := testdb.SuperuserURL(t, ownerURL)
+	pool := func(url string) *pgxpool.Pool {
+		p, err := NewPool(t.Context(), url, testPoolCfg)
+		require.NoError(t, err)
+		t.Cleanup(p.Close)
+		return p
+	}
+	return tenancyDB{
+		ownerURL: ownerURL, superURL: superURL, appURL: appURL,
+		app: pool(appURL), owner: pool(ownerURL), superuser: pool(superURL),
+	}
 }
 
 // household creates a household with one owner and its credentials, through
@@ -87,6 +102,7 @@ func pgCode(err error) string {
 const (
 	insufficientPrivilege = "42501"
 	codeUniqueViolation   = "23505"
+	checkViolation        = "23514"
 )
 
 func count(t *testing.T, ctx context.Context, q interface {
@@ -104,7 +120,7 @@ func TestAQueryWithoutTheHouseholdSettingSeesNothing(t *testing.T) {
 	d := newTenancyDB(t)
 	d.household(t, "a@example.com")
 	ctx := t.Context()
-	require.Equal(t, 1, count(t, ctx, d.admin, `SELECT count(*) FROM households`), "the row exists")
+	require.Equal(t, 1, count(t, ctx, d.superuser, `SELECT count(*) FROM households`), "the row exists")
 
 	assert.Zero(t, count(t, ctx, d.app, `SELECT count(*) FROM households`))
 	assert.Zero(t, count(t, ctx, d.app, `SELECT count(*) FROM members`))
@@ -193,7 +209,7 @@ func TestAHouseholdTransactionCannotReachAnotherHousehold(t *testing.T) {
 	}
 
 	var lang string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT language FROM members WHERE id = $1`, memberB).Scan(&lang))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT language FROM members WHERE id = $1`, memberB).Scan(&lang))
 	assert.Equal(t, "en", lang, "B's member is untouched")
 }
 
@@ -202,7 +218,9 @@ func TestAHouseholdTransactionCannotReachAnotherHousehold(t *testing.T) {
 func TestTheApplicationRoleCannotDisableOrBypassThePolicies(t *testing.T) {
 	d := newTenancyDB(t)
 	d.household(t, "a@example.com")
-	admin, err := url.Parse(d.adminURL)
+	owner, err := url.Parse(d.ownerURL)
+	require.NoError(t, err)
+	super, err := url.Parse(d.superURL)
 	require.NoError(t, err)
 
 	for _, sql := range []string{
@@ -222,8 +240,10 @@ func TestTheApplicationRoleCannotDisableOrBypassThePolicies(t *testing.T) {
 		`TRUNCATE households`,
 		`DELETE FROM households`,
 		`ALTER ROLE CURRENT_USER BYPASSRLS`,
-		`SET ROLE ` + pgx.Identifier{admin.User.Username()}.Sanitize(),
-		`SET SESSION AUTHORIZATION ` + pgx.Identifier{admin.User.Username()}.Sanitize(),
+		`SET ROLE ` + pgx.Identifier{owner.User.Username()}.Sanitize(),
+		`SET SESSION AUTHORIZATION ` + pgx.Identifier{owner.User.Username()}.Sanitize(),
+		`SET ROLE ` + pgx.Identifier{super.User.Username()}.Sanitize(),
+		`SET SESSION AUTHORIZATION ` + pgx.Identifier{super.User.Username()}.Sanitize(),
 		`CREATE TABLE sneaky (id int)`,
 	} {
 		t.Run(sql, func(t *testing.T) {
@@ -281,11 +301,11 @@ func TestTheSchemaEnforcesUniqueness(t *testing.T) {
 	t.Run("an email is stored lower-cased", func(t *testing.T) {
 		insert := func(email string) error {
 			member := uuid.Must(uuid.NewV7())
-			_, err := d.admin.Exec(t.Context(), `INSERT INTO members (id, household_id, name, colour, language) VALUES ($1, $2, 'Lou', 'sky', 'en')`, member, b)
+			_, err := d.superuser.Exec(t.Context(), `INSERT INTO members (id, household_id, name, colour, language) VALUES ($1, $2, 'Lou', 'sky', 'en')`, member, b)
 			require.NoError(t, err)
-			_, err = d.admin.Exec(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ($1, $2, $3, '$argon2id$x')`, member, b, email)
+			_, err = d.superuser.Exec(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ($1, $2, $3, '$argon2id$x')`, member, b, email)
 			if err != nil {
-				_, derr := d.admin.Exec(t.Context(), `DELETE FROM members WHERE id = $1`, member)
+				_, derr := d.superuser.Exec(t.Context(), `DELETE FROM members WHERE id = $1`, member)
 				require.NoError(t, derr)
 			}
 			return err
@@ -385,7 +405,7 @@ func TestTheTransactorRules(t *testing.T) {
 			panic("boom")
 		})
 	})
-	assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM members WHERE name = 'Rolled back'`))
+	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM members WHERE name = 'Rolled back'`))
 }
 
 // serve refuses a role that row-level security would not hold: a superuser,
@@ -393,7 +413,7 @@ func TestTheTransactorRules(t *testing.T) {
 func TestCheckApplicationRole(t *testing.T) {
 	d := newTenancyDB(t)
 	require.NoError(t, CheckApplicationRole(t.Context(), d.app), "the application role passes")
-	assert.ErrorIs(t, CheckApplicationRole(t.Context(), d.admin), ErrRoleSuperuser)
+	assert.ErrorIs(t, CheckApplicationRole(t.Context(), d.superuser), ErrRoleSuperuser)
 
 	role := func(t *testing.T, attrs string, setup ...string) *pgxpool.Pool {
 		t.Helper()
@@ -402,18 +422,18 @@ func TestCheckApplicationRole(t *testing.T) {
 		require.NoError(t, err)
 		name := "hz_test_role_" + hex.EncodeToString(suffix[:])
 		ident := pgx.Identifier{name}.Sanitize()
-		_, err = d.admin.Exec(t.Context(), `CREATE ROLE `+ident+` LOGIN PASSWORD 'test-only' `+attrs)
+		_, err = d.superuser.Exec(t.Context(), `CREATE ROLE `+ident+` LOGIN PASSWORD 'test-only' `+attrs)
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			ctx := context.WithoutCancel(t.Context())
-			_, _ = d.admin.Exec(ctx, `DROP OWNED BY `+ident)
-			_, _ = d.admin.Exec(ctx, `DROP ROLE `+ident)
+			_, _ = d.superuser.Exec(ctx, `DROP OWNED BY `+ident)
+			_, _ = d.superuser.Exec(ctx, `DROP ROLE `+ident)
 		})
 		for _, sql := range setup {
-			_, err := d.admin.Exec(t.Context(), sql+" "+ident)
+			_, err := d.superuser.Exec(t.Context(), sql+" "+ident)
 			require.NoError(t, err)
 		}
-		u, err := url.Parse(d.adminURL)
+		u, err := url.Parse(d.ownerURL)
 		require.NoError(t, err)
 		u.User = url.UserPassword(name, "test-only")
 		pool, err := NewPool(t.Context(), u.String(), testPoolCfg)

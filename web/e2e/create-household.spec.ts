@@ -11,6 +11,8 @@ const languageButton = (page: import("@playwright/test").Page) => page.getByRole
 
 // The server's own note (the screen shows what the server says, in the member's language) for a name with nothing to read.
 const blankNameNote = "Your name needs at least one visible character.";
+const longNameNote = "Your name can't be longer than 80 characters.";
+const emailShapeNote = "That doesn't look like an email address.";
 
 test.describe("creating a household", () => {
   test.use({ viewport: phone });
@@ -72,6 +74,34 @@ test.describe("creating a household", () => {
     await submitCreate(page).click();
     await expect(note(page)).toHaveText(words("en", "screens.create.passwordShort"));
     await expect(page).toHaveURL(/\/create$/);
+  });
+
+  /** Sends a form whose one field is over its length; the server's own note lands at that field and nothing is created. */
+  async function expectServerNoteAtField(page: Page, which: "name" | "email", values: { name?: string; email?: string }, expected: string) {
+    const created: number[] = [];
+    page.on("response", (response) => {
+      if (response.url().endsWith(signupEndpoint) && response.request().method() === "POST") created.push(response.status());
+    });
+    await open(page, "/create", createTitle);
+    await fillCreate(page, values);
+    await submitCreate(page).click();
+    const input = field[which](page);
+    await expect(note(page)).toHaveText(expected);
+    await expect(note(page)).not.toHaveText(words("en", "screens.create.unavailable"));
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toHaveAccessibleDescription(expected);
+    await expect(page).toHaveURL(/\/create$/);
+    await expect(inboxHeading(page)).toHaveCount(0);
+    expect(created).toEqual([422]); // sent as typed, refused by the server, nothing created
+  }
+
+  test("a name of 81 characters is sent as typed and the server's note lands at the name field", async ({ page }) => {
+    await expectServerNoteAtField(page, "name", { name: "n".repeat(81) }, longNameNote);
+  });
+
+  test("an email of 255 characters is sent as typed and the server's note lands at the email field", async ({ page }) => {
+    await expectServerNoteAtField(page, "email", { email: `${"a".repeat(243)}@example.com` }, emailShapeNote);
   });
 
   test("the existing account can still sign in after requesting signup with an uppercase address", async ({ page, browser }) => {

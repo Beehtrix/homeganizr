@@ -1,0 +1,52 @@
+name: Set up the tools
+description: >-
+  Installs the tools from mise.toml (locked by mise.lock) and, when go-cache is given, restores that job's Go caches.
+  Saving is not done here: a composite action cannot save at the end of the job, so the job saves with
+  actions/cache/save (only on a push to main, see ci.yml) using the outputs below.
+inputs:
+  go-cache:
+    description: >-
+      Name of the Go cache entry to restore: lint, test or checks. One entry per job kind, because a cache key is
+      immutable and two jobs cannot save the same one. Empty: no Go cache (a job that does not run Go).
+    required: false
+    default: ""
+outputs:
+  go-cache-hit:
+    description: "true when the exact key was found, so there is nothing to save"
+    value: ${{ steps.go-cache.outputs.cache-hit }}
+  go-cache-key:
+    description: The key the cache is saved under
+    value: ${{ steps.go-cache.outputs.cache-primary-key }}
+  go-cache-dirs:
+    description: The directories that make up the cache (the same list for every entry, restored and saved)
+    value: ${{ steps.go-dirs.outputs.dirs }}
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+      with:
+        version: 2026.12.3 # keep in step with the mise that wrote mise.lock; with mise.lock present the action installs tools with --locked
+    - name: Find the Go cache directories
+      id: go-dirs
+      if: ${{ inputs.go-cache != '' }}
+      shell: bash
+      # Ask the tools, so the paths are never assumed. Nothing secret lives there: build and test results, public modules, lint results.
+      run: |
+        {
+          echo "dirs<<EOF"
+          go env GOCACHE GOMODCACHE
+          golangci-lint cache status | sed -n 's/^Dir: //p'
+          echo "EOF"
+          echo "week=$(date -u +%G-W%V)"
+        } >> "$GITHUB_OUTPUT"
+    - name: Restore the Go caches
+      id: go-cache
+      if: ${{ inputs.go-cache != '' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go-dirs.outputs.dirs }}
+        # One entry per kind of job and per week, written by a push to main. A pull request restores the newest one of its kind.
+        key: go-${{ inputs.go-cache }}-${{ runner.os }}-${{ hashFiles('mise.lock', 'backend/go.sum') }}-${{ steps.go-dirs.outputs.week }}
+        restore-keys: |
+          go-${{ inputs.go-cache }}-${{ runner.os }}-${{ hashFiles('mise.lock', 'backend/go.sum') }}-
+          go-${{ inputs.go-cache }}-${{ runner.os }}-

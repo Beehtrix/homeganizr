@@ -326,7 +326,8 @@
       "unavailable": "La connexion n'est pas disponible pour le moment. Réessaie dans un instant.",
       "help": "Première visite ? Demande à quelqu'un de ton foyer de t'ajouter depuis l'écran Maison. Tu recevras un lien pour choisir ton mot de passe.",
       "startPrompt": "Tu veux créer ton propre foyer ?",
-      "startLink": "Créer un nouveau foyer"
+      "startLink": "Créer un nouveau foyer",
+      "forgot": "Mot de passe oublié ?"
     },
     "create": {
       "kicker": "Nouvelle partie",
@@ -377,6 +378,28 @@
       "unusableIntro": "Demande à la personne qui t'a envoyé l'invitation de la renvoyer.",
       "signIn": "Connexion",
       "unavailable": "Impossible de t'ajouter pour le moment. Réessaie dans un instant."
+    },
+    "forgot": {
+      "title": "Mot de passe oublié ?",
+      "intro": "Ça arrive. Saisis l'adresse e-mail avec laquelle tu te connectes et nous t'enverrons un lien pour choisir un nouveau mot de passe.",
+      "submit": "Envoyer le lien",
+      "missing": "Saisis ton adresse e-mail pour que nous sachions où envoyer le lien.",
+      "unavailable": "Impossible de l'envoyer pour le moment. Réessaie dans un instant.",
+      "sentTitle": "Vérifie ta boîte de réception",
+      "sent": "Si cette adresse e-mail a un compte, un lien pour choisir un nouveau mot de passe est en route. Il fonctionne pendant 1 heure.",
+      "backToSignIn": "Retour à la connexion",
+      "again": "Renvoyer le lien"
+    },
+    "reset": {
+      "title": "Choisis un nouveau mot de passe",
+      "password": "Nouveau mot de passe",
+      "submit": "Enregistrer et se connecter",
+      "alreadySignedIn": "Ta session est déjà ouverte. Déconnecte-toi et rouvre le même lien pour choisir un nouveau mot de passe.",
+      "openAccount": "Ouvrir la session active",
+      "unusableTitle": "Ce lien est inutilisable.",
+      "unusableIntro": "Un lien ne fonctionne qu'une fois, et pendant 1 heure. Demande-en un nouveau et il sera bientôt en route.",
+      "newLink": "Demander un nouveau lien",
+      "unavailable": "Impossible d'enregistrer ton mot de passe pour le moment. Réessaie dans un instant."
     }
   },
   "time": {

@@ -326,7 +326,8 @@
       "unavailable": "Iniciar sesión no está disponible ahora mismo. Inténtalo de nuevo en un momento.",
       "help": "¿Es tu primera vez? Pide a alguien de tu hogar que te añada desde la pantalla Casa. Te enviará un enlace para crear tu contraseña.",
       "startPrompt": "¿Quieres crear tu propio hogar?",
-      "startLink": "Crear un hogar nuevo"
+      "startLink": "Crear un hogar nuevo",
+      "forgot": "¿Olvidaste tu contraseña?"
     },
     "create": {
       "kicker": "Nueva partida",
@@ -377,6 +378,28 @@
       "unusableIntro": "Pide a quien te invitó que te envíe otro enlace.",
       "signIn": "Iniciar sesión",
       "unavailable": "Ahora mismo no podemos añadirte. Inténtalo de nuevo en un momento."
+    },
+    "forgot": {
+      "title": "¿Olvidaste tu contraseña?",
+      "intro": "Pasa a veces. Escribe el correo con el que inicias sesión y te enviaremos un enlace para elegir una contraseña nueva.",
+      "submit": "Enviar el enlace",
+      "missing": "Escribe tu correo para saber adónde enviar el enlace.",
+      "unavailable": "Ahora mismo no podemos enviarlo. Inténtalo de nuevo en un momento.",
+      "sentTitle": "Revisa tu bandeja de entrada",
+      "sent": "Si ese correo tiene una cuenta, un enlace para elegir una contraseña nueva va en camino. Funciona durante 1 hora.",
+      "backToSignIn": "Volver a iniciar sesión",
+      "again": "Enviarlo de nuevo"
+    },
+    "reset": {
+      "title": "Elige una contraseña nueva",
+      "password": "Contraseña nueva",
+      "submit": "Guardar e iniciar sesión",
+      "alreadySignedIn": "Ya tienes una sesión abierta. Cierra sesión y vuelve a abrir el mismo enlace para elegir una contraseña nueva.",
+      "openAccount": "Abrir la sesión activa",
+      "unusableTitle": "Este enlace ya no se puede usar.",
+      "unusableIntro": "Un enlace funciona una sola vez, y durante 1 hora. Pide uno nuevo y va en camino.",
+      "newLink": "Pedir un enlace nuevo",
+      "unavailable": "Ahora mismo no podemos guardar tu contraseña. Inténtalo de nuevo en un momento."
     }
   },
   "time": {

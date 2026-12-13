@@ -419,6 +419,25 @@ func (q *Queries) HitRateLimit(ctx context.Context, arg HitRateLimitParams) (Hit
 	return i, err
 }
 
+const holdCredentialVerifier = `-- name: HoldCredentialVerifier :one
+SELECT public.hold_credential_verifier($1::uuid, $2::uuid, $3::text)::boolean AS held
+`
+
+type HoldCredentialVerifierParams struct {
+	HouseholdID  uuid.UUID
+	MemberID     uuid.UUID
+	PasswordHash string
+}
+
+// Household transaction: holds the member's live credential until the
+// transaction ends, and says whether its verifier is still the one given.
+func (q *Queries) HoldCredentialVerifier(ctx context.Context, arg HoldCredentialVerifierParams) (bool, error) {
+	row := q.db.QueryRow(ctx, holdCredentialVerifier, arg.HouseholdID, arg.MemberID, arg.PasswordHash)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const peekThrottles = `-- name: PeekThrottles :many
 SELECT key, blocked_until
 FROM sign_in_throttles

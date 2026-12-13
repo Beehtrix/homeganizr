@@ -101,7 +101,7 @@ func TestCalendarTaskTableRules(t *testing.T) {
 		for i := range vals {
 			ph += ", $" + string(rune('3'+i))
 		}
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, `+cols+`) VALUES ($1, $2, 't', 'calendar'`+ph+`)`, args...)
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, `+cols+`) VALUES ($1, $2, 't', 'calendar'`+ph+`)`, args...)
 		return err
 	}
 	const interval = "calendar_pattern, calendar_every, calendar_unit, calendar_from"
@@ -131,10 +131,10 @@ func TestCalendarTaskTableRules(t *testing.T) {
 	} {
 		assert.Equal(t, "23514", pgCode(err), name)
 	}
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, calendar_every) VALUES ($1, $2, 't', 'one_off', 'no_date', 1)`, newID(), hh)
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, calendar_every) VALUES ($1, $2, 't', 'one_off', 'no_date', 1)`, newID(), hh)
 	assert.Equal(t, "23514", pgCode(err), "no calendar columns on a one-off task")
 	oneOff := func(mode, date, policy any) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, one_off_date, miss_policy) VALUES ($1, $2, 't', 'one_off', $3, $4, $5)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, one_off_date, miss_policy) VALUES ($1, $2, 't', 'one_off', $3, $4, $5)`,
 			newID(), hh, mode, date, policy)
 		return err
 	}
@@ -144,7 +144,7 @@ func TestCalendarTaskTableRules(t *testing.T) {
 
 	task, _ := d.addTask(t, hh, store.TaskFields{Title: "t", Schedule: onDay})
 	expire := func(due any, on string, by any) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_at, acted_by) VALUES ($1, $2, $3, 'expired', $4, $5, $6, $7)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_at, acted_by) VALUES ($1, $2, $3, 'expired', $4, $5, $6, $7)`,
 			newID(), hh, task.ID, due, on, at, by)
 		return err
 	}
@@ -171,7 +171,7 @@ func TestMissedOccurrencesAreRecorded(t *testing.T) {
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		return occurrences.Record(ctx, task.ID, closed, at)
 	}))
-	rows, err := d.admin.Query(t.Context(), `SELECT id, state, due::text, acted_on::text, acted_by IS NULL, acted_at FROM occurrences WHERE task_id = $1 AND state <> 'open' ORDER BY due`, task.ID)
+	rows, err := d.superuser.Query(t.Context(), `SELECT id, state, due::text, acted_on::text, acted_by IS NULL, acted_at FROM occurrences WHERE task_id = $1 AND state <> 'open' ORDER BY due`, task.ID)
 	require.NoError(t, err)
 	type row struct {
 		id             uuid.UUID
@@ -218,7 +218,7 @@ func TestMissedOccurrencesAreRecorded(t *testing.T) {
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		return occurrences.Record(ctx, task.ID, long[:store.MaxRecorded], at)
 	}), "up to the cap")
-	assert.Equal(t, 2+store.MaxRecorded, count(t, t.Context(), d.admin, `SELECT count(*) FROM occurrences WHERE task_id = $1 AND state <> 'open'`, task.ID))
+	assert.Equal(t, 2+store.MaxRecorded, count(t, t.Context(), d.superuser, `SELECT count(*) FROM occurrences WHERE task_id = $1 AND state <> 'open'`, task.ID))
 }
 
 // The job finds the households that are due by the database's clock, soonest
@@ -229,7 +229,7 @@ func TestTheHouseholdsToRollForward(t *testing.T) {
 	a, _ := d.household(t, "a@example.com")
 	b, _ := d.household(t, "b@example.com")
 	c, _ := d.household(t, "c@example.com")
-	_, err := d.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = CASE id
+	_, err := d.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = CASE id
 		WHEN $1::uuid THEN now() - interval '1 hour' WHEN $2::uuid THEN now() - interval '2 hours' ELSE now() + interval '1 hour' END`, a, b)
 	require.NoError(t, err)
 
@@ -260,10 +260,10 @@ func TestTheHouseholdsToRollForward(t *testing.T) {
 	}))
 	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error { return deferred(households.SetRollForwardAt(ctx, at, "Europe/Paris")) }), "an older time")
 	var stored time.Time
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, a).Scan(&stored))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, a).Scan(&stored))
 	assert.WithinDuration(t, later, stored, time.Microsecond, "never moved back")
 	assert.Equal(t, []uuid.UUID{b}, due())
-	_, err = d.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() - interval '1 hour' WHERE id = $1`, c)
+	_, err = d.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() - interval '1 hour' WHERE id = $1`, c)
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{b, c}, due())
 
@@ -293,20 +293,20 @@ func TestTheHouseholdsToRollForward(t *testing.T) {
 
 	// The time is a real instant, and the app never writes it more than four
 	// days ahead: a far-future value heals at the next write.
-	_, err = d.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = 'infinity' WHERE id = $1`, c)
+	_, err = d.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = 'infinity' WHERE id = $1`, c)
 	assert.Equal(t, "23514", pgCode(err), "never infinity")
 	require.NoError(t, d.inHousehold(t, c, func(ctx context.Context) error {
 		return deferred(households.SetRollForwardAt(ctx, time.Now().Add(400*24*time.Hour), "Europe/Paris"))
 	}))
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, c).Scan(&stored))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, c).Scan(&stored))
 	assert.WithinDuration(t, time.Now().Add(96*time.Hour), stored, time.Minute, "cut to four days ahead")
-	_, err = d.admin.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() + interval '1 year' WHERE id = $1`, c)
+	_, err = d.superuser.Exec(t.Context(), `UPDATE households SET roll_forward_at = now() + interval '1 year' WHERE id = $1`, c)
 	require.NoError(t, err)
 	next := time.Now().Add(20 * time.Hour)
 	require.NoError(t, d.inHousehold(t, c, func(ctx context.Context) error {
 		return deferred(households.SetRollForwardAt(ctx, next, "Europe/Paris"))
 	}))
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, c).Scan(&stored))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, c).Scan(&stored))
 	assert.WithinDuration(t, time.Now().Add(96*time.Hour), stored, time.Minute, "a wrong far-future value is brought back")
 }
 
@@ -436,7 +436,7 @@ func TestTheRollForwardLockUsesOneConnection(t *testing.T) {
 // still holds it gets it again.
 func (d tenancyDB) requireRollForwardFree(t *testing.T, household uuid.UUID) {
 	t.Helper()
-	conn, err := pgx.Connect(t.Context(), d.adminURL)
+	conn, err := pgx.Connect(t.Context(), d.superURL)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, conn.Close(t.Context())) }()
 	got, err := gen.New(conn).TryLockRollForward(t.Context(), household.String())
@@ -467,7 +467,7 @@ func TestALostRollForwardConnectionIsSaid(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if _, err := d.admin.Exec(ctx, `SELECT pg_terminate_backend($1)`, pid); err != nil {
+		if _, err := d.superuser.Exec(ctx, `SELECT pg_terminate_backend($1)`, pid); err != nil {
 			return err
 		}
 		for range 2 {
@@ -501,7 +501,7 @@ func TestRollForwardWritesAreTiedToTheTimeZoneTheyWereWorkedOutFor(t *testing.T)
 	households := NewHouseholdRepository()
 	stored := func() time.Time {
 		var at time.Time
-		require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, a).Scan(&at))
+		require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT roll_forward_at FROM households WHERE id = $1`, a).Scan(&at))
 		return at
 	}
 	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error { return households.SetTimeZone(ctx, "Asia/Tokyo") }))

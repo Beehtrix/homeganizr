@@ -92,6 +92,14 @@ type Occurrence struct {
 	FollowsID   *uuid.UUID
 }
 
+type PasswordReset struct {
+	TokenHash   []byte
+	MemberID    uuid.UUID
+	HouseholdID uuid.UUID
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
 type PendingHouseholdConfirmation struct {
 	TokenHash    []byte
 	Email        string

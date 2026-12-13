@@ -59,7 +59,7 @@ func TestTheSweepFunctionDeletesOnlyEndedSessions(t *testing.T) {
 	d.session(t, a, memberA, "live a")
 	d.session(t, b, memberB, "live b")
 	ended := sha256.Sum256([]byte("ended"))
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES ($1, $2, $3, now() - interval '1 second')`, ended[:], memberA, a)
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES ($1, $2, $3, now() - interval '1 second')`, ended[:], memberA, a)
 	require.NoError(t, err)
 
 	for _, call := range []string{
@@ -74,7 +74,7 @@ func TestTheSweepFunctionDeletesOnlyEndedSessions(t *testing.T) {
 	assert.Equal(t, int64(1), swept, "only the ended session")
 	require.NoError(t, d.app.QueryRow(t.Context(), `SELECT public.sweep_expired_sessions()`).Scan(&swept))
 	assert.Zero(t, swept, "however often it is called")
-	assert.Equal(t, 2, count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions`), "every live session of every household is kept")
+	assert.Equal(t, 2, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`), "every live session of every household is kept")
 }
 
 func TestIdentityTablesShowOnlyWhatIsPresented(t *testing.T) {
@@ -133,7 +133,7 @@ func TestIdentityTablesShowOnlyWhatIsPresented(t *testing.T) {
 			assert.Equal(t, int64(1), tag.RowsAffected(), "only the presented session")
 			return rollBack
 		}), rollBack)
-		assert.Equal(t, 2, count(t, ctx, d.admin, `SELECT count(*) FROM sessions WHERE expires_at <> 'infinity'`), "rolled back")
+		assert.Equal(t, 2, count(t, ctx, d.superuser, `SELECT count(*) FROM sessions WHERE expires_at <> 'infinity'`), "rolled back")
 	})
 
 	t.Run("without a presented hash nothing is renewed or ended", func(t *testing.T) {
@@ -247,7 +247,7 @@ func TestTheTransactorRollsBackWhenTheContextIsCancelled(t *testing.T) {
 				return result(ctx)
 			})
 			require.ErrorIs(t, err, context.Canceled)
-			assert.Zero(t, count(t, t.Context(), d.admin, `SELECT count(*) FROM members WHERE name = 'Cancelled'`), "rolled back")
+			assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM members WHERE name = 'Cancelled'`), "rolled back")
 			assert.Zero(t, count(t, t.Context(), one, `SELECT count(*) FROM households`), "the pool still serves, with no setting left behind")
 		})
 	}
@@ -259,9 +259,10 @@ func TestTheTransactorRollsBackWhenTheContextIsCancelled(t *testing.T) {
 // one.
 func TestCheckApplicationRoleRefusesWhatCouldTakeThePoliciesApart(t *testing.T) {
 	d := newTenancyDB(t)
-	var dbName, adminName string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT current_database(), current_user`).Scan(&dbName, &adminName))
-	db, admin := pgx.Identifier{dbName}.Sanitize(), pgx.Identifier{adminName}.Sanitize()
+	// The database belongs to the owner role: a test that hands it to another role gives it back at the end.
+	var dbName, ownerName string
+	require.NoError(t, d.owner.QueryRow(t.Context(), `SELECT current_database(), current_user`).Scan(&dbName, &ownerName))
+	db, dbOwner := pgx.Identifier{dbName}.Sanitize(), pgx.Identifier{ownerName}.Sanitize()
 
 	// role creates a login role, applies setup (each statement ends with the
 	// role's name) and returns a pool connected as it, and its name.
@@ -272,18 +273,18 @@ func TestCheckApplicationRoleRefusesWhatCouldTakeThePoliciesApart(t *testing.T) 
 		require.NoError(t, err)
 		name := "hz_test_role_" + hex.EncodeToString(suffix[:])
 		ident := pgx.Identifier{name}.Sanitize()
-		_, err = d.admin.Exec(t.Context(), `CREATE ROLE `+ident+` LOGIN PASSWORD 'test-only' `+attrs)
+		_, err = d.superuser.Exec(t.Context(), `CREATE ROLE `+ident+` LOGIN PASSWORD 'test-only' `+attrs)
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			ctx := context.WithoutCancel(t.Context())
-			_, _ = d.admin.Exec(ctx, `DROP OWNED BY `+ident)
-			_, _ = d.admin.Exec(ctx, `DROP ROLE `+ident)
+			_, _ = d.superuser.Exec(ctx, `DROP OWNED BY `+ident)
+			_, _ = d.superuser.Exec(ctx, `DROP ROLE `+ident)
 		})
 		for _, sql := range setup {
-			_, err := d.admin.Exec(t.Context(), sql+" "+ident)
+			_, err := d.superuser.Exec(t.Context(), sql+" "+ident)
 			require.NoError(t, err, sql)
 		}
-		u, err := url.Parse(d.adminURL)
+		u, err := url.Parse(d.ownerURL)
 		require.NoError(t, err)
 		u.User = url.UserPassword(name, "test-only")
 		pool, err := NewPool(t.Context(), u.String(), testPoolCfg)
@@ -291,18 +292,18 @@ func TestCheckApplicationRoleRefusesWhatCouldTakeThePoliciesApart(t *testing.T) 
 		t.Cleanup(pool.Close)
 		return pool, ident
 	}
-	// restore runs sql as the admin when the test ends, before the role is
+	// restore runs sql as the bootstrap superuser when the test ends, before the role is
 	// dropped (cleanups run last registered first).
 	restore := func(t *testing.T, sql string) {
 		t.Cleanup(func() {
-			_, err := d.admin.Exec(context.WithoutCancel(t.Context()), sql)
+			_, err := d.superuser.Exec(context.WithoutCancel(t.Context()), sql)
 			assert.NoError(t, err, sql)
 		})
 	}
 
 	t.Run("owns the database", func(t *testing.T) {
 		pool, _ := role(t, "", `ALTER DATABASE `+db+` OWNER TO`)
-		restore(t, `ALTER DATABASE `+db+` OWNER TO `+admin)
+		restore(t, `ALTER DATABASE `+db+` OWNER TO `+dbOwner)
 		err := CheckApplicationRole(t.Context(), pool)
 		require.ErrorIs(t, err, ErrRoleOwnsDatabase)
 		// What it could do: replace a protected table by an unprotected one.
@@ -311,7 +312,7 @@ func TestCheckApplicationRoleRefusesWhatCouldTakeThePoliciesApart(t *testing.T) 
 	})
 	t.Run("can act as the database's owner", func(t *testing.T) {
 		owner, ownerIdent := role(t, "NOINHERIT", `ALTER DATABASE `+db+` OWNER TO`)
-		restore(t, `ALTER DATABASE `+db+` OWNER TO `+admin)
+		restore(t, `ALTER DATABASE `+db+` OWNER TO `+dbOwner)
 		_ = owner
 		pool, _ := role(t, "NOINHERIT", `GRANT `+ownerIdent+` TO`)
 		assert.ErrorIs(t, CheckApplicationRole(t.Context(), pool), ErrRoleOwnsDatabase)
@@ -327,7 +328,7 @@ func TestCheckApplicationRoleRefusesWhatCouldTakeThePoliciesApart(t *testing.T) 
 		assert.ErrorIs(t, CheckApplicationRole(t.Context(), pool), ErrRoleCanCreate)
 	})
 	t.Run("may create in schema public through PUBLIC, as before PostgreSQL 15", func(t *testing.T) {
-		_, err := d.admin.Exec(t.Context(), `GRANT CREATE ON SCHEMA public TO PUBLIC`)
+		_, err := d.superuser.Exec(t.Context(), `GRANT CREATE ON SCHEMA public TO PUBLIC`)
 		require.NoError(t, err)
 		restore(t, `REVOKE CREATE ON SCHEMA public FROM PUBLIC`)
 		assert.ErrorIs(t, CheckApplicationRole(t.Context(), d.app), ErrRoleCanCreate, "the application role itself is refused")

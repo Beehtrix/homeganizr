@@ -46,3 +46,10 @@ func (r *CredentialRepository) GetByMember(ctx context.Context, memberID uuid.UU
 	r.c.observe("credential", "GetByMember", start, err)
 	return r0, err
 }
+
+func (r *CredentialRepository) HoldVerifier(ctx context.Context, memberID uuid.UUID, passwordHash string) error {
+	start := time.Now()
+	err := r.next.HoldVerifier(ctx, memberID, passwordHash)
+	r.c.observe("credential", "HoldVerifier", start, err)
+	return err
+}

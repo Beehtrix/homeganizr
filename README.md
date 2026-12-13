@@ -27,7 +27,7 @@ mise run dev
 |---|---|
 | `mise run generate` | Regenerates API types, MCP tools, typed SQL, repository wrappers and the other generated files. |
 | `mise run test` | Runs the backend tests through gotestsum (one line per package, failures grouped at the end), then the web tests. |
-| `mise run lint`, `mise run build` | Checks and builds the Go backend and React app. Lint includes TypeScript checking. |
+| `mise run lint`, `mise run build` | Checks and builds the Go backend and React app. Lint includes TypeScript checking; build does not. |
 | `mise run check-generated` | Fails if generated code is out of step with its sources. |
 | `mise run secrets` | Scans the working tree and history reachable from `HEAD`. The hook enabled by setup scans staged changes. |
 | `mise run e2e:install`, `mise run e2e` | Installs the test browser inside the project, then runs the browser tests against a real database and backend (needs Docker). |

@@ -188,7 +188,7 @@ func TestAnAgentActsAsTheMemberWithAToken(t *testing.T) {
 	require.NoError(t, err)
 	sum := sha256.Sum256(raw)
 	var stored []byte
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT token_hash FROM agent_tokens WHERE id = $1`, tok.Id).Scan(&stored))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT token_hash FROM agent_tokens WHERE id = $1`, tok.Id).Scan(&stored))
 	assert.Equal(t, sum[:], stored)
 
 	// The list never shows the secret.
@@ -228,7 +228,7 @@ func TestAnAgentActsAsTheMemberWithAToken(t *testing.T) {
 	require.False(t, isError, text)
 	assert.Equal(t, http.StatusNotFound, tasks.do(t, http.MethodGet, "/api/v1/tasks/"+task.ID, "").Code)
 	var deletedBy string
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT deleted_by::text FROM tasks WHERE id = $1 AND deleted_at IS NOT NULL`, task.ID).Scan(&deletedBy))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT deleted_by::text FROM tasks WHERE id = $1 AND deleted_at IS NOT NULL`, task.ID).Scan(&deletedBy))
 	me := decodeMe(t, ada.do(t, http.MethodGet, "/api/v1/me", ""))
 	assert.Equal(t, me.Member.Id.String(), deletedBy, "deleted by the token's member")
 
@@ -575,7 +575,7 @@ func TestRevokingRacesTheRemovalOfItsMember(t *testing.T) {
 
 	// The removal holds Kim's row, as a removal does before deleting it.
 	ctx := t.Context()
-	tx, err := s.admin.Begin(ctx)
+	tx, err := s.superuser.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `SELECT id FROM members WHERE id = $1 FOR UPDATE`, kimMe.Member.Id)
@@ -585,7 +585,7 @@ func TestRevokingRacesTheRemovalOfItsMember(t *testing.T) {
 	go func() { answer <- kim.revoke(t, tok.Token.Id) }()
 	require.Eventually(t, func() bool {
 		var waiting int
-		err := s.admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+		err := s.superuser.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`).Scan(&waiting)
 		return err == nil && waiting > 0
 	}, 5*time.Second, 5*time.Millisecond, "the revocation waits for the member's row")

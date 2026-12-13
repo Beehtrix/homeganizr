@@ -2,7 +2,7 @@
 
 Status: This format is in use for pull request reviews.
 
-Each reviewer and QA writes the individual report to the file specified in the brief. Return only the file path and verdict. The `review-summarizer` reads those reports and posts the consolidated report for the round.
+Each reviewer and QA writes the individual report to the file specified in the brief. Return only the file path and verdict. The `review-summarizer` reads those reports, writes the consolidated report for the round and submits it as one GitHub review; see [[#Posting the review]].
 
 Rules:
 
@@ -54,7 +54,7 @@ Rules:
 
 ## Consolidated report
 
-Written by the `review-summarizer` from the individual report files, and posted once per review round.
+Written by the `review-summarizer` from the individual report files, once per review round. It is the full record of the round, kept as a file beside the individual reports.
 
 ```markdown
 ## Review of "<pull request title>"
@@ -90,6 +90,7 @@ Written by the `review-summarizer` from the individual report files, and posted 
 ### Questions for the owner
 
 - <each decision and its options, including both positions when reviewers disagree>
+- <leave this whole section out of a comment posted on an outside contributor's pull request; those questions go back to the orchestrator instead, see [[workflow#Outside contributions]]>
 
 ### Documentation
 
@@ -112,3 +113,23 @@ Rules for the consolidated report:
 | `qa` | Each finding's "Scenario" is numbered steps to reproduce, with expected and actual result. Add a "Flows tried" list under "How I checked". |
 | `security-reviewer` | Each "must fix" includes the request or steps that exploit it, and its impact. |
 | `database-reviewer` | "How I checked" includes the result of running the migration up, down and up again. |
+
+## Posting the review
+
+The round is posted as **one GitHub review**, with the findings where a reader looks for them: on the changed lines, in the pull request's "Files changed" tab (owner's decision, 2026-12-12). It replaces the single long comment used before.
+
+```mermaid
+flowchart LR
+    Reports[Individual report files] --> Full[consolidated.md: the full record]
+    Full --> Inline[Each finding on a changed line: a comment on that line]
+    Full --> Body[Review summary: verdict and everything without a line]
+    Inline --> One[One review, submitted once]
+    Body --> One
+```
+
+- **A comment on the line.** Every must-fix, should-fix and note whose location is a line the pull request changes is a review comment on that line (a range when the finding spans several). It gives the severity first, then what is wrong, the scenario that shows it, the suggested fix and which roles found it. One finding, one comment.
+- **The review summary.** It carries the verdict, the commit reviewed, the reviewers with their own verdicts, the number of findings of each severity, and what no reviewer covered. It also carries in full every finding that has no changed line to sit on: a missing test or file, something wrong in code the pull request does not touch, a broken repository rule in a commit message or the description. "Checked and found sound", "Could not check" and "Documentation" go here, kept short. Do not repeat in the summary what a line comment already says.
+- **Changes requested or comment.** On a pull request from an outside contributor, a round with anything the contributor must change is submitted as "Request changes"; a round with nothing to change is submitted as a comment. On the team's own pull requests the review is always submitted as a comment, with the verdict in its first line: GitHub does not let an account request changes on a pull request it opened, and agents work under the owner's account. A review is never submitted as an approval; the owner's merge is the approval.
+- **Later rounds.** Each round is a new review on the latest commit. It resolves the threads of findings that are now fixed and names, in its summary, any earlier finding that is still open.
+- **Outside contributors.** The review is for the contributor only; see [[workflow#Outside contributions]] for what is left out.
+- No issue or pull request number in the summary or in any comment.
