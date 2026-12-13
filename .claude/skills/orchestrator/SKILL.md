@@ -21,6 +21,15 @@ Use the role and default model table in `docs/workflow.md`. Follow any owner ove
 
 For a Codex role in T3 Code, use `delegate_task` after checking `orchestrator_capabilities` once per thread. Put the provider, model and effort in the delegate settings. The brief names the relevant file in `.claude/agents/`, `AGENTS.md` and the review template when applicable. The default Codex budget is one task at a time, medium effort and at most one retry. Tell the owner if the requested model is unavailable.
 
+Before you hand a plan or a brief to another agent, load the `simple-english` skill and apply its section "The Document" to that text, treating the brief as procedural text, then run its self-check for documents. It is a third-party skill installed with `npx skills` and pinned by `skills-lock.json` (see "Agent skills" in `docs/development.md`). Use it within these limits (owner's decision, 2026-12-13):
+
+- It applies to plans and briefs only. Its section "The Reply" does not apply here: replies to the owner keep their headings, lists, tables and bold. It does not govern `docs/` or the app's text either.
+- Keep the reason. Give the why in one sentence after an instruction when it lets the agent judge a case the brief did not foresee. Do not strip a brief down to bare steps.
+- Headings stay in a long brief: the outcome, the context, the steps, the limits, the report.
+- "must fix", "should fix" and "note" are severities from `docs/review-report.md`, not modals. Role names, check names and file names keep their spelling, and "check" stays the word for a CI check.
+- Each stop condition comes first in its own sentence, followed by what to do after the stop.
+- On Codex, read `.claude/skills/simple-english/SKILL.md` yourself, since Codex does not load skills.
+
 Every brief gives the checkout, branch or revision, the outcome, relevant specification sections, decisions already made, allowed files and the required checks. State which files and services other workers are using. Include the issue-reference rule from `AGENTS.md` when the role writes commits or GitHub text. For the result, ask for what changed, what was checked, the gaps, and the documentation or diagrams affected.
 
 Have the integrator fetch and verify `origin/main` before starting independent work. T3 worktrees for independent work start from that remote branch. Work depending on unmerged commits uses the branch it builds on. Give concurrent workers disjoint files. A service-running worker uses the assigned worktree and its isolated setup from `docs/development.md`. Keep other workers away from that worktree's services.

@@ -97,6 +97,23 @@ WebSocket event payloads are defined as schemas in the same OpenAPI document, so
 
 Run `git blame --ignore-revs-file .git-blame-ignore-revs -- <path>` to trace lines back past the bulk Prettier reformat.
 
+## Agent skills
+
+Skills under `.claude/skills/` are instructions that agents load. Two kinds live there:
+
+| Skill | Where it comes from |
+|---|---|
+| `orchestrator` | Written here and owned by the orchestrator, like the role files ([[workflow#Agents]]). |
+| `simple-english` | A third-party skill from the public repository `AminBlg/SimpleEnglish` (MIT licence). The orchestrator applies its document rules to plans and briefs before it hands them to other agents (owner's decision, 2026-12-13). |
+
+A third-party skill is installed with the `skills` command and pinned in `skills-lock.json` at the repository root. The lock records the source repository, the exact commit and a hash of the installed files. The files themselves are committed too, so a clone needs no install step. The upstream licence text is kept beside the skill's folder, as `.claude/skills/simple-english.LICENSE`, outside the folder so that the lock's hash of the installed files still matches.
+
+- **Restore from the lock:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills install`. It fetches the commit that the lock records, never a newer one.
+- **Add one:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills add <owner>/<repo>@<full commit> --skill <name> --agent claude-code -y`. Project scope is the default; never use the global flag.
+- **Telemetry:** the command collects usage data unless both variables above are set. Set them on every call.
+
+A skill is text that agents obey, so a third-party skill is untrusted until someone has read it. Before a new skill or an update is committed, the orchestrator reads every file of it at the pinned commit, as it would screen an outside pull request ([[workflow#Outside contributions]]), and only the skill itself is installed: no plugin, no hook, no output style. An update is a new commit in the lock and a diff to read. Do not run `skills update` without that review.
+
 ## Secrets
 
 - Keep real secrets in local configuration or in the deployment's secret store. The tracked `.env.example` holds placeholders. See [[architecture#Go conventions]] for flags, environment variables and config files.

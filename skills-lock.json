@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "simple-english": {
+      "commit": "300432a9e4c473229a7049ab61b8ca2522d9214c",
+      "computedHash": "6e790385d3462e7d02270ca86db479a22d69f8a87fa16afeb85343ff42ff18af",
+      "ref": "300432a9e4c473229a7049ab61b8ca2522d9214c",
+      "skillPath": "skills/simple-english/SKILL.md",
+      "source": "AminBlg/SimpleEnglish",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
