@@ -29,8 +29,8 @@ SELECT public.hold_credential_verifier(@household_id::uuid, @member_id::uuid, @p
 
 -- name: CreateSession :exec
 -- Household transaction.
-INSERT INTO sessions (token_hash, member_id, household_id, created_at, last_used_at, expires_at)
-VALUES ($1, $2, $3, $4, $4, $5);
+INSERT INTO sessions (token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $5, $6);
 
 -- name: GetSession :one
 -- Identity transaction presenting the token hash.

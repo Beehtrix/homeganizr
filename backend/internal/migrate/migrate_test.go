@@ -43,12 +43,14 @@ var migrations = []string{
 	"00018_rate_limit_namespaces.sql",
 	"00019_evictable_counters.sql",
 	"00020_evictable_counter_indexes.sql",
+	"00021_devices.sql",
 }
 
-// rollBackEvictableCounters rolls back the two migrations that follow the
-// rate-limit namespaces.
+// rollBackEvictableCounters rolls back the three migrations that follow the
+// rate-limit namespaces: the devices, then the two evictable counters.
 func rollBackEvictableCounters(t *testing.T, url string) {
 	t.Helper()
+	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00020_evictable_counter_indexes.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00019_evictable_counters.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 }
@@ -374,6 +376,7 @@ func TestPauseAndDeleteAreHeldToTheirFormAndKeptOnTheWayDown(t *testing.T) {
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
+	run(t, url, migrate.Down)
 	// Seeds and inspects rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
 	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
 	require.NoError(t, err)
@@ -596,6 +599,39 @@ func TestTheApplicationRoleGetsTheListedRights(t *testing.T) {
 		"credentials SELECT(household_id)",
 		"credentials SELECT(member_id)",
 		"credentials SELECT(password_hash)",
+		"devices DELETE",
+		"devices INSERT(browser)",
+		"devices INSERT(created_at)",
+		"devices INSERT(household_id)",
+		"devices INSERT(id)",
+		"devices INSERT(last_used_at)",
+		"devices INSERT(marker_hash)",
+		"devices INSERT(member_id)",
+		"devices INSERT(system)",
+		"devices SELECT(blocked_until)",
+		"devices SELECT(browser)",
+		"devices SELECT(counting_since)",
+		"devices SELECT(created_at)",
+		"devices SELECT(failures)",
+		"devices SELECT(household_id)",
+		"devices SELECT(id)",
+		"devices SELECT(last_failure_at)",
+		"devices SELECT(last_used_at)",
+		"devices SELECT(level)",
+		"devices SELECT(marker_hash)",
+		"devices SELECT(member_id)",
+		"devices SELECT(removed_at)",
+		"devices SELECT(removed_by)",
+		"devices SELECT(system)",
+		"devices UPDATE(blocked_until)",
+		"devices UPDATE(browser)",
+		"devices UPDATE(counting_since)",
+		"devices UPDATE(failures)",
+		"devices UPDATE(last_failure_at)",
+		"devices UPDATE(last_used_at)",
+		"devices UPDATE(level)",
+		"devices UPDATE(marker_hash)",
+		"devices UPDATE(system)",
 		"households INSERT",
 		"households SELECT",
 		"households UPDATE(agent_access_enabled)",
@@ -683,11 +719,13 @@ func TestTheApplicationRoleGetsTheListedRights(t *testing.T) {
 		"rooms UPDATE(updated_at)",
 		"sessions DELETE",
 		"sessions INSERT(created_at)",
+		"sessions INSERT(device_id)",
 		"sessions INSERT(expires_at)",
 		"sessions INSERT(household_id)",
 		"sessions INSERT(last_used_at)",
 		"sessions INSERT(member_id)",
 		"sessions INSERT(token_hash)",
+		"sessions SELECT(device_id)",
 		"sessions SELECT(expires_at)",
 		"sessions SELECT(household_id)",
 		"sessions SELECT(last_used_at)",
@@ -947,7 +985,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		'read', ARRAY['list_rooms'], now(), now() + interval '1 day')`, household, member)
 	require.NoError(t, err)
 
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 8, "00013 to 00020")
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 9, "00013 to 00021")
 	rollBackEvictableCounters(t, url)
 	assert.Equal(t, "00018_rate_limit_namespaces.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -955,7 +993,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1)
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1, "live rows alone permit downgrade")
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 8)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 9)
 	app, err := migrate.OpenDB(appURL, migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = app.Close() }()
@@ -1011,7 +1049,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	assert.Equal(t, "55000", pgErr.Code)
 	assert.Equal(t, "soft-delete rollback would lose retained data", pgErr.Message)
 	assert.Equal(t, before, snapshot(), "audit, identity metadata and replacements survive the refused rollback")
-	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 7, "00014 to 00020 are applied again; 00013 remained applied")
+	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 8, "00014 to 00021 are applied again; 00013 remained applied")
 	var forced bool
 	require.NoError(t, admin.QueryRowContext(ctx, `
 		SELECT bool_and(relforcerowsecurity) FROM pg_class
@@ -1036,7 +1074,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		SELECT has_table_privilege('public.invites', 'DELETE')
 		   AND to_regprocedure('public.claim_invite(uuid,uuid,bytea)') IS NULL`).Scan(&oldClaimPath))
 	assert.True(t, oldClaimPath)
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 8)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 9)
 }
 
 // A counter that exists when the namespaces arrive belongs to none, and the
@@ -1055,7 +1093,7 @@ func TestRateLimitsWithoutANamespaceKeepWorking(t *testing.T) {
 	_, err = db.ExecContext(ctx, `INSERT INTO rate_limits (key, window_start, hits) VALUES (sha256('old'::bytea), now(), 3)`)
 	require.NoError(t, err)
 
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 3, "00018 to 00020")
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4, "00018 to 00021")
 	var namespace string
 	var hits int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT namespace, hits FROM rate_limits`).Scan(&namespace, &hits))
@@ -1130,6 +1168,65 @@ func TestEvictableCountersMigrations(t *testing.T) {
 	require.NoError(t, admin.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
 		WHERE table_schema = 'public' AND column_name IN ('protected', 'ends_at') AND table_name IN ('sign_in_throttles', 'rate_limits')`).Scan(&columns))
 	assert.Zero(t, columns)
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 2)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 3)
 	assert.Len(t, indexes(), 4)
+}
+
+// Every session that exists when devices arrive is given a device of its own,
+// with no marker (it matches nothing, and is remembered afresh at the next
+// sign-in); rolling back drops the devices and leaves the sessions, and the
+// migration runs again over them.
+func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
+	url := testdb.New(t)
+	testdb.AppURL(t, url)
+	run(t, url, migrate.Up)
+	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
+
+	// Seeds rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
+	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	ctx := t.Context()
+	const (
+		household = "0193a000-0000-7000-8000-000000000001"
+		member    = "0193a000-0000-7000-8000-000000000002"
+	)
+	for _, sql := range []string{
+		`INSERT INTO households (id, time_zone) VALUES ('` + household + `', 'Europe/Paris')`,
+		`INSERT INTO members (id, household_id, name, colour, language, owner) VALUES ('` + member + `', '` + household + `', 'Ada', 'magenta', 'en', true)`,
+		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ('` + member + `', '` + household + `', 'ada@example.com', '$argon2id$x')`,
+		`INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES (sha256('one'::bytea), '` + member + `', '` + household + `', now() + interval '1 day')`,
+		`INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES (sha256('two'::bytea), '` + member + `', '` + household + `', now() + interval '1 day')`,
+	} {
+		_, err = db.ExecContext(ctx, sql)
+		require.NoError(t, err)
+	}
+
+	check := func() {
+		t.Helper()
+		var devices, sessions, unmarked, linked, distinct int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT
+			(SELECT count(*) FROM devices),
+			(SELECT count(*) FROM sessions),
+			(SELECT count(*) FROM devices WHERE marker_hash IS NULL AND browser = 'other' AND system = 'other' AND removed_at IS NULL),
+			(SELECT count(*) FROM sessions s JOIN devices d ON d.id = s.device_id AND d.household_id = s.household_id AND d.member_id = s.member_id),
+			(SELECT count(DISTINCT device_id) FROM sessions)`).Scan(&devices, &sessions, &unmarked, &linked, &distinct))
+		assert.Equal(t, 2, sessions)
+		assert.Equal(t, 2, devices, "one device per session")
+		assert.Equal(t, 2, unmarked, "with no marker, labelled other")
+		assert.Equal(t, 2, linked)
+		assert.Equal(t, 2, distinct, "no two sessions share a device")
+	}
+	run(t, url, migrate.Up)
+	check()
+	// Rolling back drops the devices; the sessions stay.
+	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
+	var sessions int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM sessions`).Scan(&sessions))
+	assert.Equal(t, 2, sessions)
+	var table *string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT to_regclass('public.devices')::text`).Scan(&table))
+	assert.Nil(t, table)
+	run(t, url, migrate.Up)
+	check()
 }

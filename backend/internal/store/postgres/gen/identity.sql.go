@@ -88,14 +88,15 @@ func (q *Queries) CreateCredential(ctx context.Context, arg CreateCredentialPara
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, member_id, household_id, created_at, last_used_at, expires_at)
-VALUES ($1, $2, $3, $4, $4, $5)
+INSERT INTO sessions (token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $5, $6)
 `
 
 type CreateSessionParams struct {
 	TokenHash   []byte
 	MemberID    uuid.UUID
 	HouseholdID uuid.UUID
+	DeviceID    *uuid.UUID
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
 }
@@ -106,6 +107,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.TokenHash,
 		arg.MemberID,
 		arg.HouseholdID,
+		arg.DeviceID,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)

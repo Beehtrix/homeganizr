@@ -53,6 +53,26 @@ func (q *Queries) HoldMember(ctx context.Context, arg HoldMemberParams) (uuid.UU
 	return id, err
 }
 
+const holdMemberExclusive = `-- name: HoldMemberExclusive :one
+SELECT id FROM members WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE
+`
+
+type HoldMemberExclusiveParams struct {
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Like HoldMember, but taking turns with the member's other writers that need
+// a count to be exact: a sign-in that makes or renews a device (FOR NO KEY
+// UPDATE: a removal, which takes FOR UPDATE, still waits for it, and the
+// foreign-key checks of other writes do not).
+func (q *Queries) HoldMemberExclusive(ctx context.Context, arg HoldMemberExclusiveParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdMemberExclusive, arg.HouseholdID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockMembers = `-- name: LockMembers :exec
 
 SELECT pg_advisory_xact_lock(hashtextextended('homeganizr.members:' || $1::text, 0))
