@@ -866,7 +866,9 @@ test("the Try again key stays on the page while its retry is on its way (#157)",
   // loading line and drop the keyboard's place on Try again.
   const retry = held(() => json(200, sample));
   let fail = true;
-  server = mockSession(sam, { "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : retry.handler()) });
+  server = mockSession(sam, {
+    "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : retry.handler()),
+  });
   renderApp("/now");
   expect(await screen.findByText("Nothing.")).toBeVisible();
   const key = screen.getByRole("button", { name: "Try again" });
