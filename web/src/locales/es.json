@@ -962,6 +962,11 @@
     "keepKey": "Conservarlo",
     "removeConfirmKey": "Quitar dispositivo",
     "removedSaid": "Dispositivo quitado: {{name}}.",
-    "noteFailed": "No funcionó. Inténtalo de nuevo en un momento."
+    "noteFailed": "No funcionó. Inténtalo de nuevo en un momento.",
+    "signOutOthersKey": "Cerrar otras sesiones",
+    "signOutOthersTitle": "¿Cerrar la sesión en los demás dispositivos?",
+    "signOutOthersText": "Se cierra la sesión en todos los demás dispositivos y dejan de recordarse. Si vuelves a iniciar sesión allí, será como en un dispositivo nuevo. En este dispositivo sigues con la sesión iniciada.",
+    "signOutOthersKeep": "Conservarlos",
+    "signedOutOthers": "Se cerró la sesión en los demás dispositivos."
   }
 }

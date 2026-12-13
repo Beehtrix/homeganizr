@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { deviceRefusalOf, useDevices, useRemoveDevice, type Device } from "../../devices/queries";
+import {
+  deviceRefusalOf,
+  useDevices,
+  useRemoveDevice,
+  useSignOutOtherDevices,
+  type Device,
+} from "../../devices/queries";
 import { Button } from "../../components/Button/Button";
 import { Dialog } from "../../components/Dialog/Dialog";
 import { RetryKey, useRecoveredFocus } from "./AgentLimits";
@@ -51,6 +57,7 @@ export function DevicesPanel() {
   const headingId = useId();
   const devices = useDevices();
   const remove = useRemoveDevice();
+  const signOutOthers = useSignOutOtherDevices();
   const { say, region } = useAnnouncer();
   const day = useDayLabel("dayMonth");
   const list = devices.data;
@@ -58,6 +65,8 @@ export function DevicesPanel() {
   const failed = devices.isError || devices.errorUpdateCount > 0;
   const section = useRef<HTMLDivElement>(null);
   const [removing, setRemoving] = useState<Device | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -98,7 +107,33 @@ export function DevicesPanel() {
   function close() {
     if (busy.current) return;
     setRemoving(null);
+    setLeaving(false);
     setProblem(null);
+  }
+
+  /** Signs out every other device. The key and the dialog share the one guard with Remove: one press, one request. */
+  function confirmLeaving() {
+    if (busy.current || !leaving) return;
+    busy.current = true;
+    setPending(true);
+    setProblem(null);
+    setNote(null);
+    setResult(null);
+    void (async () => {
+      let ok = true;
+      try {
+        await signOutOthers();
+      } catch (error) {
+        ok = false;
+        setProblem(deviceRefusalOf(error).message || t("devices.noteFailed"));
+      }
+      busy.current = false;
+      setPending(false);
+      if (!ok) return;
+      setLeaving(false);
+      setResult(t("devices.signedOutOthers"));
+      say(t("devices.signedOutOthers"));
+    })();
   }
 
   function confirm() {
@@ -109,6 +144,7 @@ export function DevicesPanel() {
     setPending(true);
     setProblem(null);
     setNote(null);
+    setResult(null);
     void (async () => {
       let done = true;
       let isCurrent = false;
@@ -197,7 +233,24 @@ export function DevicesPanel() {
 
         <div className={devicesStyles.foot}>
           {list ? <p className={devicesStyles.note}>{t("devices.ninety")}</p> : null}
+          {list ? (
+            <div className={`${styles.keyRow} ${devicesStyles.keys}`}>
+              <Button
+                size="sm"
+                data-key="sign-out-others"
+                onClick={() => {
+                  setProblem(null);
+                  setNote(null);
+                  setResult(null);
+                  setLeaving(true);
+                }}
+              >
+                {t("devices.signOutOthersKey")}
+              </Button>
+            </div>
+          ) : null}
           <AgentNote text={note} />
+          {result ? <p className={devicesStyles.note}>{result}</p> : null}
         </div>
       </div>
 
@@ -219,6 +272,25 @@ export function DevicesPanel() {
       >
         {asking ? <p>{t("devices.removeWhen", { date: lastDay(asking.last_used_at) })}</p> : null}
         <p>{t("devices.removeText")}</p>
+        <AgentNote text={problem} />
+      </Dialog>
+      <Dialog
+        open={leaving}
+        onClose={close}
+        barLabel={t("devices.signOutOthersKey")}
+        title={t("devices.signOutOthersTitle")}
+        actions={
+          <>
+            <Button data-autofocus onClick={close} aria-disabled={pending || undefined}>
+              {t("devices.signOutOthersKeep")}
+            </Button>
+            <Button variant="discard" onClick={confirmLeaving} aria-disabled={pending || undefined}>
+              {t("devices.signOutOthersKey")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("devices.signOutOthersText")}</p>
         <AgentNote text={problem} />
       </Dialog>
       {region}

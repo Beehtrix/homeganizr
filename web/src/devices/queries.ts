@@ -4,7 +4,7 @@ import { ensureOk, serverError } from "../api/request";
 import { ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { invalidateEntries, memberKey } from "../lib/queryKeys";
-import { inSession } from "../session/queries";
+import { holdSessionEnd, inSession } from "../session/queries";
 
 export type Device = components["schemas"]["Device"];
 export type BrowserFamily = components["schemas"]["BrowserFamily"];
@@ -56,6 +56,28 @@ export function useRemoveDevice() {
       const res = await api.DELETE("/api/v1/devices/{deviceId}", { params: { path: { deviceId } } });
       if (res.error !== undefined) throw serverError(res.error, res.response.status);
     } finally {
+      here(() => void invalidateEntries(queryClient, { queryKey: deviceKeys.list, exact: true }));
+    }
+  };
+}
+
+/**
+ * Signs the member out of every device but this one (signOutOtherDevices). The answer replaces this browser's session
+ * and sets its new cookies, so, until the answer has been seen, a `session.ended` in this window or in another tab of
+ * this browser is not taken for the end of the member's sign-in (see `holdSessionEnd`). The list is read again when the
+ * request settles, whatever the answer, and only while the session it was sent in is still the current one.
+ */
+export function useSignOutOtherDevices() {
+  const queryClient = useQueryClient();
+  return async (): Promise<void> => {
+    const here = inSession(queryClient);
+    const release = holdSessionEnd(queryClient);
+    try {
+      const res = await api.POST("/api/v1/devices/sign-out-others");
+      if (res.error !== undefined) throw serverError(res.error, res.response.status);
+      if (!res.response.ok) throw new Error(`sign-out everywhere else failed (${res.response.status})`);
+    } finally {
+      release();
       here(() => void invalidateEntries(queryClient, { queryKey: deviceKeys.list, exact: true }));
     }
   };

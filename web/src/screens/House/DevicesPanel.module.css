@@ -9,3 +9,8 @@
   margin: 0;
   color: var(--text-dim);
 }
+
+/* The key under the list, The key's own row keeps the room its shadow needs. */
+.keys {
+  margin-top: var(--space-3);
+}
