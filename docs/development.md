@@ -94,6 +94,8 @@ Open <http://localhost:3000>, sign in with the development account (`admin` / `a
 
 WebSocket event payloads are defined as schemas in the same OpenAPI document, so their types are generated on both sides as well.
 
+Run `git blame --ignore-revs-file .git-blame-ignore-revs -- <path>` to trace lines back past the bulk Prettier reformat.
+
 ## Secrets
 
 - Keep real secrets in local configuration or in the deployment's secret store. The tracked `.env.example` holds placeholders. See [[architecture#Go conventions]] for flags, environment variables and config files.
