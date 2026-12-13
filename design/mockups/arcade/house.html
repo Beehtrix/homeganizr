@@ -310,6 +310,8 @@
           <li class="lrow"><span class="lrow__main"><span class="lrow__name">Safari on iOS</span><span class="tag tag--dim">Not signed in</span><span class="lrow__sub">Last used 2 November</span></span><span class="lrow__keys"><button class="btn btn--discard btn--sm" type="button" data-act="remove-device">Remove<span class="sr-only"> Safari on iOS, last used 2 November</span></button></span></li>
         </ul>
         <p class="dim" style="margin-top:16px">A device you don't use for 90 days leaves this list on its own.</p>
+        <div class="hkeys" style="margin-top:12px"><button class="btn btn--quiet btn--sm" type="button" id="others-key">Sign out everywhere else</button></div>
+        <p class="dim" id="others-done" hidden>Signed out everywhere else.</p>
       </section>
     </div>
 
@@ -330,6 +332,18 @@
   <form class="dialog__actions" method="dialog">
     <button class="btn btn--quiet" value="keep" id="rm-keep">Keep it</button>
     <button class="btn btn--discard" value="remove" id="rm-go">Remove room</button>
+  </form>
+</dialog>
+
+<dialog class="dialog" id="others-dialog" aria-labelledby="others-title">
+  <div class="dialog__bar"><span>Sign out everywhere else</span><span aria-hidden="true">■ ■</span></div>
+  <div class="dialog__body">
+    <h2 class="h2" id="others-title">Sign out everywhere else?</h2>
+    <p>Every other device is signed out now and no longer remembered. Signing in there again works as on a new device. This device stays signed in.</p>
+  </div>
+  <form class="dialog__actions" method="dialog">
+    <button class="btn btn--quiet" value="keep" id="others-keep">Keep them</button>
+    <button class="btn btn--discard" value="go">Sign out everywhere else</button>
   </form>
 </dialog>
 
@@ -419,6 +433,21 @@
     }
     pending = null;
     dialog.returnValue = '';
+  });
+
+  /* Sign out everywhere else: every line but this device's leaves the list */
+  var othersKey = document.getElementById('others-key');
+  var othersDialog = document.getElementById('others-dialog');
+  var othersDone = document.getElementById('others-done');
+  othersKey.addEventListener('click', function () { othersDone.hidden = true; othersDialog.showModal(); });
+  othersDialog.addEventListener('close', function () {
+    if (othersDialog.returnValue === 'go') {
+      Array.prototype.slice.call(devices.children).forEach(function (li) { if (!li.querySelector('.tag--role')) li.remove(); });
+      othersDone.hidden = false;
+      HG.say('Signed out everywhere else.');
+    }
+    othersKey.focus();
+    othersDialog.returnValue = '';
   });
 
   /* Time zone */
