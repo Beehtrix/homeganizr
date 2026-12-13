@@ -13,6 +13,8 @@ afterEach(() => {
 });
 
 const create = "POST /api/v1/household-confirmations";
+/** The body of the last create request the mock server saw. */
+const sent = () => server.bodies[create].at(-1) as { name: string; email: string };
 const invalidEmail = { code: "invalid_email", message: "Check that email address and try again." };
 
 /** Shows the screen once it has asked whether creation is open. */
@@ -278,24 +280,48 @@ test("characters are counted as people see them: nine emoji are short, ten are e
   await waitFor(() => expect(server.requests).toContain(create));
 });
 
-test("the name is limited to 80 characters counted as code points: 80 emoji fit, the 81st does not", async () => {
+test("a name over 80 characters is sent as typed, and the server's note lands at the name field", async () => {
   const user = userEvent.setup();
-  await open({ [create]: confirmationRequested });
+  const message = "Your name needs at least one visible character, up to 80.";
+  await open({
+    [create]: () => (sent().name.length > 80 ? json(422, { code: "invalid_name", message }) : confirmationRequested()),
+  });
+  await fill(user, { name: "", password: "" });
   const name = screen.getByLabelText("Your name") as HTMLInputElement;
-  expect(name).not.toHaveAttribute("maxlength"); // that counts UTF-16 units, which would stop 80 emoji at 40
+  expect(name).not.toHaveAttribute("maxlength");
   await user.click(name);
-  await user.paste("😀".repeat(79));
-  await user.paste("😀😀");
-  expect([...name.value]).toHaveLength(80);
-  expect(name.value).toBe("😀".repeat(80));
-  await user.type(name, "x");
-  expect(name.value).toBe("😀".repeat(80));
-  await user.type(screen.getByLabelText("Email"), "sam@example.com");
+  await user.paste("n".repeat(81));
+  expect(name.value).toHaveLength(81); // not cut while typing
   await user.click(screen.getByLabelText("Password"));
   await user.paste("correct horse");
   await submit(user);
-  await waitFor(() => expect(server.bodies[create]).toHaveLength(1));
-  expect((server.bodies[create][0] as { name: string }).name).toBe("😀".repeat(80));
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(server.bodies[create]).toEqual([expect.objectContaining({ name: "n".repeat(81) })]);
+  expect(name).toHaveFocus();
+  expect(name).toHaveAttribute("aria-invalid", "true");
+  expect(name).toHaveAccessibleDescription(message);
+});
+
+test("an email over 254 characters is sent as typed, and the server's note lands at the email field", async () => {
+  const user = userEvent.setup();
+  const message = "That email doesn't look like an email address.";
+  const email = `${"a".repeat(250)}@example.com`;
+  await open({
+    [create]: () => (sent().email.length > 254 ? json(422, { code: "invalid_email", message }) : confirmationRequested()),
+  });
+  await fill(user, { email: "", password: "" });
+  const field = screen.getByLabelText("Email") as HTMLInputElement;
+  expect(field).not.toHaveAttribute("maxlength");
+  await user.click(field);
+  await user.paste(email);
+  await user.click(screen.getByLabelText("Password"));
+  await user.paste("correct horse");
+  await submit(user);
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(server.bodies[create]).toEqual([expect.objectContaining({ email })]);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription(message);
 });
 
 test("spaces and plain words are allowed in a password", async () => {

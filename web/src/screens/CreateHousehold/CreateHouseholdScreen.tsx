@@ -28,15 +28,6 @@ const languageId = "create-language";
 /** A password is at least this many characters (code points, so an emoji counts once). */
 const minPasswordLength = 10;
 
-/** A name is at most this many characters, counted as the server counts them: code points, so an emoji counts once. */
-const maxNameLength = 80;
-
-/** What the field holds, cut at `maxNameLength` characters. (`maxLength` counts UTF-16 units, so it would stop an emoji name at 40.) */
-function clipName(value: string) {
-  const characters = [...value];
-  return characters.length > maxNameLength ? characters.slice(0, maxNameLength).join("") : value;
-}
-
 /**
  * Whether a name shows anything: it has a character that is not whitespace, zero-width or a format character (Unicode
  * Cf, which holds zero-width space and joiners, word joiner and the byte-order mark). A simple approximation of what
@@ -226,10 +217,6 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
           name="name"
           autoComplete="name"
           placeholder={t("screens.create.namePlaceholder")}
-          onChange={(event) => {
-            const clipped = clipName(event.currentTarget.value);
-            if (clipped !== event.currentTarget.value) event.currentTarget.value = clipped;
-          }}
           {...marks.name}
         />
         <TextInput
@@ -240,7 +227,6 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
           placeholder={t("screens.signIn.emailPlaceholder")}
           autoCapitalize="none"
           spellCheck={false}
-          maxLength={254}
           {...marks.email}
         />
         <TextInput
