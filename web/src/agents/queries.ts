@@ -35,7 +35,10 @@ export const agentSettingsQuery = () =>
   queryOptions({
     queryKey: agentKeys.settings,
     queryFn: async ({ client, signal }): Promise<AgentSettings> =>
-      newest(client.getQueryData<AgentSettings>(agentKeys.settings), ensureOk(await api.GET("/api/v1/agent-settings", { signal }))),
+      newest(
+        client.getQueryData<AgentSettings>(agentKeys.settings),
+        ensureOk(await api.GET("/api/v1/agent-settings", { signal })),
+      ),
     // `agent_settings.changed` keeps it current, and a reconnect refetches it.
     staleTime: 60_000,
   });
@@ -95,7 +98,8 @@ export function agentRefusalOf(error: unknown): { reason: AgentRefusal; message:
   if (error instanceof ServerMessage && error.code && refusals.includes(error.code)) {
     return { reason: error.code as AgentRefusal, message: error.message };
   }
-  if (error instanceof ServerMessage && error.status === 429) return { reason: "too_many_requests", message: error.message };
+  if (error instanceof ServerMessage && error.status === 429)
+    return { reason: "too_many_requests", message: error.message };
   return { reason: "failed", message: error instanceof ServerMessage ? error.message : "" };
 }
 

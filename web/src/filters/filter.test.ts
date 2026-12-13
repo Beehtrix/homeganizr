@@ -4,7 +4,8 @@ const own = "0198a000-0000-7000-8000-000000000001";
 const alex = "0198a000-0000-7000-8000-000000000002";
 const kitchen = "0198b000-0000-7000-8000-000000000001";
 const known = { own, members: [own, alex], rooms: [kitchen] };
-const read = (query: string, over: Partial<typeof known> = {}) => filterFrom(new URLSearchParams(query), { ...known, ...over });
+const read = (query: string, over: Partial<typeof known> = {}) =>
+  filterFrom(new URLSearchParams(query), { ...known, ...over });
 
 describe("reading the address", () => {
   test("nothing is everyone and any room", () => {
@@ -36,7 +37,16 @@ describe("reading the address", () => {
   });
 
   test("anything unreadable is the default, whether or not the lists are known", () => {
-    for (const query of ["who=", "who=everyone", "who=all", "who=ME", "who=1", "room=kitchen", "room=none", "room=me"]) {
+    for (const query of [
+      "who=",
+      "who=everyone",
+      "who=all",
+      "who=ME",
+      "who=1",
+      "room=kitchen",
+      "room=none",
+      "room=me",
+    ]) {
       expect(read(query, { members: undefined, rooms: undefined })).toEqual(noFilter);
     }
   });
@@ -45,8 +55,12 @@ describe("reading the address", () => {
 describe("writing the address", () => {
   test("the defaults leave nothing, and the rest of the address is kept", () => {
     expect(withFilter(new URLSearchParams("who=me&q=bins&sort=az"), noFilter).toString()).toBe("q=bins&sort=az");
-    expect(withFilter(new URLSearchParams("q=bins"), { who: "me", room: kitchen }).toString()).toBe(`q=bins&who=me&room=${kitchen}`);
-    expect(withFilter(new URLSearchParams(`who=me&room=${kitchen}`), { who: "none", room: "all" }).toString()).toBe("who=none");
+    expect(withFilter(new URLSearchParams("q=bins"), { who: "me", room: kitchen }).toString()).toBe(
+      `q=bins&who=me&room=${kitchen}`,
+    );
+    expect(withFilter(new URLSearchParams(`who=me&room=${kitchen}`), { who: "none", room: "all" }).toString()).toBe(
+      "who=none",
+    );
   });
 
   test("a link to another screen carries only Who and Room, never Find or Sort", () => {

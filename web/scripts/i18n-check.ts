@@ -133,7 +133,13 @@ export function keysUsedInCode(srcDir: string): { uses: KeyUse[]; dynamic: Dynam
   const dynamic: DynamicUse[] = [];
   for (const file of sourceFiles(srcDir, srcDir)) {
     const text = readFileSync(file, "utf8");
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const source = ts.createSourceFile(
+      file,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
     const where = (node: ts.Node) => ({
       file: relative(srcDir, file),
       line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
@@ -152,7 +158,12 @@ export function keysUsedInCode(srcDir: string): { uses: KeyUse[]; dynamic: Dynam
       }
       if (ts.isJsxAttribute(node) && node.name.getText(source) === "i18nKey") {
         const init = node.initializer;
-        const key = init && ts.isStringLiteral(init) ? init.text : init && ts.isJsxExpression(init) ? stringValue(init.expression) : null;
+        const key =
+          init && ts.isStringLiteral(init)
+            ? init.text
+            : init && ts.isJsxExpression(init)
+              ? stringValue(init.expression)
+              : null;
         if (key !== null) {
           const tag = node.parent.parent.tagName;
           const kind = ts.isIdentifier(tag) && tag.text === "Trans" ? "trans" : "plain";
@@ -184,10 +195,14 @@ export function checkCatalogues(srcDir = join(import.meta.dirname, "../src")): R
   for (const unit of english.values()) {
     if (!unit.forms) continue;
     for (const form of englishForms) {
-      if (!unit.forms.has(form)) structure.push(`en: "${unit.base}" has plural forms but no "${form}" form (English needs: ${englishForms.join(", ")})`);
+      if (!unit.forms.has(form))
+        structure.push(
+          `en: "${unit.base}" has plural forms but no "${form}" form (English needs: ${englishForms.join(", ")})`,
+        );
     }
     for (const form of unit.forms.keys()) {
-      if (!englishForms.includes(form)) structure.push(`en: "${unit.base}_${form}" is not a plural form English uses (${englishForms.join(", ")})`);
+      if (!englishForms.includes(form))
+        structure.push(`en: "${unit.base}_${form}" is not a plural form English uses (${englishForms.join(", ")})`);
     }
   }
 
@@ -199,7 +214,8 @@ export function checkCatalogues(srcDir = join(import.meta.dirname, "../src")): R
       for (const [form, text] of unit?.forms ?? (unit ? [["", unit.text] as const] : [])) {
         const englishText = form ? en.forms?.get(form) : en.text;
         const letters = text.replace(/\{\{[^}]*\}\}|<\/?\w+\s*\/?>/g, "");
-        if (englishText === text && /\p{L}/u.test(letters)) identical[language].push({ key: form ? `${base}_${form}` : base, english: text });
+        if (englishText === text && /\p{L}/u.test(letters))
+          identical[language].push({ key: form ? `${base}_${form}` : base, english: text });
       }
       if (!en.forms) {
         if (!unit || unit.forms || unit.text.trim() === "") {
@@ -208,7 +224,8 @@ export function checkCatalogues(srcDir = join(import.meta.dirname, "../src")): R
         } else {
           const a = placeholders(en.text);
           const b = placeholders(unit.text);
-          if (a.variables !== b.variables) structure.push(`${language}: "${base}" has variables {${b.variables}}, English has {${a.variables}}`);
+          if (a.variables !== b.variables)
+            structure.push(`${language}: "${base}" has variables {${b.variables}}, English has {${a.variables}}`);
           if (a.tags !== b.tags) structure.push(`${language}: "${base}" has tags <${b.tags}>, English has <${a.tags}>`);
         }
         continue;
@@ -221,22 +238,29 @@ export function checkCatalogues(srcDir = join(import.meta.dirname, "../src")): R
       for (const form of forms) {
         const text = unit?.forms?.get(form);
         if (text === undefined || text.trim() === "") {
-          missing[language].push({ key: `${base}_${form}`, english: en.forms.get(form) ?? en.forms.get("other") ?? "" });
+          missing[language].push({
+            key: `${base}_${form}`,
+            english: en.forms.get(form) ?? en.forms.get("other") ?? "",
+          });
         }
       }
       for (const form of unit?.forms?.keys() ?? []) {
-        if (!forms.includes(form)) structure.push(`${language}: "${base}_${form}" is not a plural form ${language} uses (${forms.join(", ")})`);
+        if (!forms.includes(form))
+          structure.push(`${language}: "${base}_${form}" is not a plural form ${language} uses (${forms.join(", ")})`);
       }
     }
     for (const [base, unit] of units) {
-      if (!english.has(base)) structure.push(`${language}: "${base}" is not in en.json (remove it, or add it to English first)`);
-      else if (unit.forms && !english.get(base)!.forms) structure.push(`${language}: "${base}" has plural forms but English has a single text`);
+      if (!english.has(base))
+        structure.push(`${language}: "${base}" is not in en.json (remove it, or add it to English first)`);
+      else if (unit.forms && !english.get(base)!.forms)
+        structure.push(`${language}: "${base}" has plural forms but English has a single text`);
     }
   }
 
   // Code and English.
   const { uses, dynamic } = keysUsedInCode(srcDir);
-  for (const d of dynamic) structure.push(`${d.file}:${d.line}: dynamic key in ${d.text} (write one literal t("...") per key)`);
+  for (const d of dynamic)
+    structure.push(`${d.file}:${d.line}: dynamic key in ${d.text} (write one literal t("...") per key)`);
   const used = new Set<string>();
   for (const use of uses) {
     used.add(use.key);
@@ -250,10 +274,15 @@ export function checkCatalogues(srcDir = join(import.meta.dirname, "../src")): R
     const texts = unit.forms ? [...unit.forms.values()] : [unit.text];
     const needed = new Set(texts.flatMap((text) => [...text.matchAll(/\{\{\s*([\w.]+)[^}]*\}\}/g)].map((m) => m[1])));
     for (const name of [...needed].sort()) {
-      if (name !== "count" && !use.options.includes(name)) structure.push(`${where} does not pass {{${name}}}, which the text uses (passes: ${use.options.join(", ") || "nothing"})`);
+      if (name !== "count" && !use.options.includes(name))
+        structure.push(
+          `${where} does not pass {{${name}}}, which the text uses (passes: ${use.options.join(", ") || "nothing"})`,
+        );
     }
-    if (unit.forms && !use.options.includes("count")) structure.push(`${where} has plural forms but the call does not pass count`);
-    if (!unit.forms && use.options.includes("count") && !needed.has("count")) structure.push(`${where} passes count but the key has no plural forms`);
+    if (unit.forms && !use.options.includes("count"))
+      structure.push(`${where} has plural forms but the call does not pass count`);
+    if (!unit.forms && use.options.includes("count") && !needed.has("count"))
+      structure.push(`${where} passes count but the key has no plural forms`);
   }
   for (const base of english.keys()) {
     if (!used.has(base)) structure.push(`en: "${base}" is not used by any code (remove it, or use it)`);
@@ -277,11 +306,19 @@ function skeleton(items: Missing[]) {
 export function formatReport(report: Report): string {
   const lines: string[] = [];
   if (report.structure.length > 0) {
-    lines.push(`Problems in the catalogues or the code (${report.structure.length}):`, ...report.structure.map((p) => `  ${p}`), "");
+    lines.push(
+      `Problems in the catalogues or the code (${report.structure.length}):`,
+      ...report.structure.map((p) => `  ${p}`),
+      "",
+    );
   }
   for (const language of translatedLanguages) {
     const items = report.missing[language];
-    lines.push(items.length === 0 ? `${language}.json: complete` : `${language}.json: ${items.length} missing (key = English text)`);
+    lines.push(
+      items.length === 0
+        ? `${language}.json: complete`
+        : `${language}.json: ${items.length} missing (key = English text)`,
+    );
     for (const { key, english } of items) lines.push(`  ${key} = ${JSON.stringify(english)}`);
     lines.push("");
   }
@@ -298,7 +335,9 @@ export function formatReport(report: Report): string {
 if (process.argv[1] === import.meta.filename) {
   const report = checkCatalogues();
   if (process.argv.includes("--json")) {
-    console.log(JSON.stringify(Object.fromEntries(translatedLanguages.map((l) => [l, skeleton(report.missing[l])])), null, 2));
+    console.log(
+      JSON.stringify(Object.fromEntries(translatedLanguages.map((l) => [l, skeleton(report.missing[l])])), null, 2),
+    );
   } else {
     console.log(formatReport(report));
   }

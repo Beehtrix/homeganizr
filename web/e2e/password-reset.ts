@@ -38,7 +38,9 @@ export async function waitForResetMail(recipient: string, known: string[] = []):
   do {
     // the inbox also holds the confirmation mail the member signed up with: only a message whose link is the reset page counts
     for (const summary of (await messagesFor(recipient)).filter((message) => !known.includes(message.ID))) {
-      const detail = await fetch(new URL(`/api/v1/message/${encodeURIComponent(summary.ID)}`, mailpit()), { signal: AbortSignal.timeout(2_000) });
+      const detail = await fetch(new URL(`/api/v1/message/${encodeURIComponent(summary.ID)}`, mailpit()), {
+        signal: AbortSignal.timeout(2_000),
+      });
       if (!detail.ok) throw new Error(`Mailpit message read failed (${detail.status})`);
       const message = (await detail.json()) as Message;
       const hrefs = [...message.HTML.matchAll(/<a\s[^>]*href="([^"]+)"/gi)].map((match) => match[1]);
@@ -47,8 +49,17 @@ export async function waitForResetMail(recipient: string, known: string[] = []):
       if (!message.Text.includes(hrefs[0])) throw new Error("The reset email needs the same link in text and HTML");
       const link = new URL(hrefs[0]);
       const token = /^#token=([A-Za-z0-9_-]{43})$/.exec(link.hash)?.[1];
-      if (link.origin !== origin || link.pathname !== "/reset-password" || link.search || link.username || link.password || !token) {
-        throw new Error("The reset email needs a link to /reset-password on the app's public origin, with the token in the fragment");
+      if (
+        link.origin !== origin ||
+        link.pathname !== "/reset-password" ||
+        link.search ||
+        link.username ||
+        link.password ||
+        !token
+      ) {
+        throw new Error(
+          "The reset email needs a link to /reset-password on the app's public origin, with the token in the fragment",
+        );
       }
       return { id: summary.ID, subject: message.Subject, text: message.Text, html: message.HTML, link, token };
     }
@@ -68,14 +79,25 @@ export function resetLinksOf(memberId: string): number {
 export function resetLinkStored(token: string): boolean {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("not a reset token");
   const hash = createHash("sha256").update(Buffer.from(token, "base64url")).digest("hex");
-  const out = inScratchDatabase(() => `SELECT count(*) FROM password_resets WHERE token_hash = decode('${hash}', 'hex');`);
+  const out = inScratchDatabase(
+    () => `SELECT count(*) FROM password_resets WHERE token_hash = decode('${hash}', 'hex');`,
+  );
   return Number(/\d+/.exec(out)?.[0]) === 1;
 }
 
 /** The page's address and history as a person could copy them: nothing of the link's token in them. */
 export async function expectNoTokenKept(page: Page, token: string) {
-  expect(await page.evaluate(() => ({ href: location.href, state: JSON.stringify(history.state), local: JSON.stringify({ ...localStorage }), session: JSON.stringify({ ...sessionStorage }), referrer: document.referrer }))
-    .then((seen) => Object.values(seen).some((value) => value.includes(token)))).toBe(false);
+  expect(
+    await page
+      .evaluate(() => ({
+        href: location.href,
+        state: JSON.stringify(history.state),
+        local: JSON.stringify({ ...localStorage }),
+        session: JSON.stringify({ ...sessionStorage }),
+        referrer: document.referrer,
+      }))
+      .then((seen) => Object.values(seen).some((value) => value.includes(token))),
+  ).toBe(false);
   expect(JSON.stringify(await page.context().cookies()).includes(token)).toBe(false);
 }
 

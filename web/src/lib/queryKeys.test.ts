@@ -1,9 +1,21 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { invalidateEntries, memberKey, publicKey, refetchFollowingQueries, removeMemberQueries, sessionKey } from "./queryKeys";
+import {
+  invalidateEntries,
+  memberKey,
+  publicKey,
+  refetchFollowingQueries,
+  removeMemberQueries,
+  sessionKey,
+} from "./queryKeys";
 
 test("the builders put who it belongs to and the language dependence first, then the name and parameters", () => {
   expect(publicKey("fr", "health")).toEqual(["public", "fr", "health"]);
-  expect(memberKey("en", "schedule-preview", { kind: "calendar" })).toEqual(["member", "en", "schedule-preview", { kind: "calendar" }]);
+  expect(memberKey("en", "schedule-preview", { kind: "calendar" })).toEqual([
+    "member",
+    "en",
+    "schedule-preview",
+    { kind: "calendar" },
+  ]);
   expect(memberKey("follows", "tasks", "open")).toEqual(["member", "follows", "tasks", "open"]);
   expect(sessionKey("me")).toEqual(["session", "any", "me"]);
 });

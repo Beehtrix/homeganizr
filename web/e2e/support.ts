@@ -1,6 +1,13 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test as base, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test as base,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 import { confirmationToken, waitForSignupMail } from "./mailpit";
 
 export { expect };
@@ -15,7 +22,8 @@ const randomAddress = () => `10.${randomInt(0, 256)}.${randomInt(0, 256)}.${rand
 const asAddress = (address: string) => ({ "X-Forwarded-For": address });
 
 /** An email that has never been used, so that runs can repeat against the same database. */
-export const uniqueEmail = (label = "member") => `${label}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}@example.com`;
+export const uniqueEmail = (label = "member") =>
+  `${label}-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}@example.com`;
 
 /** A test with no one signed in. Each test comes from its own network address. */
 export const test = base.extend({
@@ -62,13 +70,23 @@ export const signedIn = test.extend<{ member: Member }>({
 });
 
 /** A second browser: its own cookies and storage, and its own network address. */
-export async function newBrowserContext(browser: Browser, options: Parameters<Browser["newContext"]>[0] = {}): Promise<BrowserContext> {
-  return browser.newContext({ locale: "en-US", ...options, extraHTTPHeaders: { ...asAddress(randomAddress()), ...options?.extraHTTPHeaders } });
+export async function newBrowserContext(
+  browser: Browser,
+  options: Parameters<Browser["newContext"]>[0] = {},
+): Promise<BrowserContext> {
+  return browser.newContext({
+    locale: "en-US",
+    ...options,
+    extraHTTPHeaders: { ...asAddress(randomAddress()), ...options?.extraHTTPHeaders },
+  });
 }
 
 type Catalogue = { [key: string]: Catalogue | string };
 const catalogues = Object.fromEntries(
-  (["en", "fr", "es"] as const).map((language) => [language, JSON.parse(readFileSync(new URL(`../src/locales/${language}.json`, import.meta.url), "utf8")) as Catalogue]),
+  (["en", "fr", "es"] as const).map((language) => [
+    language,
+    JSON.parse(readFileSync(new URL(`../src/locales/${language}.json`, import.meta.url), "utf8")) as Catalogue,
+  ]),
 );
 
 /**
@@ -76,7 +94,13 @@ const catalogues = Object.fromEntries(
  * whose catalogue lacks the text shows the English one, as the app does.
  */
 export function words(language: "en" | "fr" | "es", key: string): string {
-  const find = (catalogue: Catalogue) => key.split(".").reduce<Catalogue | string | undefined>((node, part) => (typeof node === "object" ? node[part] : undefined), catalogue);
+  const find = (catalogue: Catalogue) =>
+    key
+      .split(".")
+      .reduce<Catalogue | string | undefined>(
+        (node, part) => (typeof node === "object" ? node[part] : undefined),
+        catalogue,
+      );
   const found = find(catalogues[language]) ?? find(catalogues.en);
   if (typeof found !== "string") throw new Error(`no text for ${key}`);
   return found;
@@ -108,7 +132,9 @@ export async function openConfirmation(page: Page, link: URL, language: "en" | "
   } catch {
     throw new Error("The browser could not open the email confirmation link");
   }
-  await expect(page.getByRole("heading", { level: 1, name: words(language, "screens.confirmation.title") })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: words(language, "screens.confirmation.title") }),
+  ).toBeVisible();
 }
 
 /** Completes a signup made through the browser when a spec needs to check the resulting household. */
@@ -141,7 +167,15 @@ export async function fillSignIn(page: Page, email: string, pass: string) {
 /** What the server says the signed-in member and household are: the one fact about who is in this browser. */
 export async function whoAmI(page: Page) {
   const response = await page.request.get("/api/v1/me");
-  return { status: response.status(), body: response.ok() ? ((await response.json()) as { household: { id: string; time_zone: string }; member: { id: string; name: string; email: string; language: string; colour: string; owner: boolean } }) : null };
+  return {
+    status: response.status(),
+    body: response.ok()
+      ? ((await response.json()) as {
+          household: { id: string; time_zone: string };
+          member: { id: string; name: string; email: string; language: string; colour: string; owner: boolean };
+        })
+      : null,
+  };
 }
 
 /**
@@ -149,7 +183,11 @@ export async function whoAmI(page: Page) {
  * moment after the click, and this one is controlled by the app's language, which changes a tick later; `check()` then
  * reports "did not change its state" now and then. Callers assert the result they care about (the page's `lang`).
  */
-export const pressLanguage = (page: Page, name: string) => page.locator("label").filter({ has: page.getByRole("radio", { name }) }).click();
+export const pressLanguage = (page: Page, name: string) =>
+  page
+    .locator("label")
+    .filter({ has: page.getByRole("radio", { name }) })
+    .click();
 
 /**
  * A signed-in member's choice is also saved with the account, in a request the app sends in the background. A spec that
@@ -157,7 +195,9 @@ export const pressLanguage = (page: Page, name: string) => page.locator("label")
  * the account keeps the old language, which the next page then shows.
  */
 export async function chooseLanguageAndSave(page: Page, name: string) {
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me") && response.request().method() === "PATCH");
+  const saved = page.waitForResponse(
+    (response) => response.url().endsWith("/api/v1/me") && response.request().method() === "PATCH",
+  );
   await pressLanguage(page, name);
   const response = await saved;
   expect(response.status(), await response.text()).toBe(200);

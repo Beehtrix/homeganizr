@@ -11,7 +11,7 @@ export function TimePlate({ value, label }: { value: string; label: string }) {
   return (
     <span className={styles.plate}>
       <Icon name="time" />
-      <span className="sr-only">{t("time.at")}{" "}</span>
+      <span className="sr-only">{t("time.at")} </span>
       <time dateTime={value}>{label}</time>
     </span>
   );

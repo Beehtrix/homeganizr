@@ -4,7 +4,17 @@ import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 import { useUndoWindow, type UndoWindow } from "../screens/Now/useUndoWindow";
 import { emptyNow, entry, upcoming, upcomingEntry, type Now, type NowEntry } from "../test/tasks";
-import { intentsOf, nowSections, taskKeys, type NowSection, upcomingKey, useBusyOccurrences, useNow, useUpcoming, type UpcomingEntry } from "./queries";
+import {
+  intentsOf,
+  nowSections,
+  taskKeys,
+  type NowSection,
+  upcomingKey,
+  useBusyOccurrences,
+  useNow,
+  useUpcoming,
+  type UpcomingEntry,
+} from "./queries";
 
 /**
  * One occurrence on two screens: a one-off task with a deadline (D, on Saturday 11 December) is on Now under Any time
@@ -25,10 +35,19 @@ const y = upcomingEntry(3, "Y");
 /** D's task edited on another device to have no date: its occurrence is replaced by a new one, on Now only. */
 const dUndated = entry(4, "D undated", { task_id: d.task_id });
 /** D's task edited on another device to have its deadline on Tuesday 14 December: a new occurrence, on both screens. */
-const dMoved = entry(5, "D moved", { task_id: d.task_id, date: "2026-12-14", schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-14" } } });
-const dMovedRow = upcomingEntry(5, "D", { task_id: d.task_id, deadline: true, schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-14" } } });
+const dMoved = entry(5, "D moved", {
+  task_id: d.task_id,
+  date: "2026-12-14",
+  schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-14" } },
+});
+const dMovedRow = upcomingEntry(5, "D", {
+  task_id: d.task_id,
+  deadline: true,
+  schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-14" } },
+});
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const noContent = () => new Response(null, { status: 204 });
 
 /** The server: whether D is open; the completion and the undo answered at once or held; Now's reads answered, held or failing. */
@@ -44,7 +63,10 @@ function fakeServer() {
   };
   const posts: string[] = [];
   const held: { complete?: () => void; undo?: () => void; now: (() => void)[] } = { now: [] };
-  const nowAnswer = (): Now => ({ ...emptyNow(), any_time: server.moved ? [x, dMoved] : server.replaced ? [x, dUndated] : server.open ? [x, d] : [x] });
+  const nowAnswer = (): Now => ({
+    ...emptyNow(),
+    any_time: server.moved ? [x, dMoved] : server.replaced ? [x, dUndated] : server.open ? [x, d] : [x],
+  });
   const upcomingAnswer = () =>
     upcoming([
       ...(server.open && !server.replaced && !server.moved ? [{ date: "2026-12-11", entries: [dRow] }] : []),
@@ -101,9 +123,19 @@ function fakeServer() {
   };
 }
 
-const quiet = { onActed: () => undefined, onNext: () => undefined, onBack: () => undefined, onLeft: () => undefined, onNote: () => undefined };
+const quiet = {
+  onActed: () => undefined,
+  onNext: () => undefined,
+  onBack: () => undefined,
+  onLeft: () => undefined,
+  onNote: () => undefined,
+};
 
-type Probe<E extends { occurrence_id?: string; title: string }, G extends string> = { window: UndoWindow<E, G>; busy: ReadonlySet<string>; ready: boolean };
+type Probe<E extends { occurrence_id?: string; title: string }, G extends string> = {
+  window: UndoWindow<E, G>;
+  busy: ReadonlySet<string>;
+  ready: boolean;
+};
 const probes: { now?: Probe<NowEntry, NowSection>; upcoming?: Probe<UpcomingEntry, string> } = {};
 const noGroups: readonly string[] = [];
 
@@ -114,7 +146,13 @@ function useReport(report: () => void) {
 
 function NowProbe() {
   const now = useNow();
-  const lists = useMemo(() => (now.data ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time } : undefined), [now.data]);
+  const lists = useMemo(
+    () =>
+      now.data
+        ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time }
+        : undefined,
+    [now.data],
+  );
   const window = useUndoWindow(lists, nowSections, (one: NowEntry) => one.occurrence_id, "now", quiet);
   const busy = useBusyOccurrences();
   useReport(() => void (probes.now = { window, busy, ready: !!now.data }));
@@ -122,7 +160,10 @@ function NowProbe() {
 }
 function UpcomingProbe() {
   const view = useUpcoming();
-  const lists = useMemo(() => (view.data ? Object.fromEntries(view.data.days.map((day) => [day.date, day.entries])) : undefined), [view.data]);
+  const lists = useMemo(
+    () => (view.data ? Object.fromEntries(view.data.days.map((day) => [day.date, day.entries])) : undefined),
+    [view.data],
+  );
   const window = useUndoWindow<UpcomingEntry, string>(lists, noGroups, upcomingKey, "upcoming", quiet);
   const busy = useBusyOccurrences();
   useReport(() => void (probes.upcoming = { window, busy, ready: !!view.data }));
@@ -135,10 +176,14 @@ function Screen({ name }: { name: ScreenName }) {
 }
 
 /** Each row: its title, `*` while it waits out its undo window, `~` while it is busy (shown, its controls doing nothing). */
-function mark(busy: ReadonlySet<string>, item: { entry: { occurrence_id?: string; title: string }; pending?: unknown }) {
+function mark(
+  busy: ReadonlySet<string>,
+  item: { entry: { occurrence_id?: string; title: string }; pending?: unknown },
+) {
   return `${item.entry.title}${item.pending ? "*" : item.entry.occurrence_id && busy.has(item.entry.occurrence_id) ? "~" : ""}`;
 }
-const shownNow = () => (probes.now ? probes.now.window.items.any_time.map((item) => mark(probes.now!.busy, item)).join(" ") : "");
+const shownNow = () =>
+  probes.now ? probes.now.window.items.any_time.map((item) => mark(probes.now!.busy, item)).join(" ") : "";
 const shownUpcoming = () =>
   probes.upcoming
     ? Object.keys(probes.upcoming.window.items)
@@ -164,7 +209,9 @@ const wait = async (ms: number) => {
 async function mount(first: "now" | "upcoming") {
   const fake = fakeServer();
   const client = new QueryClient();
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
   delete probes.now;
   delete probes.upcoming;
   const view = render(<Screen name={first} />, { wrapper });
@@ -184,8 +231,20 @@ async function mount(first: "now" | "upcoming") {
     await flush();
     expect(client.isFetching()).toBe(0);
     expect(intentsOf(client).size).toBe(0);
-    if (screen === "now") expect(shownNow()).toBe(fake.nowAnswer().any_time.map((one) => one.title).join(" "));
-    else expect(shownUpcoming()).toBe(fake.upcomingAnswer().days.flatMap((day) => day.entries.map((one) => (one.task_id === dRow.task_id ? "D" : "Y"))).join(" "));
+    if (screen === "now")
+      expect(shownNow()).toBe(
+        fake
+          .nowAnswer()
+          .any_time.map((one) => one.title)
+          .join(" "),
+      );
+    else
+      expect(shownUpcoming()).toBe(
+        fake
+          .upcomingAnswer()
+          .days.flatMap((day) => day.entries.map((one) => (one.task_id === dRow.task_id ? "D" : "Y")))
+          .join(" "),
+      );
     view.unmount();
     client.clear();
     fake.restore();
@@ -193,7 +252,10 @@ async function mount(first: "now" | "upcoming") {
   return { ...fake, client, go, completes, undos, atRest };
 }
 
-const upcomingD = () => probes.upcoming!.window.items["2026-12-11"]!.find((item) => item.entry.title === "D")!.entry as UpcomingEntry & { occurrence_id: string };
+const upcomingD = () =>
+  probes.upcoming!.window.items["2026-12-11"]!.find((item) => item.entry.title === "D")!.entry as UpcomingEntry & {
+    occurrence_id: string;
+  };
 
 describe("acted on from Upcoming, seen on Now", () => {
   test("Now's snapshot from before the completion is not shown again by Upcoming's refresh, while Now's own read is held", async () => {

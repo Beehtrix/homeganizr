@@ -79,7 +79,11 @@ function TimeZoneSection({ say }: { say: (text: string) => void }) {
         closePicker();
       } catch (error) {
         setAsking(null);
-        setProblem(error instanceof ServerMessage && error.status < 500 && error.message ? error.message : t("household.noteFailed"));
+        setProblem(
+          error instanceof ServerMessage && error.status < 500 && error.message
+            ? error.message
+            : t("household.noteFailed"),
+        );
       } finally {
         saving.current = false;
         setPending(false);
@@ -89,7 +93,9 @@ function TimeZoneSection({ say }: { say: (text: string) => void }) {
 
   return (
     <div className={agents.section + " " + agents.first}>
-      <TimeZoneRow line={<Trans i18nKey="household.zoneLine" values={{ zone: zoneCity(current) }} components={{ b: <b /> }} />}>
+      <TimeZoneRow
+        line={<Trans i18nKey="household.zoneLine" values={{ zone: zoneCity(current) }} components={{ b: <b /> }} />}
+      >
         {owner ? (
           <Button
             ref={key}
@@ -112,24 +118,24 @@ function TimeZoneSection({ say }: { say: (text: string) => void }) {
             closePicker();
           }}
         >
-        <TimeZonePicker
-          id={zoneId}
-          pickerId={zonePickerId}
-          label={t("screens.create.zoneLabel")}
-          value={chosen}
-          onChange={setChosen}
-          zones={zones}
-          aria-describedby={problem ? noteId : undefined}
-        >
-          <div className={agents.keyRow}>
-            <Button variant="primary" size="sm" onClick={ask}>
-              {t("household.saveKey")}
-            </Button>
-            <Button size="sm" onClick={closePicker}>
-              {t("household.cancelKey")}
-            </Button>
-          </div>
-        </TimeZonePicker>
+          <TimeZonePicker
+            id={zoneId}
+            pickerId={zonePickerId}
+            label={t("screens.create.zoneLabel")}
+            value={chosen}
+            onChange={setChosen}
+            zones={zones}
+            aria-describedby={problem ? noteId : undefined}
+          >
+            <div className={agents.keyRow}>
+              <Button variant="primary" size="sm" onClick={ask}>
+                {t("household.saveKey")}
+              </Button>
+              <Button size="sm" onClick={closePicker}>
+                {t("household.cancelKey")}
+              </Button>
+            </div>
+          </TimeZonePicker>
         </div>
       ) : null}
       <AgentNote id={noteId} text={problem} />
@@ -143,7 +149,11 @@ function TimeZoneSection({ say }: { say: (text: string) => void }) {
         title={t("household.confirmTitle", { zone: zoneCity(asking ?? current) })}
         actions={
           <>
-            <Button data-autofocus aria-disabled={pending || undefined} onClick={() => !saving.current && setAsking(null)}>
+            <Button
+              data-autofocus
+              aria-disabled={pending || undefined}
+              onClick={() => !saving.current && setAsking(null)}
+            >
               {t("household.keepKey", { zone: zoneCity(current) })}
             </Button>
             <Button variant="primary" aria-disabled={pending || undefined} onClick={confirm}>

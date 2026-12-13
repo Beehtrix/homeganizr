@@ -7,7 +7,11 @@ import { join } from "node:path";
  */
 const src = join(__dirname, "..");
 const rulesOf = (file: string) =>
-  [...readFileSync(join(src, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => ({
+  [
+    ...readFileSync(join(src, file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .matchAll(/([^{}]+)\{([^}]*)\}/g),
+  ].map(([, selector, body]) => ({
     selectors: selector!.split(",").map((one) => one.trim()),
     body: body!,
   }));
@@ -31,8 +35,12 @@ test("a chip is never wider than its box, and its name may wrap", () => {
 });
 
 test("a key of the segmented control may wrap, and neither it nor a select is ever wider than its box", () => {
-  expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".key", /white-space:\s*normal/)).toBe(true);
-  expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".key", /white-space:\s*nowrap/)).toBe(false);
+  expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".key", /white-space:\s*normal/)).toBe(
+    true,
+  );
+  expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".key", /white-space:\s*nowrap/)).toBe(
+    false,
+  );
   expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".opt", /max-width:\s*100%/)).toBe(true);
   expect(declares("components/SegmentedControl/SegmentedControl.module.css", ".opt", /min-width:\s*0/)).toBe(true);
   expect(declares("components/Select/Select.module.css", ".select", /max-width:\s*100%/)).toBe(true);

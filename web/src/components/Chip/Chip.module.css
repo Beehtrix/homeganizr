@@ -15,7 +15,12 @@
   white-space: nowrap;
 }
 /* A name too long for its box (one long word included) wraps inside the chip, never past it. */
-.name { min-width: 0; padding: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.name {
+  min-width: 0;
+  padding: 3px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mark {
   flex: none;
   display: grid;
@@ -28,10 +33,33 @@
   font-size: 0.6875rem;
   line-height: 1;
 }
-.yellow .mark { background: var(--member-yellow); }
-.lime .mark { background: var(--member-lime); }
-.violet .mark { background: var(--member-violet); }
-.sky .mark { background: var(--member-sky); }
-.room { padding-left: 8px; border-color: var(--state-slab); color: var(--state-soft); }
-.room::before { content: ""; flex: none; width: 8px; height: 8px; border: 2px solid var(--state-lit); }
-.none { padding-left: 8px; border-style: dashed; color: var(--text-dim); font-weight: 400; }
+.yellow .mark {
+  background: var(--member-yellow);
+}
+.lime .mark {
+  background: var(--member-lime);
+}
+.violet .mark {
+  background: var(--member-violet);
+}
+.sky .mark {
+  background: var(--member-sky);
+}
+.room {
+  padding-left: 8px;
+  border-color: var(--state-slab);
+  color: var(--state-soft);
+}
+.room::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--state-lit);
+}
+.none {
+  padding-left: 8px;
+  border-style: dashed;
+  color: var(--text-dim);
+  font-weight: 400;
+}

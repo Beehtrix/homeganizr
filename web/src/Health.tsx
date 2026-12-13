@@ -10,7 +10,8 @@ export function Health() {
 
   if (isPending) return <p className={styles.health}>{t("health.checking")}</p>;
   // Only the server's own message goes into the sentence. A browser's error text ("Failed to fetch") is English.
-  if (error instanceof ServerMessage) return <p className={styles.health}>{t("health.unavailable", { message: error.message })}</p>;
+  if (error instanceof ServerMessage)
+    return <p className={styles.health}>{t("health.unavailable", { message: error.message })}</p>;
   if (error) return <p className={styles.health}>{t("health.noAnswer")}</p>;
   return <p className={styles.health}>{t("health.ok", { status: data.status, version: data.version })}</p>;
 }

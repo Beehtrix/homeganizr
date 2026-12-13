@@ -30,10 +30,13 @@ test.each([
   expect(Object.keys(labels).filter((name) => !toolNames.includes(name))).toEqual([]); // no name left for a tool that went
 });
 
-test.each(["en", "fr", "es"])("the app maps every tool of the catalogue to its label in %s, and never to the technical name", (language) => {
-  const labels = toolLabelsFor(i18n.getFixedT(language));
-  expect(toolNames.filter((name) => !labels[name] || labels[name] === name)).toEqual([]);
-});
+test.each(["en", "fr", "es"])(
+  "the app maps every tool of the catalogue to its label in %s, and never to the technical name",
+  (language) => {
+    const labels = toolLabelsFor(i18n.getFixedT(language));
+    expect(toolNames.filter((name) => !labels[name] || labels[name] === name)).toEqual([]);
+  },
+);
 
 test("the test fixture the screens use lists exactly the tools of the generated list", () => {
   expect(catalogue.map((tool) => tool.name).sort()).toEqual([...toolNames].sort());

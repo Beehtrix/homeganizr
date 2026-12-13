@@ -4,7 +4,9 @@
   --nav-padding-top: 10px;
   --nav-padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   --nav-border-width: 2px;
-  --bottom-nav-height: calc(var(--nav-key-height) + var(--nav-padding-top) + var(--nav-padding-bottom) + var(--nav-border-width));
+  --bottom-nav-height: calc(
+    var(--nav-key-height) + var(--nav-padding-top) + var(--nav-padding-bottom) + var(--nav-border-width)
+  );
 }
 
 /* ---------- Top bar on the phone, left rail on the computer ---------- */
@@ -17,10 +19,16 @@
   border-bottom: 2px solid var(--border-line);
   background: var(--surface-card);
 }
-.floor { display: none; }
+.floor {
+  display: none;
+}
 
 /* The signed-in member: the colour marker on the phone, marker, name and Sign out in the rail */
-.who { display: flex; align-items: center; gap: 10px; }
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .avatar {
   display: grid;
   place-items: center;
@@ -31,12 +39,24 @@
   font-family: var(--font-display);
   font-size: 0.9375rem;
 }
-.avatar[data-colour="magenta"] { background: var(--member-magenta); }
-.avatar[data-colour="yellow"] { background: var(--member-yellow); }
-.avatar[data-colour="lime"] { background: var(--member-lime); }
-.avatar[data-colour="violet"] { background: var(--member-violet); }
-.avatar[data-colour="sky"] { background: var(--member-sky); }
-.whoText { display: none; }
+.avatar[data-colour="magenta"] {
+  background: var(--member-magenta);
+}
+.avatar[data-colour="yellow"] {
+  background: var(--member-yellow);
+}
+.avatar[data-colour="lime"] {
+  background: var(--member-lime);
+}
+.avatar[data-colour="violet"] {
+  background: var(--member-violet);
+}
+.avatar[data-colour="sky"] {
+  background: var(--member-sky);
+}
+.whoText {
+  display: none;
+}
 .signout {
   display: inline-block;
   padding: 2px 0;
@@ -48,8 +68,15 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.signout:hover { color: var(--state-lit); }
-.railLogo { display: block; margin-right: auto; line-height: 1; text-decoration: none; }
+.signout:hover {
+  color: var(--state-lit);
+}
+.railLogo {
+  display: block;
+  margin-right: auto;
+  line-height: 1;
+  text-decoration: none;
+}
 
 /* ---------- Navigation keys ---------- */
 .nav {
@@ -83,23 +110,43 @@
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
-  box-shadow: inset 0 2px 0 var(--key-bevel), var(--depth) var(--depth) 0 0 var(--key-slab);
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    var(--depth) var(--depth) 0 0 var(--key-slab);
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out;
   -webkit-tap-highlight-color: transparent;
 }
 /* The narrowest phones: three keys share what the add key leaves, and the longer translated labels need the room. */
 @media (max-width: 359px) {
-  .item { padding: 4px 2px; font-size: 0.625rem; letter-spacing: 0; }
+  .item {
+    padding: 4px 2px;
+    font-size: 0.625rem;
+    letter-spacing: 0;
+  }
 }
-.item svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.item svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  flex: none;
+}
 @media (hover: hover) {
   .item:hover:not([aria-current]):not(:active) {
     transform: translate(-1px, -1px);
-    box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
+    box-shadow:
+      inset 0 2px 0 var(--key-bevel),
+      calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
   }
 }
-.item:active { transform: translate(var(--depth), var(--depth)); box-shadow: 0 0 0 0 var(--key-slab); }
-.houseItem { display: none; }
+.item:active {
+  transform: translate(var(--depth), var(--depth));
+  box-shadow: 0 0 0 0 var(--key-slab);
+}
+.houseItem {
+  display: none;
+}
 
 /* Add task: the magenta key at the thumb end of the phone bar */
 .addItem {
@@ -107,15 +154,24 @@
   background: var(--action-face);
   color: var(--action-label);
   font-weight: 700;
-  box-shadow: inset 0 2px 0 var(--key-bevel-action), var(--depth) var(--depth) 0 0 var(--action-slab);
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel-action),
+    var(--depth) var(--depth) 0 0 var(--action-slab);
 }
-.addItem svg { width: 20px; height: 20px; }
+.addItem svg {
+  width: 20px;
+  height: 20px;
+}
 @media (hover: hover) {
   .addItem:hover:not(:active) {
-    box-shadow: inset 0 2px 0 var(--key-bevel-action), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--action-slab);
+    box-shadow:
+      inset 0 2px 0 var(--key-bevel-action),
+      calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--action-slab);
   }
 }
-.addItem:active { box-shadow: 0 0 0 0 var(--action-slab); }
+.addItem:active {
+  box-shadow: 0 0 0 0 var(--action-slab);
+}
 
 /* the current screen is the key held down */
 .item[aria-current="page"] {
@@ -127,9 +183,21 @@
 }
 
 /* Phone header: House is a rare, admin destination, so it lives up here */
-.railEnd { display: flex; align-items: center; gap: 12px; padding-right: var(--depth-sm); }
-.railHouse { gap: 6px; padding: 0 10px; }
-.railHouse svg { width: 14px; height: 14px; fill: currentColor; }
+.railEnd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: var(--depth-sm);
+}
+.railHouse {
+  gap: 6px;
+  padding: 0 10px;
+}
+.railHouse svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
 .railHouse[aria-current="page"] {
   transform: translate(var(--depth-sm), var(--depth-sm));
   border-color: var(--state-lit);
@@ -139,16 +207,30 @@
 }
 
 @media (max-width: 359px) {
-  .rail { gap: var(--space-2); padding-inline: var(--space-3); }
-  .railEnd { gap: var(--space-2); }
-  .railHouse { padding-inline: var(--space-2); }
+  .rail {
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+  .railEnd {
+    gap: var(--space-2);
+  }
+  .railHouse {
+    padding-inline: var(--space-2);
+  }
 }
 
 /* ---------- Main ---------- */
-.main { padding: 22px 16px 120px; min-width: 0; }
-.editor .nav { display: none; }
+.main {
+  padding: 22px 16px 120px;
+  min-width: 0;
+}
+.editor .nav {
+  display: none;
+}
 
-.main:focus { outline: none; }
+.main:focus {
+  outline: none;
+}
 
 /* A plain line when signing out failed: information, never an alarm (same look as the sign-in notes) */
 .note {
@@ -178,16 +260,26 @@
   text-decoration: none;
   transform: translateY(-200%);
 }
-.skip:focus { transform: none; }
+.skip:focus {
+  transform: none;
+}
 
 @media (min-width: 640px) {
-  .main { padding-left: 32px; padding-right: 32px; }
+  .main {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
 }
 
 /* ---------- Desktop: left rail ---------- */
 @media (min-width: 1000px) {
   /* Where the keys start: the rail's top padding, the wordmark and the gap below it */
-  .app { --rail-head: 82px; --bottom-nav-height: 0px; display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+  .app {
+    --rail-head: 82px;
+    --bottom-nav-height: 0px;
+    display: grid;
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  }
 
   .rail {
     position: sticky;
@@ -202,14 +294,37 @@
     border-right: 2px solid var(--border-line);
     overflow: hidden;
   }
-  .railLogo { margin-right: 0; padding: 0 24px; --logo-size: 1.375rem; }
-  .railEnd { display: none; }
-  .who { margin-top: auto; padding: 0 24px; }
-  .whoText { display: block; flex: 1; line-height: 1.25; min-width: 0; }
+  .railLogo {
+    margin-right: 0;
+    padding: 0 24px;
+    --logo-size: 1.375rem;
+  }
+  .railEnd {
+    display: none;
+  }
+  .who {
+    margin-top: auto;
+    padding: 0 24px;
+  }
+  .whoText {
+    display: block;
+    flex: 1;
+    line-height: 1.25;
+    min-width: 0;
+  }
   /* One line: a long name ends in an ellipsis (the full name is its title and is read in full) and never squeezes the marker */
-  .whoText b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .houseItem { display: flex; }
-  .addItem { display: none; }
+  .whoText b {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .houseItem {
+    display: flex;
+  }
+  .addItem {
+    display: none;
+  }
   /* The keys come after the page in the document (tab order) and are drawn in the rail */
   .nav,
   .editor .nav {
@@ -270,5 +385,9 @@
     background: linear-gradient(to bottom, var(--surface-card) 0%, transparent 70%);
   }
 
-  .main { width: 100%; max-width: 1240px; padding: 44px 48px 72px; }
+  .main {
+    width: 100%;
+    max-width: 1240px;
+    padding: 44px 48px 72px;
+  }
 }

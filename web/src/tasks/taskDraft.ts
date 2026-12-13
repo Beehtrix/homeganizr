@@ -10,7 +10,15 @@ export type Pattern = CalendarRule["pattern"];
 export type Ordinal = Extract<CalendarRule, { pattern: "nthWeekday" }>["ordinal"];
 
 /** The week as the contract lists it and the editor shows it: Monday first. */
-export const weekdays: readonly Weekday[] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+export const weekdays: readonly Weekday[] = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
 export const ordinals: readonly Ordinal[] = ["first", "second", "third", "fourth", "last"];
 export const patterns: readonly Pattern[] = ["interval", "weekdays", "dayOfMonth", "nthWeekday"];
 
@@ -70,7 +78,8 @@ export const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 /** What "every N" may be: a whole number from 1 to 999, as the contract says. */
 export const everyMin = 1;
 export const everyMax = 999;
-export const isEvery = (value: string) => /^\d{1,3}$/.test(value) && Number(value) >= everyMin && Number(value) <= everyMax;
+export const isEvery = (value: string) =>
+  /^\d{1,3}$/.test(value) && Number(value) >= everyMin && Number(value) <= everyMax;
 
 /** What a task of this kind does when its day passes, until the member says otherwise. */
 export const defaultPolicyOf = (kind: Kind): MissPolicy => (kind === "calendar" ? "autoDiscard" : "staysUntilHandled");
@@ -217,15 +226,19 @@ export function refusedFieldOf(draft: Draft, today: string, field?: string): "da
   if (draft.kind === "oneOff") return "date";
   if (draft.kind === "calendar") return draft.hasEnd ? "end" : "rule";
   if (draft.hasEnd && field === "afterCompletion.end") return "end";
-  if (field === "afterCompletion.firstDue" || field === "afterCompletion.lastDone" || draft.afterStart === "lastDone") return draft.afterStart;
-  return draft.hasEnd && isDay(draft.endDate) && (draft.endDate < draft.firstDue || draft.endDate < today) ? "end" : "firstDue";
+  if (field === "afterCompletion.firstDue" || field === "afterCompletion.lastDone" || draft.afterStart === "lastDone")
+    return draft.afterStart;
+  return draft.hasEnd && isDay(draft.endDate) && (draft.endDate < draft.firstDue || draft.endDate < today)
+    ? "end"
+    : "firstDue";
 }
 
 /** A one-off task with no date has neither a time nor a miss policy. */
 export const hasDay = (draft: Draft) => !(draft.kind === "oneOff" && draft.mode === "noDate");
 export const policyShown = hasDay;
 
-export const timeOf = (draft: Draft) => hasDay(draft) && draft.hasTime && draft.timeOfDay ? draft.timeOfDay : undefined;
+export const timeOf = (draft: Draft) =>
+  hasDay(draft) && draft.hasTime && draft.timeOfDay ? draft.timeOfDay : undefined;
 
 /** The policy the task is saved with: the chosen one while it is shown, else the default of a task with no date. */
 export const policyOf = (draft: Draft): MissPolicy => (policyShown(draft) ? draft.missPolicy : "staysUntilHandled");

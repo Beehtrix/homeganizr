@@ -98,18 +98,25 @@ export function TaskCard({
   }, [leaving]);
 
   return (
-    <li className={cls} ref={row} data-row-id={rowId} data-pending={status === "done-pending" ? "done" : status === "discarded-pending" ? "discarded" : undefined}>
+    <li
+      className={cls}
+      ref={row}
+      data-row-id={rowId}
+      data-pending={status === "done-pending" ? "done" : status === "discarded-pending" ? "discarded" : undefined}
+    >
       <span className={styles.check}>
-        {plain ? null : <Checkbox
-          label={checkLabel ?? t("taskCard.doneLabel", { title })}
-          checked={checked ?? isDone}
-          onChange={(e) => {
-            if (!busy && !secondClick(e.nativeEvent)) onCheckedChange?.(e.target.checked);
-          }}
-          readOnly={!onCheckedChange}
-          aria-disabled={busy || undefined}
-          tabIndex={status.endsWith("pending") ? -1 : undefined}
-        />}
+        {plain ? null : (
+          <Checkbox
+            label={checkLabel ?? t("taskCard.doneLabel", { title })}
+            checked={checked ?? isDone}
+            onChange={(e) => {
+              if (!busy && !secondClick(e.nativeEvent)) onCheckedChange?.(e.target.checked);
+            }}
+            readOnly={!onCheckedChange}
+            aria-disabled={busy || undefined}
+            tabIndex={status.endsWith("pending") ? -1 : undefined}
+          />
+        )}
       </span>
       <div>
         {time ? (

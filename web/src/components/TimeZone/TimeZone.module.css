@@ -1,8 +1,29 @@
-.tz { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.tzLine { margin: 0; color: var(--text-dim); font-size: var(--fs-small); }
-.tzLine b { color: var(--text-strong); }
+.tz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.tzLine {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-small);
+}
+.tzLine b {
+  color: var(--text-strong);
+}
 /* The Change/Done key is a small key (34px) with a 44px touch target: the target reaches 5px above and below it, into the
    gaps between the rows, so the form is no taller. Its slab, like that of every key, falls into the gap under it. */
-.tz > button::after { content: ""; position: absolute; inset: -7px 0; }
-.picker { display: grid; gap: 6px; }
-.pickerLabel { font-weight: 700; font-size: 0.9375rem; }
+.tz > button::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+}
+.picker {
+  display: grid;
+  gap: 6px;
+}
+.pickerLabel {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}

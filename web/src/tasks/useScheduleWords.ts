@@ -48,7 +48,9 @@ export function useScheduleWords() {
             : t("screens.now.metaCalEveryYears", { count });
     }
     if (rule.pattern === "weekdays") {
-      const names = weekdays.filter((day) => rule.weekdays.includes(day)).map((day) => format.weekdayAt(weekdays.indexOf(day)));
+      const names = weekdays
+        .filter((day) => rule.weekdays.includes(day))
+        .map((day) => format.weekdayAt(weekdays.indexOf(day)));
       return t("screens.now.metaCalWeekdays", { count, weekdays: format.list(names) });
     }
     if (rule.pattern === "dayOfMonth") return t("screens.now.metaCalDay", { count, day: format.dayOrdinal(rule.day) });

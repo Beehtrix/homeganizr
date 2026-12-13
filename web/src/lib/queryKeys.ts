@@ -80,4 +80,3 @@ export function invalidateEntries(queryClient: QueryClient, filters: QueryFilter
     await queryClient.invalidateQueries(filters);
   })();
 }
-

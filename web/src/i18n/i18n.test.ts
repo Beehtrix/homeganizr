@@ -43,7 +43,9 @@ test("a translated text replaces the English one", async () => {
 
 describe("the API client", () => {
   function lastRequest() {
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ status: "ok", version: "test" }));
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({ status: "ok", version: "test" }));
     return {
       spy,
       async acceptLanguage() {
@@ -69,13 +71,19 @@ test("queries are refetched when the language changes", async () => {
   const queryClient = new QueryClient();
   const queryFn = vi.fn(async () => "text");
   const unsubscribe = refetchOnLanguageChange(queryClient);
-  const observer = queryClient.getQueryCache().build(queryClient, { queryKey: publicKey("follows", "server-text"), queryFn });
+  const observer = queryClient
+    .getQueryCache()
+    .build(queryClient, { queryKey: publicKey("follows", "server-text"), queryFn });
   await queryClient.fetchQuery({ queryKey: publicKey("follows", "server-text"), queryFn, staleTime: Infinity });
   const calls = queryFn.mock.calls.length;
   // an observer makes the query "active", which is what a mounted screen does
   const watcher = queryClient.getQueryCache().find({ queryKey: publicKey("follows", "server-text") });
   expect(observer).toBe(watcher);
-  const unwatch = new (await import("@tanstack/react-query")).QueryObserver(queryClient, { queryKey: publicKey("follows", "server-text"), queryFn, staleTime: Infinity }).subscribe(() => {});
+  const unwatch = new (await import("@tanstack/react-query")).QueryObserver(queryClient, {
+    queryKey: publicKey("follows", "server-text"),
+    queryFn,
+    staleTime: Infinity,
+  }).subscribe(() => {});
   await setLanguage("fr");
   await vi.waitFor(() => expect(queryFn.mock.calls.length).toBeGreaterThan(calls));
   unwatch();
@@ -88,7 +96,9 @@ test("<Trans> keeps no basic HTML nodes: markup in an interpolated value stays t
 
 describe("a language chosen in another tab", () => {
   const fromOtherTab = (newValue: string | null) =>
-    window.dispatchEvent(new StorageEvent("storage", { key: "homeganizr.language", newValue, storageArea: window.localStorage }));
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "homeganizr.language", newValue, storageArea: window.localStorage }),
+    );
 
   test("is followed: page language, texts and queries, without writing storage again", async () => {
     await setLanguage("en");
@@ -97,7 +107,11 @@ describe("a language chosen in another tab", () => {
     const queryFn = vi.fn(async () => "text");
     const stop = refetchOnLanguageChange(queryClient);
     await queryClient.fetchQuery({ queryKey: publicKey("follows", "server-text"), queryFn, staleTime: Infinity });
-    const unwatch = new QueryObserver(queryClient, { queryKey: publicKey("follows", "server-text"), queryFn, staleTime: Infinity }).subscribe(() => {});
+    const unwatch = new QueryObserver(queryClient, {
+      queryKey: publicKey("follows", "server-text"),
+      queryFn,
+      staleTime: Infinity,
+    }).subscribe(() => {});
     expect(queryFn).toHaveBeenCalledTimes(1);
     fromOtherTab("fr");
     await vi.waitFor(() => expect(i18n.language).toBe("fr"));

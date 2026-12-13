@@ -18,7 +18,15 @@ import members from "./MembersPanel.module.css";
  * way (the caller keeps its error view up meanwhile), so keyboard focus is not lost, and a read that fails again leaves the
  * key where it was. One press, one read: the guard is a ref, set when the press is made and cleared when the read settles.
  */
-export function RetryKey({ retry, label, onPress }: { retry: () => Promise<unknown>; label: string; onPress?: () => void }) {
+export function RetryKey({
+  retry,
+  label,
+  onPress,
+}: {
+  retry: () => Promise<unknown>;
+  label: string;
+  onPress?: () => void;
+}) {
   const busy = useRef(false);
   const [waiting, setWaiting] = useState(false);
   return (
@@ -146,7 +154,12 @@ export function AgentLimits({
 
   function toggleTool(name: string, on: boolean) {
     const tool = toolLabel(name);
-    change(name, on, on ? { switch_on: [name] } : { switch_off: [name] }, on ? t("agents.limits.toolOn", { tool }) : t("agents.limits.toolOff", { tool }));
+    change(
+      name,
+      on,
+      on ? { switch_on: [name] } : { switch_off: [name] },
+      on ? t("agents.limits.toolOn", { tool }) : t("agents.limits.toolOff", { tool }),
+    );
   }
 
   const switchedOff = data.tools.filter((tool) => !allowed(tool.name)).map((tool) => toolLabel(tool.name));
@@ -171,7 +184,9 @@ export function AgentLimits({
       {owner && !enabled ? <p className={styles.lead}>{t("agents.limits.offLine")}</p> : null}
       {!owner ? (
         <p className={styles.lead}>
-          {switchedOff.length === 0 ? t("agents.limits.allAllowed") : t("agents.limits.someOff", { tools: format.list(switchedOff) })}{" "}
+          {switchedOff.length === 0
+            ? t("agents.limits.allAllowed")
+            : t("agents.limits.someOff", { tools: format.list(switchedOff) })}{" "}
           {t("agents.limits.ownerOnly")}
         </p>
       ) : null}

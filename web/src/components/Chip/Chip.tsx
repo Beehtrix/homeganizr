@@ -33,5 +33,9 @@ export function Chip(props: ChipProps) {
       </span>
     );
   }
-  return <span className={[styles.chip, styles.none].join(" ")}>{props.variant === "nobody" ? t("chip.nobody") : t("chip.noRoom")}</span>;
+  return (
+    <span className={[styles.chip, styles.none].join(" ")}>
+      {props.variant === "nobody" ? t("chip.nobody") : t("chip.noRoom")}
+    </span>
+  );
 }

@@ -5,8 +5,14 @@ const unbroken = "W".repeat(80);
 
 test.describe("a long member name at 1280px", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  for (const [label, name] of [["80 characters", longName], ["one unbroken word", unbroken]] as const) {
-    test(`the rail keeps the colour marker square and ends the name in an ellipsis (${label})`, async ({ page, context }) => {
+  for (const [label, name] of [
+    ["80 characters", longName],
+    ["one unbroken word", unbroken],
+  ] as const) {
+    test(`the rail keeps the colour marker square and ends the name in an ellipsis (${label})`, async ({
+      page,
+      context,
+    }) => {
       await createMember(context.request, { name });
       await page.goto("/now");
       const rail = page.getByRole("banner");
@@ -17,7 +23,10 @@ test.describe("a long member name at 1280px", () => {
       expect(Math.round(box!.height)).toBe(32);
       const shown = rail.locator("b", { hasText: name.slice(0, 10) });
       await expect(shown).toHaveAttribute("title", name);
-      const cut = await shown.evaluate((el) => ({ style: getComputedStyle(el).textOverflow, clipped: el.scrollWidth > el.clientWidth }));
+      const cut = await shown.evaluate((el) => ({
+        style: getComputedStyle(el).textOverflow,
+        clipped: el.scrollWidth > el.clientWidth,
+      }));
       expect(cut).toEqual({ style: "ellipsis", clipped: true });
       expect((await page.evaluate(() => document.documentElement.scrollWidth)) <= 1280).toBe(true);
     });
@@ -26,7 +35,10 @@ test.describe("a long member name at 1280px", () => {
 
 test.describe("a long member name at 375px", () => {
   test.use({ viewport: { width: 375, height: 812 } });
-  for (const [label, name] of [["80 characters", longName], ["one unbroken word", unbroken]] as const) {
+  for (const [label, name] of [
+    ["80 characters", longName],
+    ["one unbroken word", unbroken],
+  ] as const) {
     test(`the House screen shows the whole name without a sideways scroll (${label})`, async ({ page, context }) => {
       await createMember(context.request, { name });
       await page.goto("/house");
@@ -37,7 +49,10 @@ test.describe("a long member name at 375px", () => {
   }
 });
 
-for (const [reported, city, current] of [["Europe/Kiev", "Kyiv", "Europe/Kyiv"], ["Asia/Calcutta", "Kolkata", "Asia/Kolkata"]] as const) {
+for (const [reported, city, current] of [
+  ["Europe/Kiev", "Kyiv", "Europe/Kyiv"],
+  ["Asia/Calcutta", "Kolkata", "Asia/Kolkata"],
+] as const) {
   test.describe(`a browser reporting ${reported}`, () => {
     test.use({ timezoneId: reported });
     test(`the line says ${city} and the household is made in ${current}`, async ({ page }) => {

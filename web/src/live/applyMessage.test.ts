@@ -54,7 +54,9 @@ test("session.ended stops the connection, drops member data and sets me to null"
 
 test("a type this build does not handle throws instead of being dropped silently", () => {
   const { client, connection } = setup();
-  expect(() => applyMessage(client, { type: "unknown" } as unknown as WSMessage, connection)).toThrow("unhandled live message");
+  expect(() => applyMessage(client, { type: "unknown" } as unknown as WSMessage, connection)).toThrow(
+    "unhandled live message",
+  );
 });
 
 test("rooms.changed carries no list: it marks the rooms entry out of date and writes nothing, again and again", () => {
@@ -107,7 +109,14 @@ test("members.changed carries nothing: it marks the members entry out of date an
 
 test("invites.changed carries nothing: it marks the invites entry out of date and leaves the members alone", () => {
   const { client, connection } = setup();
-  const invites = [{ id: "0198c000-0000-7000-8000-000000000021", name: "Kim", email: "kim@example.com", expires_at: "2099-01-10T12:00:00Z" }];
+  const invites = [
+    {
+      id: "0198c000-0000-7000-8000-000000000021",
+      name: "Kim",
+      email: "kim@example.com",
+      expires_at: "2099-01-10T12:00:00Z",
+    },
+  ];
   client.setQueryData(memberKeys.list, []);
   client.setQueryData(memberKeys.invites, invites);
   const message = { type: "invites.changed" } as WSMessage;

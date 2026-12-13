@@ -21,7 +21,9 @@ export function EditorHistory({ completions, members }: { completions: TaskCompl
         <ul className={styles.history} role="list">
           {completions.map(({ date, member_id }, index) => {
             // Rows have no id: a day, a person and which of that pair it is keep a row itself when another is added above it.
-            const sameBefore = completions.slice(0, index).filter((other) => other.date === date && other.member_id === member_id).length;
+            const sameBefore = completions
+              .slice(0, index)
+              .filter((other) => other.date === date && other.member_id === member_id).length;
             const member = members.find(({ id }) => id === member_id);
             return (
               <li key={`${date}:${member_id ?? "former"}:${sameBefore}`} className={styles.historyRow}>
@@ -29,7 +31,9 @@ export function EditorHistory({ completions, members }: { completions: TaskCompl
                   <span aria-hidden="true">{format.shortDayWithYear(date)}</span>
                   <span className="sr-only">{format.longDay(date)}</span>
                 </time>
-                {member ? <Chip variant="person" name={member.name} color={member.colour} /> : (
+                {member ? (
+                  <Chip variant="person" name={member.name} color={member.colour} />
+                ) : (
                   <span className={styles.hint}>{t("screens.editor.formerMember")}</span>
                 )}
               </li>

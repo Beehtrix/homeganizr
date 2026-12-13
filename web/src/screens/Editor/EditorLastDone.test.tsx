@@ -7,7 +7,12 @@ let server: ReturnType<typeof mockSession>;
 afterEach(() => server.restore());
 
 const today = "2026-12-02";
-const after = () => json(200, { sentence: "Every week after it's done.", note: "", nextDates: ["2026-12-05", "2026-12-12", "2026-12-19"] });
+const after = () =>
+  json(200, {
+    sentence: "Every week after it's done.",
+    note: "",
+    nextDates: ["2026-12-05", "2026-12-12", "2026-12-19"],
+  });
 const previews = () => server.bodies["POST /api/v1/schedule/preview"] ?? [];
 const count = (key: string) => server.requests.filter((request) => request === key).length;
 const dateField = (name: string) => screen.getByLabelText(name, { selector: "input[type=date]" });
@@ -33,7 +38,11 @@ async function openRepeating(extra: Parameters<typeof mockSession>[1] = {}) {
 test("First due is the start by default, and the choice is offered only for a new repeating task", async () => {
   const user = await openRepeating();
   const group = screen.getByRole("group", { name: "Count from" });
-  expect(within(group).getAllByRole("radio").map((radio) => (radio.closest("label") as HTMLElement).textContent)).toEqual(["First due", "Last done"]);
+  expect(
+    within(group)
+      .getAllByRole("radio")
+      .map((radio) => (radio.closest("label") as HTMLElement).textContent),
+  ).toEqual(["First due", "Last done"]);
   expect(screen.getByRole("radio", { name: "First due" })).toBeChecked();
   expect(dateField("First due")).toHaveValue(today);
   await user.click(screen.getByRole("radio", { name: /One-off/ }));
@@ -41,7 +50,9 @@ test("First due is the start by default, and the choice is offered only for a ne
 });
 
 test("an existing task keeps First due and offers no choice", async () => {
-  const existing = task(7, "Water", { schedule: { kind: "afterCompletion", every: 1, unit: "weeks", firstDue: "2026-12-10" } });
+  const existing = task(7, "Water", {
+    schedule: { kind: "afterCompletion", every: 1, unit: "weeks", firstDue: "2026-12-10" },
+  });
   server = mockSession(sam, {
     "GET /api/v1/now": () => json(200, emptyNow(today)),
     "GET /api/v1/members": () => json(200, [samMember]),
@@ -63,7 +74,9 @@ test("Last done sends lastDone and never firstDue, in the preview and in the sav
   fireEvent.change(dateField("Last done"), { target: { value: "2026-11-28" } });
   const expected = { kind: "afterCompletion", every: 1, unit: "weeks", lastDone: "2026-11-28" };
   await waitFor(() => expect(previews().at(-1)).toEqual(expected));
-  expect(previews().some((body) => body && "lastDone" in (body as object) && "firstDue" in (body as object))).toBe(false);
+  expect(previews().some((body) => body && "lastDone" in (body as object) && "firstDue" in (body as object))).toBe(
+    false,
+  );
   await user.type(screen.getByLabelText("Title"), "Water the plants");
   await user.click(screen.getByRole("button", { name: "Add task" }));
   await screen.findByRole("heading", { level: 1, name: "Now" });
@@ -77,7 +90,15 @@ test("Last done with an end date sends both, and still no firstDue", async () =>
   fireEvent.change(dateField("Last done"), { target: { value: "2026-11-28" } });
   await user.click(screen.getByRole("switch", { name: "Ends on a date" }));
   fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-01" } });
-  await waitFor(() => expect(previews().at(-1)).toEqual({ kind: "afterCompletion", every: 1, unit: "weeks", lastDone: "2026-11-28", end: "2027-03-01" }));
+  await waitFor(() =>
+    expect(previews().at(-1)).toEqual({
+      kind: "afterCompletion",
+      every: 1,
+      unit: "weeks",
+      lastDone: "2026-11-28",
+      end: "2027-03-01",
+    }),
+  );
 });
 
 test("a Last done that is not before today gets its note at the field, with no request", async () => {
@@ -100,7 +121,11 @@ test("the server's refusal of the preview names the field and its note sits at L
     "POST /api/v1/schedule/preview": async (request) => {
       const body = (await request.clone().json()) as { lastDone?: string };
       return body.lastDone === "2020-01-01"
-        ? json(422, { code: "invalid_schedule", message: "That day is too long ago.", field: "afterCompletion.lastDone" })
+        ? json(422, {
+            code: "invalid_schedule",
+            message: "That day is too long ago.",
+            field: "afterCompletion.lastDone",
+          })
         : after();
     },
   });
@@ -121,7 +146,12 @@ test("a Last done refusal does not outlive Last done: switching to First due dro
   const user = await openRepeating({
     "POST /api/v1/schedule/preview": async (request) => {
       const body = (await request.clone().json()) as { lastDone?: string };
-      if (body.lastDone) return json(422, { code: "invalid_schedule", message: "That day is too long ago.", field: "afterCompletion.lastDone" });
+      if (body.lastDone)
+        return json(422, {
+          code: "invalid_schedule",
+          message: "That day is too long ago.",
+          field: "afterCompletion.lastDone",
+        });
       await new Promise((resolve) => setTimeout(resolve, 400));
       return after();
     },
@@ -139,7 +169,12 @@ test("a Last done refusal does not outlive Last done: switching to First due dro
 
 test("a refused save routes the note to Last done through the field the server names", async () => {
   const user = await openRepeating({
-    "POST /api/v1/tasks": () => json(422, { code: "invalid_schedule", message: "The first due date would be after the end.", field: "afterCompletion.end" }),
+    "POST /api/v1/tasks": () =>
+      json(422, {
+        code: "invalid_schedule",
+        message: "The first due date would be after the end.",
+        field: "afterCompletion.end",
+      }),
   });
   await user.click(screen.getByRole("radio", { name: "Last done" }));
   fireEvent.change(dateField("Last done"), { target: { value: "2026-11-28" } });
@@ -149,7 +184,9 @@ test("a refused save routes the note to Last done through the field the server n
   await user.click(screen.getByRole("button", { name: "Add task" }));
   expect(await screen.findByText("The first due date would be after the end.")).toBeVisible();
   expect(screen.getByLabelText("End date")).toHaveFocus();
-  expect(screen.getByLabelText("End date")).toHaveAccessibleDescription(expect.stringContaining("The first due date would be after the end."));
+  expect(screen.getByLabelText("End date")).toHaveAccessibleDescription(
+    expect.stringContaining("The first due date would be after the end."),
+  );
 });
 
 test("pressing Add task twice with Last done sends one request", async () => {

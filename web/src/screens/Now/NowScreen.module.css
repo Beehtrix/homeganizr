@@ -1,14 +1,32 @@
-.area :focus { scroll-margin-block-end: var(--bottom-nav-height); }
+.area :focus {
+  scroll-margin-block-end: var(--bottom-nav-height);
+}
 /* Give the outline and its offset room on both sides of the focused control. */
-.area :focus-visible { scroll-margin-block: 6px calc(var(--bottom-nav-height) + 6px); }
+.area :focus-visible {
+  scroll-margin-block: 6px calc(var(--bottom-nav-height) + 6px);
+}
 
 /* Today on the left, what is still open and what has no day on the right (computer). */
-.board { display: grid; gap: var(--space-6); }
-.sect { min-width: 0; }
-.sect + .sect { margin-top: var(--space-6); }
-.list { display: grid; gap: 10px; }
-.sect h2:focus:not(:focus-visible) { outline: none; }
-.rest { min-width: 0; }
+.board {
+  display: grid;
+  gap: var(--space-6);
+}
+.sect {
+  min-width: 0;
+}
+.sect + .sect {
+  margin-top: var(--space-6);
+}
+.list {
+  display: grid;
+  gap: 10px;
+}
+.sect h2:focus:not(:focus-visible) {
+  outline: none;
+}
+.rest {
+  min-width: 0;
+}
 
 /* A plain line: information, never an alarm (the same look as the notes on House). */
 .note {
@@ -20,9 +38,17 @@
   background: var(--surface-well);
   color: var(--text-strong);
 }
-.notes { min-height: 0; }
-.hint { color: var(--text-dim); }
+.notes {
+  min-height: 0;
+}
+.hint {
+  color: var(--text-dim);
+}
 
 @media (min-width: 1000px) {
-  .board { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 44px; align-items: start; }
+  .board {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 44px;
+    align-items: start;
+  }
 }

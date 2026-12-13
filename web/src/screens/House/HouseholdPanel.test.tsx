@@ -6,7 +6,10 @@ import { json, mockSession, renderApp, sam, type Me } from "../../test/server";
 
 const patch = "PATCH /api/v1/household";
 const refusal = (status: number, code: string, message: string) => json(status, { code, message });
-const notOwner: Me = { ...sam, member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000011", name: "Noor", owner: false } };
+const notOwner: Me = {
+  ...sam,
+  member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000011", name: "Noor", owner: false },
+};
 
 let server: ReturnType<typeof mockSession>;
 afterEach(() => server.restore());
@@ -63,7 +66,9 @@ test("the owner changes the zone: Change opens the picker, Save asks once in a d
   await user.click(within(panel()).getByRole("button", { name: "Save" }));
   expect(count(patch)).toBe(0);
   const dialog = await screen.findByRole("dialog", { name: "Change the time zone to Tokyo?" });
-  expect(dialog).toHaveTextContent("Dates and times stay as they are written. From now on the day begins and ends on Tokyo time.");
+  expect(dialog).toHaveTextContent(
+    "Dates and times stay as they are written. From now on the day begins and ends on Tokyo time.",
+  );
   expect(within(dialog).getByRole("button", { name: "Keep Paris" })).toHaveFocus();
   await user.click(within(dialog).getByRole("button", { name: "Change time zone" }));
   await waitFor(() => expect(within(panel()).getByText(/^Time zone:/)).toHaveTextContent("Time zone: Tokyo"));
@@ -121,22 +126,45 @@ test("Cancel closes the picker without a request", async () => {
 });
 
 test.each([
-  ["a refused zone", () => refusal(422, "invalid_time_zone", "That time zone is not known."), "That time zone is not known."],
-  ["a refused request limit", () => refusal(429, "too_many_requests", "Too many changes just now. Wait a little."), "Too many changes just now. Wait a little."],
-  ["a refusal for a member who is not the owner", () => refusal(403, "not_household_owner", "Only the household's owner can change this."), "Only the household's owner can change this."],
-  ["a server error", () => json(500, { code: "internal", message: "x" }), "That could not be saved. Try again in a moment."],
-  ["no answer at all", () => Promise.reject(new TypeError("network")) as unknown as Response, "That could not be saved. Try again in a moment."],
-])("%s shows its note in the panel, closes the dialog and keeps the picker with the choice", async (_name, answer, note) => {
-  const { user } = await open(sam, { [patch]: answer });
-  await user.click(changeKey());
-  await user.selectOptions(select(), "Asia/Tokyo");
-  await user.click(within(panel()).getByRole("button", { name: "Save" }));
-  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change time zone" }));
-  expect(await within(panel()).findByText(note)).toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(select().value).toBe("Asia/Tokyo");
-  expect(within(panel()).getByText(/^Time zone:/)).toHaveTextContent("Time zone: Paris");
-});
+  [
+    "a refused zone",
+    () => refusal(422, "invalid_time_zone", "That time zone is not known."),
+    "That time zone is not known.",
+  ],
+  [
+    "a refused request limit",
+    () => refusal(429, "too_many_requests", "Too many changes just now. Wait a little."),
+    "Too many changes just now. Wait a little.",
+  ],
+  [
+    "a refusal for a member who is not the owner",
+    () => refusal(403, "not_household_owner", "Only the household's owner can change this."),
+    "Only the household's owner can change this.",
+  ],
+  [
+    "a server error",
+    () => json(500, { code: "internal", message: "x" }),
+    "That could not be saved. Try again in a moment.",
+  ],
+  [
+    "no answer at all",
+    () => Promise.reject(new TypeError("network")) as unknown as Response,
+    "That could not be saved. Try again in a moment.",
+  ],
+])(
+  "%s shows its note in the panel, closes the dialog and keeps the picker with the choice",
+  async (_name, answer, note) => {
+    const { user } = await open(sam, { [patch]: answer });
+    await user.click(changeKey());
+    await user.selectOptions(select(), "Asia/Tokyo");
+    await user.click(within(panel()).getByRole("button", { name: "Save" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change time zone" }));
+    expect(await within(panel()).findByText(note)).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(select().value).toBe("Asia/Tokyo");
+    expect(within(panel()).getByText(/^Time zone:/)).toHaveTextContent("Time zone: Paris");
+  },
+);
 
 test("one press, one request: a double press and Enter then a click on Change time zone send one", async () => {
   let release: () => void = () => undefined;
@@ -166,7 +194,8 @@ test("one press, one request: a double press and Enter then a click on Change ti
 
 test("the owner's picker offers the full names and the line shows the city", async () => {
   const { user } = await open(sam, {
-    "GET /api/v1/me": () => json(200, { ...sam, household: { ...sam.household, time_zone: "America/Argentina/Buenos_Aires" } }),
+    "GET /api/v1/me": () =>
+      json(200, { ...sam, household: { ...sam.household, time_zone: "America/Argentina/Buenos_Aires" } }),
   });
   expect(within(panel()).getByText(/^Time zone:/)).toHaveTextContent("Time zone: Buenos Aires");
   await user.click(changeKey());
@@ -188,7 +217,9 @@ test("the owner's switches and the member's words live in this panel, and the Ag
   expect(within(panel()).getByRole("switch", { name: "Agents can use the household" })).toBeChecked();
   const agents = screen.getByRole("region", { name: "Agents" });
   expect(within(agents).queryByRole("switch", { name: "Agents can use the household" })).toBeNull();
-  expect(within(agents).getByText("The household's limits on what agents may do are in the Household panel.")).toBeVisible();
+  expect(
+    within(agents).getByText("The household's limits on what agents may do are in the Household panel."),
+  ).toBeVisible();
 });
 
 test("when agent access is off, the Agents panel still says plainly that agents cannot use the household right now", async () => {

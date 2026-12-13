@@ -1,8 +1,27 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "@playwright/test";
 import { agentsPanel, callTool, makeToken } from "./agents";
-import { expectNoTokenKept, mailCount, openResetLink, resetLinksOf, resetLinkStored, waitForResetMail } from "./password-reset";
-import { createMember, expect, field, newBrowserContext, note, open, password, test, uniqueEmail, whoAmI, words } from "./support";
+import {
+  expectNoTokenKept,
+  mailCount,
+  openResetLink,
+  resetLinksOf,
+  resetLinkStored,
+  waitForResetMail,
+} from "./password-reset";
+import {
+  createMember,
+  expect,
+  field,
+  newBrowserContext,
+  note,
+  open,
+  password,
+  test,
+  uniqueEmail,
+  whoAmI,
+  words,
+} from "./support";
 import { computer, phone } from "./tasks";
 
 const en = (key: string) => words("en", key);
@@ -45,7 +64,11 @@ for (const viewport of [phone, computer]) {
   test.describe(`forgotten password at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("a member asks from sign-in, opens the link, chooses a new password; the old one stops, other devices are signed out, agent tokens stay", async ({ context, browser, baseURL }) => {
+    test("a member asks from sign-in, opens the link, chooses a new password; the old one stops, other devices are signed out, agent tokens stay", async ({
+      context,
+      browser,
+      baseURL,
+    }) => {
       const member = await createMember(context.request);
       // the same member signed in elsewhere: this window must be sent to sign-in, and its agent token must survive
       const elsewhere = await context.newPage();
@@ -73,7 +96,9 @@ for (const viewport of [phone, computer]) {
           const back = mine.getByRole("link", { name: en("screens.forgot.backToSignIn"), exact: true });
           await expect(again).toBeVisible();
           await expect(back).toBeVisible();
-          await expect(mine.getByRole("button", { name: en("screens.forgot.backToSignIn"), exact: true })).toHaveCount(0);
+          await expect(mine.getByRole("button", { name: en("screens.forgot.backToSignIn"), exact: true })).toHaveCount(
+            0,
+          );
           const [againBox, backBox] = [await again.boundingBox(), await back.boundingBox()];
           expect(againBox!.y, "Send it again comes before Back to sign in").toBeLessThan(backBox!.y);
           await expect(back.locator("xpath=parent::p")).toBeVisible();
@@ -118,7 +143,9 @@ for (const viewport of [phone, computer]) {
           const third = await newBrowserContext(browser);
           const old = await third.request.post("/api/v1/session", { data: { email: member.email, password } });
           expect(old.status()).toBe(401);
-          const fresh = await third.request.post("/api/v1/session", { data: { email: member.email, password: newPassword } });
+          const fresh = await third.request.post("/api/v1/session", {
+            data: { email: member.email, password: newPassword },
+          });
           expect(fresh.status()).toBe(200);
           await third.close();
         });
@@ -129,7 +156,10 @@ for (const viewport of [phone, computer]) {
         });
 
         await test.step("the agent token is still listed as active", async () => {
-          const listed = (await (await mine.request.get("/api/v1/agent-tokens")).json()) as { id: string; state: string }[];
+          const listed = (await (await mine.request.get("/api/v1/agent-tokens")).json()) as {
+            id: string;
+            state: string;
+          }[];
           expect(listed.find((one) => one.id === token.token.id)?.state).toBe("active");
           await open(mine, "/house", en("screens.house.title"));
           await expect(agentsPanel(mine).row("Kitchen assistant")).toBeVisible();
@@ -148,11 +178,17 @@ for (const viewport of [phone, computer]) {
           await chooseNewPassword(again, "yet another passphrase");
           await expect(again.getByRole("heading", { level: 1, name: en("screens.reset.unusableTitle") })).toBeVisible();
           await expect(again.getByText(en("screens.reset.unusableIntro"), { exact: true })).toBeVisible();
-          await expect(again.getByText("A link works once, and for 1 hour. Ask for a new one and it will be on its way.", { exact: true })).toBeVisible();
+          await expect(
+            again.getByText("A link works once, and for 1 hour. Ask for a new one and it will be on its way.", {
+              exact: true,
+            }),
+          ).toBeVisible();
           await expect(again.getByRole("link", { name: en("screens.reset.newLink"), exact: true })).toBeVisible();
           // it signed nobody in, and did not change the password
           expect((await whoAmI(again)).status).toBe(401);
-          const stillNew = await stranger.request.post("/api/v1/session", { data: { email: member.email, password: newPassword } });
+          const stillNew = await stranger.request.post("/api/v1/session", {
+            data: { email: member.email, password: newPassword },
+          });
           expect(stillNew.status()).toBe(200);
           await stranger.close();
         });
@@ -199,7 +235,10 @@ test.describe("by keyboard", () => {
 test.describe("what the answer gives away", () => {
   test.use({ viewport: phone });
 
-  test("an unknown address gets the same answer as a member's, takes no mail, and a badly written one is refused first", async ({ context, browser }) => {
+  test("an unknown address gets the same answer as a member's, takes no mail, and a badly written one is refused first", async ({
+    context,
+    browser,
+  }) => {
     const member = await createMember(context.request);
     const ghost = uniqueEmail("nobody");
     const device = await newBrowserContext(browser, { viewport: phone });
@@ -226,7 +265,9 @@ test.describe("what the answer gives away", () => {
 
     // the same answer at the interface
     const other = await newBrowserContext(browser);
-    const asked = await Promise.all([ghost, member.email].map((email) => other.request.post(requestsPath, { data: { email } })));
+    const asked = await Promise.all(
+      [ghost, member.email].map((email) => other.request.post(requestsPath, { data: { email } })),
+    );
     expect(asked.map((response) => response.status())).toEqual([202, 202]);
     expect(await Promise.all(asked.map(async (response) => (await response.body()).length))).toEqual([0, 0]);
     const badly = await other.request.post(requestsPath, { data: { email: "not an email" } });
@@ -277,7 +318,10 @@ test.describe("a reset page with no link", () => {
 });
 
 test.describe("in French and Spanish", () => {
-  test("the mail is in the member's saved language, whatever the browser asking uses, and the screens follow the browser", async ({ context, browser }) => {
+  test("the mail is in the member's saved language, whatever the browser asking uses, and the screens follow the browser", async ({
+    context,
+    browser,
+  }) => {
     const french = await createMember(context.request, { language: "fr" });
     const spanishContext = await newBrowserContext(browser);
     const spanish = await createMember(spanishContext.request, { language: "es" });
@@ -314,7 +358,11 @@ test.describe("in French and Spanish", () => {
 test.describe("a browser that is already signed in", () => {
   test.use({ viewport: phone });
 
-  test("is taken to Now instead of the form; a link opened there offers the account and changes nothing, and stays usable after signing out", async ({ page, context, browser }) => {
+  test("is taken to Now instead of the form; a link opened there offers the account and changes nothing, and stays usable after signing out", async ({
+    page,
+    context,
+    browser,
+  }) => {
     const member = await createMember(context.request);
     await open(page, "/forgot-password", en("screens.now.title"));
     await expect(page).toHaveURL(/\/now$/);
@@ -333,7 +381,9 @@ test.describe("a browser that is already signed in", () => {
     // nothing changed: still signed in, the old password still works, the link was not spent
     expect((await whoAmI(page)).status).toBe(200);
     const check = await newBrowserContext(browser);
-    expect((await check.request.post("/api/v1/session", { data: { email: member.email, password } })).status()).toBe(200);
+    expect((await check.request.post("/api/v1/session", { data: { email: member.email, password } })).status()).toBe(
+      200,
+    );
     await check.close();
     expect(resetLinksOf(member.id)).toBe(1);
 

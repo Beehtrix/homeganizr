@@ -13,7 +13,10 @@ import { expect, newBrowserContext, uniqueEmail, words, type Member } from "./su
  * lists the request headers, the Authorization header with them).
  */
 
-export type Tokens = { secret: string; token: { id: string; name: string; access: "read" | "read_write"; tools: string[]; state: string } };
+export type Tokens = {
+  secret: string;
+  token: { id: string; name: string; access: "read" | "read_write"; tools: string[]; state: string };
+};
 
 /** The one place a person writes the lifetime the product offers. */
 export type Lifetime = 30 | 90 | 365;
@@ -25,7 +28,12 @@ export async function makeToken(
 ): Promise<Tokens> {
   for (let attempt = 0; attempt < 12; attempt++) {
     const response = await request.post("/api/v1/agent-tokens", {
-      data: { name: options.name ?? "Kitchen assistant", access: options.access ?? "read_write", lifetime_days: options.lifetime ?? 90, ...(options.tools ? { tools: options.tools } : {}) },
+      data: {
+        name: options.name ?? "Kitchen assistant",
+        access: options.access ?? "read_write",
+        lifetime_days: options.lifetime ?? 90,
+        ...(options.tools ? { tools: options.tools } : {}),
+      },
     });
     if (response.status() === 429) {
       await sleep(Math.min(7_000, Number(response.headers()["retry-after"] ?? 6) * 1_000));
@@ -43,9 +51,12 @@ export async function makeToken(
  */
 export async function scrubTokens(...pages: Page[]) {
   for (const page of pages) {
-    await page.evaluate(() => {
-      for (const input of document.querySelectorAll("input")) if (input.value.startsWith("hgz_")) input.value = "[token hidden]";
-    }).catch(() => undefined);
+    await page
+      .evaluate(() => {
+        for (const input of document.querySelectorAll("input"))
+          if (input.value.startsWith("hgz_")) input.value = "[token hidden]";
+      })
+      .catch(() => undefined);
   }
 }
 
@@ -56,11 +67,23 @@ export type Json = any;
 export type Answer = { status: number; headers: Record<string, string>; body: Json };
 
 /** One JSON-RPC message to /mcp. `secret` null sends no Authorization header. */
-export async function rpc(request: APIRequestContext, secret: string | null, method: string, params?: object, id = 1): Promise<Answer> {
-  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+export async function rpc(
+  request: APIRequestContext,
+  secret: string | null,
+  method: string,
+  params?: object,
+  id = 1,
+): Promise<Answer> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
   if (secret !== null) headers.Authorization = `Bearer ${secret}`;
   try {
-    const response = await request.post("/mcp", { headers, data: { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) } });
+    const response = await request.post("/mcp", {
+      headers,
+      data: { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) },
+    });
     const text = await response.text();
     let body: unknown = null;
     try {
@@ -76,9 +99,18 @@ export async function rpc(request: APIRequestContext, secret: string | null, met
 }
 
 /** A request to the HTTP API with the token as its only credential (it must be refused). Failures are re-thrown without the call log. */
-export async function apiWithToken(request: APIRequestContext, secret: string, method: "get" | "post", path: string, data?: object): Promise<{ status: number; body: Json }> {
+export async function apiWithToken(
+  request: APIRequestContext,
+  secret: string,
+  method: "get" | "post",
+  path: string,
+  data?: object,
+): Promise<{ status: number; body: Json }> {
   try {
-    const response = await request[method](path, { headers: { Authorization: `Bearer ${secret}` }, ...(data ? { data } : {}) });
+    const response = await request[method](path, {
+      headers: { Authorization: `Bearer ${secret}` },
+      ...(data ? { data } : {}),
+    });
     return { status: response.status(), body: await response.json().catch(() => null) };
   } catch {
     throw new Error(`the request to ${path} failed`);
@@ -95,10 +127,22 @@ export async function toolNames(request: APIRequestContext, secret: string | nul
 /** What a tool call came back with: the result's structured content, and whether it is a refusal (a tool result with isError). */
 export type Called = { status: number; isError: boolean; data: Json; code?: string; protocolError?: Json };
 
-export async function callTool(request: APIRequestContext, secret: string | null, name: string, args: object = {}): Promise<Called> {
+export async function callTool(
+  request: APIRequestContext,
+  secret: string | null,
+  name: string,
+  args: object = {},
+): Promise<Called> {
   const answer = await rpc(request, secret, "tools/call", { name, arguments: args });
   const result = answer.body?.result;
-  if (!result) return { status: answer.status, isError: true, data: answer.body, code: answer.body?.code, protocolError: answer.body?.error };
+  if (!result)
+    return {
+      status: answer.status,
+      isError: true,
+      data: answer.body,
+      code: answer.body?.code,
+      protocolError: answer.body?.error,
+    };
   const text: unknown = result.content?.[0]?.text;
   let data = result.structuredContent ?? null;
   if (data === null && typeof text === "string") {
@@ -108,7 +152,12 @@ export async function callTool(request: APIRequestContext, secret: string | null
       data = text; // a result with no body says "No content."
     }
   }
-  return { status: answer.status, isError: result.isError === true, data, code: result.isError ? data?.code : undefined };
+  return {
+    status: answer.status,
+    isError: result.isError === true,
+    data,
+    code: result.isError ? data?.code : undefined,
+  };
 }
 
 export const noDate = { schedule: { kind: "oneOff", when: { mode: "noDate" } } };
@@ -135,7 +184,12 @@ COMMIT;
 }
 
 /** Invites a second member of the owner's household and has them join in a browser context of their own. */
-export async function addMemberWindow(owner: BrowserContext, browser: Browser, viewport: { width: number; height: number }, name = "Ben") {
+export async function addMemberWindow(
+  owner: BrowserContext,
+  browser: Browser,
+  viewport: { width: number; height: number },
+  name = "Ben",
+) {
   const email = uniqueEmail(name.toLowerCase());
   await invite(owner.request, name, email);
   const mail = await waitForInviteMail(email);
@@ -159,7 +213,8 @@ type Language = "en" | "fr" | "es";
 export function agentsPanel(page: Page, language: Language = "en") {
   const root = page.getByRole("region", { name: words(language, "agents.title"), exact: true });
   const limits = page.getByRole("region", { name: words(language, "household.title"), exact: true });
-  const w = (key: string, values: Record<string, string> = {}) => Object.entries(values).reduce((text, [k, v]) => text.split(`{{${k}}}`).join(v), words(language, key));
+  const w = (key: string, values: Record<string, string> = {}) =>
+    Object.entries(values).reduce((text, [k, v]) => text.split(`{{${k}}}`).join(v), words(language, key));
   return {
     root,
     limits,
@@ -178,8 +233,10 @@ export function agentsPanel(page: Page, language: Language = "en") {
     addressField: root.getByRole("textbox", { name: words(language, "agents.once.addressLabel"), exact: true }),
     copyKey: root.getByRole("button", { name: words(language, "agents.once.copyKey"), exact: true }),
     doneKey: root.getByRole("button", { name: words(language, "agents.once.doneKey"), exact: true }),
-    access: (key: "read" | "readWrite") => root.getByRole("radio", { name: words(language, `agents.tokens.${key}`), exact: true }),
-    days: (key: "days30" | "days90" | "year1") => root.getByRole("radio", { name: words(language, `agents.form.${key}`), exact: true }),
+    access: (key: "read" | "readWrite") =>
+      root.getByRole("radio", { name: words(language, `agents.tokens.${key}`), exact: true }),
+    days: (key: "days30" | "days90" | "year1") =>
+      root.getByRole("radio", { name: words(language, `agents.form.${key}`), exact: true }),
   };
 }
 

@@ -19,20 +19,27 @@ function household(page: Page, language: Language = "en") {
     cancel: root.getByRole("button", { name: words(language, "household.cancelKey"), exact: true }),
     dialog: page.getByRole("dialog"),
     keep: (city: string) => page.getByRole("button", { name: w("household.keepKey", city), exact: true }),
-    confirm: page.getByRole("dialog").getByRole("button", { name: words(language, "household.confirmKey"), exact: true }),
+    confirm: page
+      .getByRole("dialog")
+      .getByRole("button", { name: words(language, "household.confirmKey"), exact: true }),
     confirmTitle: (city: string) => page.getByRole("heading", { name: w("household.confirmTitle", city), exact: true }),
     w,
   };
 }
 
 const zoneOf = async (page: Page) => (await whoAmI(page)).body!.household.time_zone;
-const noSideways = (page: Page, width: number) => page.evaluate(() => document.documentElement.scrollWidth).then((scroll) => expect(scroll).toBeLessThanOrEqual(width));
+const noSideways = (page: Page, width: number) =>
+  page.evaluate(() => document.documentElement.scrollWidth).then((scroll) => expect(scroll).toBeLessThanOrEqual(width));
 
 for (const viewport of [phone, computer]) {
   test.describe(`owner and member on House at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("the Owner tag, the zone line, the owner's change flow and the member's view, live in a second window", async ({ page, context, browser }) => {
+    test("the Owner tag, the zone line, the owner's change flow and the member's view, live in a second window", async ({
+      page,
+      context,
+      browser,
+    }) => {
       await createMember(context.request, { name: "Olive", timeZone: "Europe/Paris" });
       const ben = await addMemberWindow(context, browser, viewport);
       try {
@@ -125,7 +132,11 @@ for (const viewport of [phone, computer]) {
       }
     });
 
-    test("the server refuses a member who sends the change themselves, and the zone stays", async ({ context, browser, page }) => {
+    test("the server refuses a member who sends the change themselves, and the zone stays", async ({
+      context,
+      browser,
+      page,
+    }) => {
       await createMember(context.request, { name: "Olive", timeZone: "Europe/Paris" });
       const ben = await addMemberWindow(context, browser, viewport);
       try {
@@ -160,16 +171,27 @@ test.describe("a zone already on the next day, with a member's Now open", () => 
   test.use({ viewport: computer });
   const forbidden = /\b(missed|superseded|overdue|streak|expired)\b/i;
 
-  test("moves the day, drops the auto-discard task, keeps the other; going back brings nothing back", async ({ context, browser }) => {
+  test("moves the day, drops the auto-discard task, keeps the other; going back brings nothing back", async ({
+    context,
+    browser,
+  }) => {
     // The day must not turn over in Pago Pago while the test runs.
-    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Pacific/Pago_Pago", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+    const hour = Number(
+      new Intl.DateTimeFormat("en-GB", { timeZone: "Pacific/Pago_Pago", hour: "2-digit", hourCycle: "h23" }).format(
+        new Date(),
+      ),
+    );
     test.skip(hour >= 23 || hour < 1, "the day in Pago Pago turns over about now");
     await createMember(context.request, { name: "Olive", timeZone: "Pacific/Pago_Pago" });
     const ben = await addMemberWindow(context, browser, computer);
     try {
       const today = await householdToday(context.request);
       const gone = await context.request.post("/api/v1/tasks", {
-        data: { title: "Wipe the shelves", schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: today } }, miss_policy: "autoDiscard" },
+        data: {
+          title: "Wipe the shelves",
+          schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: today } },
+          miss_policy: "autoDiscard",
+        },
       });
       expect(gone.status(), await gone.text()).toBe(201);
       await createTask(context.request, { title: "Fix the gate" });
@@ -189,7 +211,7 @@ test.describe("a zone already on the next day, with a member's Now open", () => 
       await expect(ben.page.getByText(longDay(later))).toBeVisible();
       await expect(now.title(ben.page, "Wipe the shelves")).toHaveCount(0);
       await expect(now.title(ben.page, "Fix the gate")).toBeVisible();
-      expect(((await ben.page.locator("body").innerText()).match(forbidden)) ?? []).toEqual([]);
+      expect((await ben.page.locator("body").innerText()).match(forbidden) ?? []).toEqual([]);
 
       // Back to the earlier day: the day shown goes back, nothing that left the list returns.
       const back = await context.request.patch("/api/v1/household", { data: { time_zone: "Pacific/Pago_Pago" } });

@@ -21,8 +21,12 @@
   color: var(--text-strong);
   font-weight: 700;
   cursor: pointer;
-  box-shadow: inset 0 2px 0 var(--key-bevel), var(--depth) var(--depth) 0 0 var(--key-slab);
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    var(--depth) var(--depth) 0 0 var(--key-slab);
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out;
 }
 .arrow {
   position: absolute;
@@ -37,12 +41,16 @@
 }
 .select[data-preview="hover"] {
   transform: translate(-1px, -1px);
-  box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
 }
 @media (hover: hover) {
   .select:hover:not(:disabled):not([aria-disabled="true"]) {
     transform: translate(-1px, -1px);
-    box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
+    box-shadow:
+      inset 0 2px 0 var(--key-bevel),
+      calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
   }
 }
 .select:active:not(:disabled):not([aria-disabled="true"]),
@@ -50,7 +58,10 @@
   transform: translate(var(--depth), var(--depth));
   box-shadow: 0 0 0 0 var(--key-slab);
 }
-.select[data-preview="focus"] { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.select[data-preview="focus"] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
 /* disabled, or busy while a request about it is awaited (aria-disabled, still focusable) */
 .select:disabled,
 .select[aria-disabled="true"] {
@@ -61,15 +72,26 @@
   box-shadow: none;
   cursor: not-allowed;
 }
-.block { display: block; width: calc(100% - var(--depth)); }
-.block .select { width: 100%; }
+.block {
+  display: block;
+  width: calc(100% - var(--depth));
+}
+.block .select {
+  width: 100%;
+}
 
 /* The arrow rides with the face. */
-.select[data-preview="hover"] + .arrow { transform: translate(-1px, -1px); }
+.select[data-preview="hover"] + .arrow {
+  transform: translate(-1px, -1px);
+}
 @media (hover: hover) {
-  .select:hover:not(:disabled):not([aria-disabled="true"]) + .arrow { transform: translate(-1px, -1px); }
+  .select:hover:not(:disabled):not([aria-disabled="true"]) + .arrow {
+    transform: translate(-1px, -1px);
+  }
 }
 .select:active:not(:disabled):not([aria-disabled="true"]) + .arrow,
 .select[data-preview="pressed"] + .arrow,
 .select:disabled + .arrow,
-.select[aria-disabled="true"] + .arrow { transform: translate(var(--depth), var(--depth)); }
+.select[aria-disabled="true"] + .arrow {
+  transform: translate(var(--depth), var(--depth));
+}

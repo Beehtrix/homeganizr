@@ -10,7 +10,9 @@ import { AuthLayout, authStyles as styles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
 
 /** What the note says, described and not yet worded: it is worded when drawn, in the language then in use. */
-type Note = { field: "email" | "password" } & ({ kind: "incomplete" | "unavailable" } | { kind: "server"; text: string });
+type Note = { field: "email" | "password" } & (
+  { kind: "incomplete" | "unavailable" } | { kind: "server"; text: string }
+);
 
 function NoteText({ note }: { note: Note }) {
   const { t } = useTranslation();
@@ -39,7 +41,15 @@ export function SignInScreen() {
   /** The email typed here goes along in memory (router state), never in the address. */
   function openForgotPassword(event: MouseEvent<HTMLAnchorElement>) {
     // A modified or non-primary click is the browser's own (new tab, new window): the plain link is followed.
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
     event.preventDefault();
     const typed = form.current?.elements.namedItem("email");
     const email = typed instanceof HTMLInputElement ? typed.value.trim() : "";
@@ -78,73 +88,69 @@ export function SignInScreen() {
 
   return (
     <AuthLayout variant="sunset">
-    <Label as="p" tint="yellow" className={styles.kicker}>
-      {t("screens.signIn.player")}
-    </Label>
-    <Heading look="h1" className={styles.welcome}>
-      {t("screens.signIn.welcome")}
-    </Heading>
-    <p className={styles.intro}>{t("screens.signIn.intro")}</p>
+      <Label as="p" tint="yellow" className={styles.kicker}>
+        {t("screens.signIn.player")}
+      </Label>
+      <Heading look="h1" className={styles.welcome}>
+        {t("screens.signIn.welcome")}
+      </Heading>
+      <p className={styles.intro}>{t("screens.signIn.intro")}</p>
 
-    <form ref={form} className={styles.form} onSubmit={submit} noValidate>
-      <NoteRegion noteKey={noteKey} noteId={noteId}>
-        {note ? <NoteText note={note} /> : null}
-      </NoteRegion>
-      <TextInput
-        label={t("screens.signIn.email")}
-        type="email"
-        name="email"
-        autoComplete="username"
-        placeholder={t("screens.signIn.emailPlaceholder")}
-        autoCapitalize="none"
-        spellCheck={false}
-        {...marks.email}
-      />
-      <TextInput
-        label={t("screens.signIn.password")}
-        type={showPassword ? "text" : "password"}
-        name="password"
-        autoComplete="current-password"
-        {...marks.password}
-        action={
-          <Button
-            size="sm"
-            aria-label={showPassword ? t("screens.signIn.hidePassword") : t("screens.signIn.showPassword")}
-            onClick={() => setShowPassword((shown) => !shown)}
-          >
-            {showPassword ? t("screens.signIn.hide") : t("screens.signIn.show")}
+      <form ref={form} className={styles.form} onSubmit={submit} noValidate>
+        <NoteRegion noteKey={noteKey} noteId={noteId}>
+          {note ? <NoteText note={note} /> : null}
+        </NoteRegion>
+        <TextInput
+          label={t("screens.signIn.email")}
+          type="email"
+          name="email"
+          autoComplete="username"
+          placeholder={t("screens.signIn.emailPlaceholder")}
+          autoCapitalize="none"
+          spellCheck={false}
+          {...marks.email}
+        />
+        <TextInput
+          label={t("screens.signIn.password")}
+          type={showPassword ? "text" : "password"}
+          name="password"
+          autoComplete="current-password"
+          {...marks.password}
+          action={
+            <Button
+              size="sm"
+              aria-label={showPassword ? t("screens.signIn.hidePassword") : t("screens.signIn.showPassword")}
+              onClick={() => setShowPassword((shown) => !shown)}
+            >
+              {showPassword ? t("screens.signIn.hide") : t("screens.signIn.show")}
+            </Button>
+          }
+        />
+        <div className={styles.start}>
+          <span className={styles.press} aria-hidden="true">
+            {t("screens.signIn.press")}
+          </span>
+          <Button type="submit" variant="primary" size="lg" block aria-disabled={signIn.isPending || undefined}>
+            {t("screens.signIn.title")}
           </Button>
-        }
-      />
-      <div className={styles.start}>
-        <span className={styles.press} aria-hidden="true">
-          {t("screens.signIn.press")}
-        </span>
-        <Button type="submit" variant="primary" size="lg" block aria-disabled={signIn.isPending || undefined}>
-          {t("screens.signIn.title")}
-        </Button>
-      </div>
-    </form>
+        </div>
+      </form>
 
-    <p className={styles.forgot}>
-      <Link
-        className={styles.link}
-        to="/forgot-password"
-        onClick={openForgotPassword}
-      >
-        {t("screens.signIn.forgot")}
-      </Link>
-    </p>
-
-    <p className={styles.help}>{t("screens.signIn.help")}</p>
-    {creationOpen ? (
-      <p className={[styles.help, styles.helpAlt].join(" ")}>
-        {t("screens.signIn.startPrompt")}{" "}
-        <Link className={styles.link} to="/create">
-          {t("screens.signIn.startLink")}
+      <p className={styles.forgot}>
+        <Link className={styles.link} to="/forgot-password" onClick={openForgotPassword}>
+          {t("screens.signIn.forgot")}
         </Link>
       </p>
-    ) : null}
+
+      <p className={styles.help}>{t("screens.signIn.help")}</p>
+      {creationOpen ? (
+        <p className={[styles.help, styles.helpAlt].join(" ")}>
+          {t("screens.signIn.startPrompt")}{" "}
+          <Link className={styles.link} to="/create">
+            {t("screens.signIn.startLink")}
+          </Link>
+        </p>
+      ) : null}
     </AuthLayout>
   );
 }

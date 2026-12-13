@@ -1,5 +1,7 @@
 /* The calendar is for the computer: the phone has the sticky date headings instead. */
-.cal { display: none; }
+.cal {
+  display: none;
+}
 
 @media (min-width: 1000px) {
   .cal {
@@ -11,9 +13,24 @@
   }
 }
 
-.head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 12px; }
-.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 0 var(--depth-sm) var(--depth-sm) 0; }
-.dow { text-align: center; font-size: 0.6875rem; }
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 12px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 var(--depth-sm) var(--depth-sm) 0;
+}
+.dow {
+  text-align: center;
+  font-size: 0.6875rem;
+}
 
 .day {
   position: relative;
@@ -33,7 +50,9 @@
   text-decoration: none;
 }
 /* Before today and after the window: there, so the weeks read whole, and nothing more. */
-.out { color: var(--text-off); }
+.out {
+  color: var(--text-off);
+}
 .month {
   position: absolute;
   top: 2px;
@@ -55,12 +74,20 @@
   background: var(--surface-key);
   color: var(--text-strong);
   box-shadow: var(--depth-sm) var(--depth-sm) 0 0 var(--key-slab);
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out;
 }
 @media (hover: hover) {
-  .key:hover:not(:active) { transform: translate(-1px, -1px); box-shadow: calc(var(--depth-sm) + 1px) calc(var(--depth-sm) + 1px) 0 0 var(--key-slab); }
+  .key:hover:not(:active) {
+    transform: translate(-1px, -1px);
+    box-shadow: calc(var(--depth-sm) + 1px) calc(var(--depth-sm) + 1px) 0 0 var(--key-slab);
+  }
 }
-.key:active { transform: translate(var(--depth-sm), var(--depth-sm)); box-shadow: 0 0 0 0 var(--key-slab); }
+.key:active {
+  transform: translate(var(--depth-sm), var(--depth-sm));
+  box-shadow: 0 0 0 0 var(--key-slab);
+}
 
 /* Today: lit, pressed in, and a way to Now. */
 .today {
@@ -70,10 +97,19 @@
   box-shadow: 0 0 14px var(--state-glow);
   transform: translate(var(--depth-sm), var(--depth-sm));
 }
-.today:hover { text-decoration: underline; text-underline-offset: 3px; }
+.today:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
-.note { margin-top: 12px; font-size: var(--fs-small); color: var(--text-dim); }
+.note {
+  margin-top: 12px;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .key { transition: none; }
+  .key {
+    transition: none;
+  }
 }

@@ -28,5 +28,7 @@
 }
 
 @media (max-width: 479px) {
-  .actions { flex-direction: column; }
+  .actions {
+    flex-direction: column;
+  }
 }

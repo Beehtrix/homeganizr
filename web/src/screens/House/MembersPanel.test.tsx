@@ -13,8 +13,18 @@ type Invite = components["schemas"]["Invite"];
 const samRow: Member = { id: sam.member.id, name: "Sam", colour: "yellow", owner: true };
 const noor: Member = { id: "0198a000-0000-7000-8000-000000000011", name: "Noor", colour: "lime", owner: false };
 const lee: Member = { id: "0198a000-0000-7000-8000-000000000012", name: "Lee", colour: "sky", owner: false };
-const kim: Invite = { id: "0198c000-0000-7000-8000-000000000021", name: "Kim", email: "kim@example.com", expires_at: "2099-01-10T12:00:00Z" };
-const robin: Invite = { id: "0198c000-0000-7000-8000-000000000022", name: "Robin", email: "robin@example.com", expires_at: "2020-01-01T00:00:00Z" };
+const kim: Invite = {
+  id: "0198c000-0000-7000-8000-000000000021",
+  name: "Kim",
+  email: "kim@example.com",
+  expires_at: "2099-01-10T12:00:00Z",
+};
+const robin: Invite = {
+  id: "0198c000-0000-7000-8000-000000000022",
+  name: "Robin",
+  email: "robin@example.com",
+  expires_at: "2020-01-01T00:00:00Z",
+};
 
 const refusal = (status: number, code: string, message = "Server words.") => json(status, { code, message });
 const noContent = () => new Response(null, { status: 204 });
@@ -63,7 +73,10 @@ const fill = async (user: ReturnType<typeof userEvent.setup>, name: string, emai
   await user.type(emailField(), email);
 };
 const signal = (socket: FakeWebSocket, type: string) => act(() => socket.receive({ type }));
-const notSam: Me = { ...sam, member: { ...noor, email: "noor@example.com", language: "en", time_format: "h12", owner: false } };
+const notSam: Me = {
+  ...sam,
+  member: { ...noor, email: "noor@example.com", language: "en", time_format: "h12", owner: false },
+};
 
 test("the owner sees every member with a marker, their own row tagged You, no emails, and Remove on every other row", async () => {
   await open({ members: [samRow, noor, lee] });
@@ -102,7 +115,14 @@ test("an ordinary member sees Owner on the owner's row and You on their own, and
 
 test("the panel is the second, before Household and Language", async () => {
   await open();
-  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Rooms", "Members", "Household", "Language", "Time format", "Agents"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+    "Rooms",
+    "Members",
+    "Household",
+    "Language",
+    "Time format",
+    "Agents",
+  ]);
 });
 
 test("a member who is not the owner sees the list only, and no invites are even asked for", async () => {
@@ -159,7 +179,10 @@ test.each([
   ["unavailable", 503, "Mail cannot go out right now, said the server.", "email"],
   ["internal", 500, "That did not work. Try again in a moment.", "email"],
 ])("adding: %s shows its note at the field, keeps what was typed and the focus", async (code, status, note, field) => {
-  const { user } = await open({}, { "POST /api/v1/invites": () => refusal(status, code, "Mail cannot go out right now, said the server.") });
+  const { user } = await open(
+    {},
+    { "POST /api/v1/invites": () => refusal(status, code, "Mail cannot go out right now, said the server.") },
+  );
   await fill(user, "Kim", "kim@example.com");
   await user.click(addKey());
   expect(await within(panel()).findByText(note)).toBeInTheDocument();
@@ -178,7 +201,9 @@ test.each([
 test("adding with a field left empty says so without a request", async () => {
   const { user } = await open();
   await user.click(addKey());
-  expect(await within(panel()).findByText("A name needs at least one visible character, up to 80.")).toBeInTheDocument();
+  expect(
+    await within(panel()).findByText("A name needs at least one visible character, up to 80."),
+  ).toBeInTheDocument();
   expect(nameField()).toHaveFocus();
   await user.type(nameField(), "Kim");
   await user.click(addKey());
@@ -261,7 +286,9 @@ test("Remove asks first, naming the member, and says what happens to them and to
   const { user } = await open({}, { [`DELETE /api/v1/members/${noor.id}`]: noContent });
   await user.click(within(panel()).getByRole("button", { name: "Remove Noor" }));
   const dialog = screen.getByRole("dialog", { name: "Remove Noor?" });
-  expect(dialog).toHaveTextContent("Noor will no longer be able to sign in. Their tasks stay, with nobody on them. This cannot be undone.");
+  expect(dialog).toHaveTextContent(
+    "Noor will no longer be able to sign in. Their tasks stay, with nobody on them. This cannot be undone.",
+  );
   expect(within(dialog).getByRole("button", { name: "Keep member" })).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -271,7 +298,10 @@ test("Remove asks first, naming the member, and says what happens to them and to
 
 test("confirming removes the member with one request however often it is pressed, then focus goes to the next Remove key", async () => {
   const wait = held(noContent);
-  const { user, state } = await open({ members: [samRow, noor, lee] }, { [`DELETE /api/v1/members/${noor.id}`]: wait.handler });
+  const { user, state } = await open(
+    { members: [samRow, noor, lee] },
+    { [`DELETE /api/v1/members/${noor.id}`]: wait.handler },
+  );
   await user.click(within(panel()).getByRole("button", { name: "Remove Noor" }));
   const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Remove member" });
   pressTwice(confirm);
@@ -300,7 +330,10 @@ test.each([
 });
 
 test("a member already gone counts as removed", async () => {
-  const { user, state } = await open({}, { [`DELETE /api/v1/members/${noor.id}`]: () => refusal(404, "member_not_found") });
+  const { user, state } = await open(
+    {},
+    { [`DELETE /api/v1/members/${noor.id}`]: () => refusal(404, "member_not_found") },
+  );
   state.members = [samRow];
   await user.click(within(panel()).getByRole("button", { name: "Remove Noor" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove member" }));
@@ -333,7 +366,11 @@ test("invites.changed reads the waiting invites again, and an invite used to joi
   const { state, socket } = await open({ invites: [kim] });
   await within(panel()).findByText("Kim");
   state.invites = [];
-  state.members = [samRow, noor, { id: "0198a000-0000-7000-8000-000000000013", name: "Kim", colour: "violet", owner: false }];
+  state.members = [
+    samRow,
+    noor,
+    { id: "0198a000-0000-7000-8000-000000000013", name: "Kim", colour: "violet", owner: false },
+  ];
   signal(socket, "invites.changed");
   signal(socket, "members.changed");
   await waitFor(() => expect(within(panel()).queryByText("Invited")).toBeNull());
@@ -357,9 +394,14 @@ test("a member removed while signed in is dropped to sign-in by session.ended", 
 });
 
 test("the members' list that cannot be loaded offers to try again", async () => {
-  server = mockSession(sam, { "GET /api/v1/members": () => refusal(500, "internal"), "GET /api/v1/invites": () => json(200, []) });
+  server = mockSession(sam, {
+    "GET /api/v1/members": () => refusal(500, "internal"),
+    "GET /api/v1/invites": () => json(200, []),
+  });
   renderApp("/house");
-  const retry = await within(await screen.findByRole("region", { name: "Members" })).findByRole("button", { name: "Try again" });
+  const retry = await within(await screen.findByRole("region", { name: "Members" })).findByRole("button", {
+    name: "Try again",
+  });
   expect(retry).toBeVisible();
 });
 
@@ -392,7 +434,9 @@ describe("review round 1", () => {
       "GET /api/v1/invites": () => json(200, []),
     });
     renderApp("/house");
-    const retry = await within(await screen.findByRole("region", { name: "Members" })).findByRole("button", { name: "Try again" });
+    const retry = await within(await screen.findByRole("region", { name: "Members" })).findByRole("button", {
+      name: "Try again",
+    });
     await userEvent.click(retry);
     await userEvent.click(retry);
     expect(count("GET /api/v1/members")).toBe(2);
@@ -470,7 +514,8 @@ describe("review round 1", () => {
   test("the wait note goes away when another invite is sent again, or one is added", async () => {
     let tries = 0;
     const { user, state } = await open({ invites: [kim] }, (state) => ({
-      [`POST /api/v1/invites/${kim.id}/resend`]: () => (++tries === 1 ? refusal(429, "too_many_requests") : json(200, kim)),
+      [`POST /api/v1/invites/${kim.id}/resend`]: () =>
+        ++tries === 1 ? refusal(429, "too_many_requests") : json(200, kim),
       "POST /api/v1/invites": () => {
         state.invites.push(robin);
         return json(201, robin);
@@ -505,7 +550,9 @@ describe("review round 2", () => {
       "GET /api/v1/invites": () => refusal(500, "internal"),
     });
     renderApp("/house");
-    await within(await screen.findByRole("region", { name: "Members" })).findByText("The waiting invites could not be loaded.");
+    await within(await screen.findByRole("region", { name: "Members" })).findByText(
+      "The waiting invites could not be loaded.",
+    );
     const members = within(panel()).getAllByRole("button", { name: "Try again" })[0]!;
     await userEvent.click(members);
     expect(members).toHaveFocus();
@@ -532,7 +579,9 @@ describe("review round 2", () => {
     await user.click(addKey());
     expect(await within(panel()).findByText("lou@example.com")).toBeVisible();
     wait.release();
-    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Send again to Kim" })).not.toHaveAttribute("aria-disabled"));
+    await waitFor(() =>
+      expect(within(panel()).getByRole("button", { name: "Send again to Kim" })).not.toHaveAttribute("aria-disabled"),
+    );
     expect(within(panel()).queryByText(/Wait a little/)).toBeNull();
   });
 });
@@ -540,7 +589,10 @@ describe("review round 2", () => {
 test("who is the owner follows the members' live message without a reload", async () => {
   const { state, socket } = await open({ members: [samRow, noor] });
   expect(within(rows()[0]!).getByText("Owner")).toBeVisible();
-  state.members = [{ ...samRow, owner: false }, { ...noor, owner: true }];
+  state.members = [
+    { ...samRow, owner: false },
+    { ...noor, owner: true },
+  ];
   signal(socket, "members.changed");
   await waitFor(() => expect(within(rows()[1]!).getByText("Owner")).toBeVisible());
   expect(within(rows()[0]!).queryByText("Owner")).toBeNull();

@@ -22,13 +22,18 @@ export function CrashFallback() {
   return (
     <main className={styles.screen}>
       <div className={styles.panel}>
-        <Heading look="h1" ref={heading} tabIndex={-1}>{title}</Heading>
+        <Heading look="h1" ref={heading} tabIndex={-1}>
+          {title}
+        </Heading>
         <div className={styles.actions}>
-          <Button variant="primary" onClick={() => {
-            if (reloading.current) return;
-            reloading.current = true;
-            window.location.reload();
-          }}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              if (reloading.current) return;
+              reloading.current = true;
+              window.location.reload();
+            }}
+          >
             {t("crashFallback.reload")}
           </Button>
           <ButtonAnchor href="/now">{t("crashFallback.backToNow")}</ButtonAnchor>

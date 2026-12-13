@@ -1,19 +1,39 @@
 import { createMember, expect, newBrowserContext, open, test, uniqueEmail, words } from "./support";
 import {
-  addEmail, addMember, addName, invite, inviteSubject, join, panel, readable, removeDialog, removeKey, resendKey, rows, rowOf, waitForInviteMail, waitingInvites, withdrawKey,
+  addEmail,
+  addMember,
+  addName,
+  invite,
+  inviteSubject,
+  join,
+  panel,
+  readable,
+  removeDialog,
+  removeKey,
+  resendKey,
+  rows,
+  rowOf,
+  waitForInviteMail,
+  waitingInvites,
+  withdrawKey,
 } from "./invites";
 import { observeLive } from "./tasks";
 
 const phone = { width: 375, height: 812 };
 const narrow = { width: 320, height: 640 };
 const computer = { width: 1280, height: 800 };
-const horizontalOverflow = (page: import("@playwright/test").Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const horizontalOverflow = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 for (const language of ["fr", "es"] as const) {
   test.describe(`an owner whose language is ${language}`, () => {
     test.use({ viewport: narrow });
 
-    test(`invites in ${language}: the mail is in that language, names the owner by email and holds no name; the screens fit 320px`, async ({ page, context, browser }) => {
+    test(`invites in ${language}: the mail is in that language, names the owner by email and holds no name; the screens fit 320px`, async ({
+      page,
+      context,
+      browser,
+    }) => {
       const owner = await createMember(context.request, { name: "Océane", language });
       await open(page, "/house", words(language, "screens.house.title"));
       const names = (key: string) => words(language, key);
@@ -22,7 +42,9 @@ for (const language of ["fr", "es"] as const) {
       const email = uniqueEmail("ami");
       await panel(page, language).getByLabel(names("members.nameLabel"), { exact: true }).fill("Léa");
       await panel(page, language).getByLabel(names("members.emailLabel"), { exact: true }).fill(email);
-      await panel(page, language).getByRole("button", { name: names("members.addKey"), exact: true }).click();
+      await panel(page, language)
+        .getByRole("button", { name: names("members.addKey"), exact: true })
+        .click();
       await expect(rows(page, language).filter({ hasText: names("members.invitedTag") })).toContainText("Léa");
       // The Members panel fits the screen. (The page itself is 1px wider in French at 320px, from the signed-in block of the shell: in the report.)
       const box = (await panel(page, language).boundingBox())!;
@@ -45,7 +67,10 @@ for (const language of ["fr", "es"] as const) {
       expect(mail.link!.pathname).toBe("/join");
 
       // The join screen follows the browser's language, and that becomes the new member's language.
-      const visitor = await newBrowserContext(browser, { viewport: narrow, locale: language === "fr" ? "fr-FR" : "es-ES" });
+      const visitor = await newBrowserContext(browser, {
+        viewport: narrow,
+        locale: language === "fr" ? "fr-FR" : "es-ES",
+      });
       const joining = await visitor.newPage();
       await joining.goto(mail.link!.href);
       await expect(joining.getByRole("heading", { level: 1, name: names("screens.join.title") })).toBeVisible();
@@ -66,7 +91,11 @@ for (const language of ["fr", "es"] as const) {
 test.describe("the keyboard alone", () => {
   test.use({ viewport: phone });
 
-  test("through the Members panel and the remove dialog: add, withdraw, remove, with focus in sensible places", async ({ page, context, browser }) => {
+  test("through the Members panel and the remove dialog: add, withdraw, remove, with focus in sensible places", async ({
+    page,
+    context,
+    browser,
+  }) => {
     await createMember(context.request, { name: "Olive" });
     // A member to remove, joined through the server so that the walk below is only the owner's.
     const benEmail = uniqueEmail("ben");
@@ -128,7 +157,10 @@ test.describe("the keyboard alone", () => {
 test.describe("two windows of the owner", () => {
   test.use({ viewport: computer });
 
-  test("an invite added or withdrawn in one window shows in the other, both ways, without a reload", async ({ page, context }) => {
+  test("an invite added or withdrawn in one window shows in the other, both ways, without a reload", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request, { name: "Olive" });
     const first = observeLive(page);
     await open(page, "/house", "House");

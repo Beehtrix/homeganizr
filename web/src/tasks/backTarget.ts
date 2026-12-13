@@ -13,7 +13,9 @@ const nowPath = "/now";
 /** The path the editor came from, or Now when that is unknown (or not a path of this app). */
 export function backTarget(state: unknown): string {
   const from = typeof state === "object" && state !== null && "from" in state ? (state as EditorState).from : undefined;
-  return typeof from === "string" && from.startsWith("/") && !from.startsWith("//") && !isEditorPath(from) ? from : nowPath;
+  return typeof from === "string" && from.startsWith("/") && !from.startsWith("//") && !isEditorPath(from)
+    ? from
+    : nowPath;
 }
 
 /** Whether an address is the editor (`/tasks/new`, `/tasks/<id>`, in any case, with or without a trailing slash): never a way back. */
@@ -53,6 +55,7 @@ export function openedFromUpcoming(state: unknown): boolean {
 
 /** The day a saved task will show on Now, when it is not on Now yet, said to the screen the editor returns to. */
 export function savedFor(state: unknown): string | null {
-  const saved = typeof state === "object" && state !== null && "saved" in state ? (state as ReturnState).saved : undefined;
+  const saved =
+    typeof state === "object" && state !== null && "saved" in state ? (state as ReturnState).saved : undefined;
   return typeof saved?.date === "string" ? saved.date : null;
 }

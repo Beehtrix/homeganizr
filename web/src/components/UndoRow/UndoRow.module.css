@@ -8,10 +8,25 @@
   padding-top: 12px;
   border-top: 2px dashed var(--border-line);
 }
-.text { flex: 1 1 auto; min-width: 0; margin: 0; font-weight: 700; color: var(--text-strong); }
-.text > span { display: block; margin-top: 2px; }
-.text > .next { font-weight: 400; color: var(--text-dim); }
-.button { flex: none; margin: 0 var(--depth-sm) var(--depth-sm) 0; }
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.text > span {
+  display: block;
+  margin-top: 2px;
+}
+.text > .next {
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.button {
+  flex: none;
+  margin: 0 var(--depth-sm) var(--depth-sm) 0;
+}
 .timer {
   position: absolute;
   left: 0;
@@ -22,9 +37,20 @@
   transform-origin: 0 50%;
   animation: drain var(--motion-undo) linear forwards;
 }
-.discarded .timer { background: var(--text-faint); }
-@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.discarded .timer {
+  background: var(--text-faint);
+}
+@keyframes drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
 /* With reduced motion the bar is not shown; the row still leaves after the same time. */
 @media (prefers-reduced-motion: reduce) {
-  .timer { display: none; }
+  .timer {
+    display: none;
+  }
 }

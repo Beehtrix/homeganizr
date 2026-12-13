@@ -28,9 +28,16 @@ export function UndoRow({ kind, onUndo, name, next, frozenAt }: UndoRowProps) {
         <Label>{t("undo.leaves")}</Label>
         {next ? <span className={styles.next}>{next}</span> : null}
       </p>
-      <Button variant="secondary" size="sm" className={styles.button} onClick={(e) => {
+      <Button
+        variant="secondary"
+        size="sm"
+        className={styles.button}
+        onClick={(e) => {
           if (!secondClick(e.nativeEvent)) onUndo?.();
-        }} aria-label={name} data-undo="">
+        }}
+        aria-label={name}
+        data-undo=""
+      >
         {t("undo.undo")}
       </Button>
       <span

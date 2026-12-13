@@ -1,5 +1,22 @@
 import { createInstance } from "i18next";
-import { formatDayMonth, formatDayMonthShort, formatMonthShort, formatWeekdayDayMonth, formatWeekdayShort, formatDayOrdinal, formatList, formatLongDate, formatNumber, formatShortDate, formatTime, formatWeekday, formatWeekdayAt, formatWeekdayKey, calendarDay, upperFirst } from "./format";
+import {
+  formatDayMonth,
+  formatDayMonthShort,
+  formatMonthShort,
+  formatWeekdayDayMonth,
+  formatWeekdayShort,
+  formatDayOrdinal,
+  formatList,
+  formatLongDate,
+  formatNumber,
+  formatShortDate,
+  formatTime,
+  formatWeekday,
+  formatWeekdayAt,
+  formatWeekdayKey,
+  calendarDay,
+  upperFirst,
+} from "./format";
 
 const wednesday = new Date(2026, 11, 2);
 const first = new Date(2026, 2, 1); // a Sunday, the 1st
@@ -52,11 +69,18 @@ describe("plural keys", () => {
   // The app's catalogues use i18next's plural suffixes; the form chosen follows each language's own rules (Intl.PluralRules).
   const resources = {
     en: { translation: { seconds_one: "{{count}} second", seconds_other: "{{count}} seconds" } },
-    fr: { translation: { seconds_one: "{{count}} seconde", seconds_many: "{{count}} de secondes", seconds_other: "{{count}} secondes" } },
+    fr: {
+      translation: {
+        seconds_one: "{{count}} seconde",
+        seconds_many: "{{count}} de secondes",
+        seconds_other: "{{count}} secondes",
+      },
+    },
   };
   const i18n = createInstance();
   // This instance has its own keys, not the app's, so the app's typed keys do not apply.
-  const t = (key: string, options: { count: number }) => (i18n.t as (key: string, options: object) => string)(key, options);
+  const t = (key: string, options: { count: number }) =>
+    (i18n.t as (key: string, options: object) => string)(key, options);
   beforeAll(async () => {
     await i18n.init({ resources, lng: "en", fallbackLng: "en", initAsync: false });
   });
@@ -89,7 +113,17 @@ describe("the calendar's words", () => {
 
   test("a day of the month, as the language says it", () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map((day) => formatDayOrdinal("en", day))).toEqual([
-      "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st",
+      "1st",
+      "2nd",
+      "3rd",
+      "4th",
+      "11th",
+      "12th",
+      "13th",
+      "21st",
+      "22nd",
+      "23rd",
+      "31st",
     ]);
     expect([1, 2, 15].map((day) => formatDayOrdinal("fr", day))).toEqual(["1er", "2", "15"]);
     expect([1, 2, 15].map((day) => formatDayOrdinal("es", day))).toEqual(["1", "2", "15"]);
@@ -167,14 +201,17 @@ describe("a day as the server writes it, on a device far from UTC", () => {
     expect(formatShortDate("fr", calendarDay("2026-03-01"), undefined, "utc")).toMatch(/^dim\.? 1er mars?\.?$/);
   });
 
-  test.each(["Pacific/Apia", "Pacific/Kiritimati", "Pacific/Pago_Pago", "Etc/GMT+12"])("is the same day on a device in %s, even one the zone skipped", (zone) => {
-    process.env.TZ = zone;
-    // Samoa went from 29 to 31 December 2011: there was no local 30 December
-    expect(formatLongDate("en", calendarDay("2011-12-30"), "utc")).toBe("Friday 30 December 2011");
-    expect(formatWeekdayDayMonth("en", calendarDay("2011-12-30"), 2011, "utc")).toBe("Friday 30 December");
-    expect(formatShortDate("en", calendarDay("2012-01-01"), 2011, "utc")).toBe("Sun 1 Jan 2012");
-    expect(formatDayMonthShort("en", calendarDay("2026-12-02"), "utc")).toBe("2 Dec");
-    expect(formatWeekdayShort("en", calendarDay("2026-12-02"), "utc")).toBe("Wed");
-    expect(formatMonthShort("en", calendarDay("2027-01-01"), "utc")).toBe("Jan");
-  });
+  test.each(["Pacific/Apia", "Pacific/Kiritimati", "Pacific/Pago_Pago", "Etc/GMT+12"])(
+    "is the same day on a device in %s, even one the zone skipped",
+    (zone) => {
+      process.env.TZ = zone;
+      // Samoa went from 29 to 31 December 2011: there was no local 30 December
+      expect(formatLongDate("en", calendarDay("2011-12-30"), "utc")).toBe("Friday 30 December 2011");
+      expect(formatWeekdayDayMonth("en", calendarDay("2011-12-30"), 2011, "utc")).toBe("Friday 30 December");
+      expect(formatShortDate("en", calendarDay("2012-01-01"), 2011, "utc")).toBe("Sun 1 Jan 2012");
+      expect(formatDayMonthShort("en", calendarDay("2026-12-02"), "utc")).toBe("2 Dec");
+      expect(formatWeekdayShort("en", calendarDay("2026-12-02"), "utc")).toBe("Wed");
+      expect(formatMonthShort("en", calendarDay("2027-01-01"), "utc")).toBe("Jan");
+    },
+  );
 });

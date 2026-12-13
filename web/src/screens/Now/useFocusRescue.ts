@@ -23,7 +23,8 @@ type Place = {
 };
 
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`);
-const isOpenRow = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.rowId && !el.hasAttribute("data-pending");
+const isOpenRow = (el: Element | null): el is HTMLElement =>
+  el instanceof HTMLElement && !!el.dataset.rowId && !el.hasAttribute("data-pending");
 
 function siblings(row: HTMLElement, step: "nextElementSibling" | "previousElementSibling"): string[] {
   const ids: string[] = [];
@@ -62,7 +63,8 @@ function rescue(place: Place): HTMLElement | null {
       const same = place.part && row.querySelector<HTMLElement>(controlSelectors[place.part]);
       if (same && same.tabIndex >= 0) return same;
       if (row.hasAttribute("data-pending")) return row.querySelector<HTMLElement>("[data-undo]");
-      if (place.part === "undo" && place.pending === "discarded") return row.querySelector<HTMLElement>("[data-discard]");
+      if (place.part === "undo" && place.pending === "discarded")
+        return row.querySelector<HTMLElement>("[data-discard]");
       return row.querySelector<HTMLElement>("input[type=checkbox], a");
     }
     for (const id of [...place.next, ...place.previous]) {

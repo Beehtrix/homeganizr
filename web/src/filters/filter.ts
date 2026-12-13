@@ -83,7 +83,11 @@ export function matches(filter: Filter, row: Filterable, own: string | undefined
   const assignee = row.assignee?.id;
   const whoOk =
     filter.who === "all" ||
-    (filter.who === "none" ? assignee === undefined : filter.who === "me" ? own !== undefined && assignee === own : assignee === filter.who);
+    (filter.who === "none"
+      ? assignee === undefined
+      : filter.who === "me"
+        ? own !== undefined && assignee === own
+        : assignee === filter.who);
   const roomOk = filter.room === "all" || row.room?.id === filter.room;
   return whoOk && roomOk;
 }

@@ -1,1 +1,8 @@
-.health { margin: 0; font-family: var(--font-pixel); font-size: var(--fs-pixel); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.health {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: var(--fs-pixel);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}

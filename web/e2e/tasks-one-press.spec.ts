@@ -1,6 +1,20 @@
 import type { Route } from "@playwright/test";
 import { expect } from "./support";
-import { answerOf, answerOfSave, clock, computer, createTask, editor, now, openNow, phone, reload, settled, signedIn, writes } from "./tasks";
+import {
+  answerOf,
+  answerOfSave,
+  clock,
+  computer,
+  createTask,
+  editor,
+  now,
+  openNow,
+  phone,
+  reload,
+  settled,
+  signedIn,
+  writes,
+} from "./tasks";
 
 /**
  * One press, one request (the architecture's rule for the frontend's data): a real double click on a key, the second
@@ -42,8 +56,9 @@ for (const viewport of [phone, computer]) {
       await expect(radio).toHaveAttribute("aria-disabled", "true");
       expect(await settled(page)).toBe(200);
       expect(hold.held()).toBe(1);
-      const saved = page.waitForResponse((response) =>
-        new URL(response.url()).pathname === "/api/v1/me" && response.request().method() === "PATCH");
+      const saved = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/me" && response.request().method() === "PATCH",
+      );
       hold.release();
       expect((await saved).status()).toBe(200);
       await expect(radio).toBeChecked();
@@ -63,19 +78,22 @@ for (const viewport of [phone, computer]) {
       expect(sent.calls).toEqual(["POST /api/v1/occurrences/:id/complete"]);
     });
 
-    signedIn("a double click on Discard discards once and leaves the task discarded, with its Undo key still offered", async ({ page, context }) => {
-      await createTask(context.request, { title: "Romeo discard" });
-      await openNow(page);
-      const sent = writes(page);
-      const answer = answerOf(page, "discard");
-      await now.discard(page, "Romeo discard").dblclick();
-      expect((await answer).status()).toBe(200);
-      // The Undo key takes the Discard key's place under the pointer: the second click must not land on it.
-      await expect(now.undoDiscard(page, "Romeo discard")).toBeVisible();
-      expect(await settled(page)).toBe(200);
-      expect(sent.calls).toEqual(["POST /api/v1/occurrences/:id/discard"]);
-      expect((await (await page.request.get("/api/v1/now")).json()).due_today).toHaveLength(0);
-    });
+    signedIn(
+      "a double click on Discard discards once and leaves the task discarded, with its Undo key still offered",
+      async ({ page, context }) => {
+        await createTask(context.request, { title: "Romeo discard" });
+        await openNow(page);
+        const sent = writes(page);
+        const answer = answerOf(page, "discard");
+        await now.discard(page, "Romeo discard").dblclick();
+        expect((await answer).status()).toBe(200);
+        // The Undo key takes the Discard key's place under the pointer: the second click must not land on it.
+        await expect(now.undoDiscard(page, "Romeo discard")).toBeVisible();
+        expect(await settled(page)).toBe(200);
+        expect(sent.calls).toEqual(["POST /api/v1/occurrences/:id/discard"]);
+        expect((await (await page.request.get("/api/v1/now")).json()).due_today).toHaveLength(0);
+      },
+    );
 
     signedIn("a double click on Undo after a completion undoes once", async ({ page, context }) => {
       await createTask(context.request, { title: "Tango undo" });
@@ -144,35 +162,44 @@ for (const viewport of [phone, computer]) {
       expect(sent.calls).toEqual(["PUT /api/v1/tasks/:id"]);
     });
 
-    signedIn("Enter pressed twice in a field of the editor sends one save, and both presses reach the field", async ({ page, context }) => {
-      const task = await createTask(context.request, { title: "Yankee enter" });
-      await page.goto(`/tasks/${task.id}`);
-      await expect(editor.title(page)).toHaveValue("Yankee enter");
-      await editor.title(page).fill("Yankee enter edited");
-      await expect(editor.title(page)).toBeFocused();
-      const titleId = await editor.title(page).getAttribute("id");
-      // every Enter that reaches the page is recorded with its target, so that a press lost on the way, or sent elsewhere, cannot pass for one ignored
-      await page.evaluate(() => {
-        const log: string[] = [];
-        (window as unknown as { enters: string[] }).enters = log;
-        document.addEventListener("keydown", (event) => event.key === "Enter" && log.push((event.target as HTMLElement).id), true);
-      });
-      const hold = await holdRequests(page, "**/api/v1/tasks/*", "PUT");
-      const sent = writes(page);
-      await page.keyboard.press("Enter");
-      await hold.caught;
-      await page.keyboard.press("Enter");
-      await expect.poll(() => page.evaluate(() => (window as unknown as { enters: string[] }).enters)).toEqual([titleId, titleId]);
-      expect(await settled(page)).toBe(200);
-      expect(sent.calls).toEqual(["PUT /api/v1/tasks/:id"]);
-      expect(hold.held()).toBe(1);
-      const saved = answerOfSave(page, "PUT");
-      hold.release();
-      expect((await saved).status()).toBe(200);
-      await expect(page).toHaveURL(/\/now$/);
-      await expect(now.row(page, "Yankee enter edited")).toHaveCount(1);
-      expect(sent.calls).toEqual(["PUT /api/v1/tasks/:id"]);
-    });
+    signedIn(
+      "Enter pressed twice in a field of the editor sends one save, and both presses reach the field",
+      async ({ page, context }) => {
+        const task = await createTask(context.request, { title: "Yankee enter" });
+        await page.goto(`/tasks/${task.id}`);
+        await expect(editor.title(page)).toHaveValue("Yankee enter");
+        await editor.title(page).fill("Yankee enter edited");
+        await expect(editor.title(page)).toBeFocused();
+        const titleId = await editor.title(page).getAttribute("id");
+        // every Enter that reaches the page is recorded with its target, so that a press lost on the way, or sent elsewhere, cannot pass for one ignored
+        await page.evaluate(() => {
+          const log: string[] = [];
+          (window as unknown as { enters: string[] }).enters = log;
+          document.addEventListener(
+            "keydown",
+            (event) => event.key === "Enter" && log.push((event.target as HTMLElement).id),
+            true,
+          );
+        });
+        const hold = await holdRequests(page, "**/api/v1/tasks/*", "PUT");
+        const sent = writes(page);
+        await page.keyboard.press("Enter");
+        await hold.caught;
+        await page.keyboard.press("Enter");
+        await expect
+          .poll(() => page.evaluate(() => (window as unknown as { enters: string[] }).enters))
+          .toEqual([titleId, titleId]);
+        expect(await settled(page)).toBe(200);
+        expect(sent.calls).toEqual(["PUT /api/v1/tasks/:id"]);
+        expect(hold.held()).toBe(1);
+        const saved = answerOfSave(page, "PUT");
+        hold.release();
+        expect((await saved).status()).toBe(200);
+        await expect(page).toHaveURL(/\/now$/);
+        await expect(now.row(page, "Yankee enter edited")).toHaveCount(1);
+        expect(sent.calls).toEqual(["PUT /api/v1/tasks/:id"]);
+      },
+    );
 
     signedIn("a key still busy with an earlier request does nothing when pressed", async ({ page, context }) => {
       await createTask(context.request, { title: "Whiskey busy" });
@@ -191,10 +218,16 @@ for (const viewport of [phone, computer]) {
       await page.evaluate(() => {
         const log: string[] = [];
         (window as unknown as { clicks: string[] }).clicks = log;
-        document.addEventListener("click", (event) => log.push((event.target as HTMLElement).closest("button")?.getAttribute("aria-label") ?? ""), true);
+        document.addEventListener(
+          "click",
+          (event) => log.push((event.target as HTMLElement).closest("button")?.getAttribute("aria-label") ?? ""),
+          true,
+        );
       });
       await now.discard(page, "Whiskey busy").click({ force: true });
-      expect(await page.evaluate(() => (window as unknown as { clicks: string[] }).clicks)).toEqual(["Discard: Whiskey busy"]);
+      expect(await page.evaluate(() => (window as unknown as { clicks: string[] }).clicks)).toEqual([
+        "Discard: Whiskey busy",
+      ]);
       await expect(now.discard(page, "Whiskey busy")).toBeVisible();
       expect(await settled(page)).toBe(200);
       expect(sent.calls).toEqual(["POST /api/v1/occurrences/:id/complete"]);

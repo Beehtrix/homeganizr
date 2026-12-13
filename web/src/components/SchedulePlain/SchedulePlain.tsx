@@ -41,11 +41,18 @@ function Frame({ children, extra }: { children: ReactNode; extra?: ReactNode }) 
  */
 export function SchedulePlain({ schedule, taskId, missPolicy, timeOfDay, today, children }: SchedulePlainProps) {
   const preview = useSchedulePreview(schedule, taskId, missPolicy, timeOfDay, today);
-  return <SchedulePlainResult preview={preview} today={today}>{children}</SchedulePlainResult>;
+  return (
+    <SchedulePlainResult preview={preview} today={today}>
+      {children}
+    </SchedulePlainResult>
+  );
 }
 
 export function SchedulePlainResult({
-  preview: { data, error, isPending }, today, fieldRefusal, children,
+  preview: { data, error, isPending },
+  today,
+  fieldRefusal,
+  children,
 }: {
   preview: ReturnType<typeof useSchedulePreview>;
   today?: string;
@@ -64,7 +71,13 @@ export function SchedulePlainResult({
           <p className={styles.dim}>{t("schedulePlain.loading")}</p>
         ) : error ? (
           // The field's own note says it and is announced; the box repeats it, silently, so that it is not empty.
-          fieldRefusal ? <p className={styles.dim} aria-hidden="true">{problem}</p> : <p className={styles.problem}>{problem}</p>
+          fieldRefusal ? (
+            <p className={styles.dim} aria-hidden="true">
+              {problem}
+            </p>
+          ) : (
+            <p className={styles.problem}>{problem}</p>
+          )
         ) : data ? (
           <>
             <p className={styles.sentence}>{data.sentence}</p>
@@ -78,7 +91,9 @@ export function SchedulePlainResult({
           <ol className={styles.list}>
             {data.nextDates.map((day) => (
               <li key={day} className={styles.item} aria-current={day === today ? "date" : undefined}>
-                <span className={styles.weekday} aria-hidden="true">{format.weekdayShort(day)}</span>
+                <span className={styles.weekday} aria-hidden="true">
+                  {format.weekdayShort(day)}
+                </span>
                 <span>
                   <time dateTime={day}>
                     <span aria-hidden="true">{format.shortDayMonthYear(day)}</span>
@@ -90,7 +105,9 @@ export function SchedulePlainResult({
             ))}
           </ol>
           {data.kind === "afterCompletion" ? (
-            <p className={styles.more}>{data.nextDates.length < 3 ? t("schedulePlain.thenEnds") : t("schedulePlain.afterAssumption")}</p>
+            <p className={styles.more}>
+              {data.nextDates.length < 3 ? t("schedulePlain.thenEnds") : t("schedulePlain.afterAssumption")}
+            </p>
           ) : data.kind === "calendar" && data.nextDates.length < 3 ? (
             <p className={styles.more}>{t("schedulePlain.thenEnds")}</p>
           ) : null}
@@ -110,7 +127,15 @@ export function SchedulePlainResult({
  * The box while nothing can be asked yet: it says what is missing, in the same place as the answer would be, and
  * sends no request.
  */
-export function SchedulePlainWaiting({ sentence, dates, children }: { sentence: string; dates: string; children?: ReactNode }) {
+export function SchedulePlainWaiting({
+  sentence,
+  dates,
+  children,
+}: {
+  sentence: string;
+  dates: string;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   return (
     <Frame extra={children}>
@@ -132,7 +157,9 @@ export function SchedulePlainWaiting({ sentence, dates, children }: { sentence: 
 export function SchedulePlainHint({ hint, echo, children }: { hint: string; echo?: boolean; children?: ReactNode }) {
   return (
     <Frame extra={children}>
-      <p className={styles.dim} aria-hidden={echo ? "true" : undefined}>{hint}</p>
+      <p className={styles.dim} aria-hidden={echo ? "true" : undefined}>
+        {hint}
+      </p>
     </Frame>
   );
 }

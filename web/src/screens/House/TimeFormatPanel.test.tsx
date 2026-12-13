@@ -12,7 +12,12 @@ test("House shows the effective format and examples, and pressing a key twice sa
   server = mockSession(sam, { [patch]: () => new Promise<Response>((resolve) => (reply = resolve)) });
   renderApp("/house");
   const panel = await screen.findByRole("region", { name: "Time format" });
-  expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent).slice(-3)).toEqual(["Language", "Time format", "Agents"]);
+  expect(
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent)
+      .slice(-3),
+  ).toEqual(["Language", "Time format", "Agents"]);
   expect(within(panel).getByText("8:00 PM")).toBeVisible();
   expect(within(panel).getByText("20:00")).toBeVisible();
   expect(formatKey(12)).toBeChecked();
@@ -26,7 +31,9 @@ test("House shows the effective format and examples, and pressing a key twice sa
   await waitFor(() => expect(reply).toBeDefined());
   expect(server.bodies[patch]).toEqual([{ time_format: "h24" }]);
   expect(formatKey(12)).toBeChecked();
-  await act(async () => reply(json(200, { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } })));
+  await act(async () =>
+    reply(json(200, { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } })),
+  );
   await waitFor(() => expect(key).toBeChecked());
   expect(key).not.toHaveAttribute("aria-disabled");
 });
@@ -34,9 +41,10 @@ test("House shows the effective format and examples, and pressing a key twice sa
 test("a member can choose the effective default, and a refused change leaves it lit", async () => {
   const user = userEvent.setup();
   server = mockSession(sam, {
-    [patch]: () => server.bodies[patch].length === 1
-      ? json(422, { code: "invalid_time_format", message: "Choose a time format." })
-      : json(200, { ...sam, member: { ...sam.member, chosen_time_format: "h12" } }),
+    [patch]: () =>
+      server.bodies[patch].length === 1
+        ? json(422, { code: "invalid_time_format", message: "Choose a time format." })
+        : json(200, { ...sam, member: { ...sam.member, chosen_time_format: "h12" } }),
   });
   renderApp("/house");
   await screen.findByRole("region", { name: "Time format" });

@@ -6,7 +6,10 @@ import { json, mockSession, renderApp, sam } from "../test/server";
 
 // These tests do not depend on the real French and Spanish catalogues: for their duration the two languages hold
 // only the text below (English fills the rest), and the real catalogues are put back afterwards.
-const french = { shell: { nav: { now: "Maintenant", house: "Maison" } }, screens: { house: { title: "Maison", sub: "Membres et pièces." } } };
+const french = {
+  shell: { nav: { now: "Maintenant", house: "Maison" } },
+  screens: { house: { title: "Maison", sub: "Membres et pièces." } },
+};
 const spanish = { screens: { house: { title: "Casa" } } };
 let saved: { fr: object; es: object };
 

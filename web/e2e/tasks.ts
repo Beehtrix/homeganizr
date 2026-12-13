@@ -11,7 +11,16 @@ export type When = { mode: "scheduledDay"; date: string } | { mode: "deadline"; 
 export type NewTask = { title: string; notes?: string; when?: When; assigneeId?: string; roomId?: string };
 export type Created = { id: string; title: string };
 
-const zones = ["Europe/Paris", "America/New_York", "Asia/Tokyo", "Pacific/Auckland", "America/Los_Angeles", "Asia/Kolkata", "Africa/Johannesburg", "America/Sao_Paulo"];
+const zones = [
+  "Europe/Paris",
+  "America/New_York",
+  "Asia/Tokyo",
+  "Pacific/Auckland",
+  "America/Los_Angeles",
+  "Asia/Kolkata",
+  "Africa/Johannesburg",
+  "America/Sao_Paulo",
+];
 
 /**
  * A time zone in which it is now between 03:00 and 18:00, so that the household's day cannot turn over (midnight) while
@@ -19,7 +28,8 @@ const zones = ["Europe/Paris", "America/New_York", "Asia/Tokyo", "Pacific/Auckla
  * server's clock is not touched: the zone is chosen at run time instead.
  */
 export function calmTimeZone(at = new Date()): string {
-  const hourIn = (zone: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(at));
+  const hourIn = (zone: string) =>
+    Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(at));
   const zone = zones.find((candidate) => hourIn(candidate) >= 3 && hourIn(candidate) <= 18);
   if (!zone) throw new Error("no calm time zone found");
   return zone;
@@ -53,7 +63,9 @@ const local = (day: string) => {
   return new Date(year, month - 1, date);
 };
 const parts = (day: string, options: Intl.DateTimeFormatOptions) =>
-  Object.fromEntries(new Intl.DateTimeFormat("en-US", options).formatToParts(local(day)).map((part) => [part.type, part.value]));
+  Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", options).formatToParts(local(day)).map((part) => [part.type, part.value]),
+  );
 
 /** "Thu 31 Dec", or "Fri 1 Jan 2027" when the day is not in the year of `today` (the household's day): how the app writes a day on a task's line, in English. */
 export function shortDay(day: string, today: string): string {
@@ -86,12 +98,21 @@ export async function createTask(request: APIRequestContext, task: NewTask): Pro
 export type Interval = { every: number; unit: "days" | "weeks" | "months" | "years" };
 
 /** A task that repeats after completion, made through the API. `firstDue` starts as the household's day. */
-export async function createRepeating(request: APIRequestContext, task: { title: string; every?: number; unit?: Interval["unit"]; firstDue?: string; end?: string }): Promise<Created> {
+export async function createRepeating(
+  request: APIRequestContext,
+  task: { title: string; every?: number; unit?: Interval["unit"]; firstDue?: string; end?: string },
+): Promise<Created> {
   const today = await householdToday(request);
   const response = await request.post("/api/v1/tasks", {
     data: {
       title: task.title,
-      schedule: { kind: "afterCompletion", every: task.every ?? 1, unit: task.unit ?? "months", firstDue: task.firstDue ?? today, ...(task.end ? { end: task.end } : {}) },
+      schedule: {
+        kind: "afterCompletion",
+        every: task.every ?? 1,
+        unit: task.unit ?? "months",
+        firstDue: task.firstDue ?? today,
+        ...(task.end ? { end: task.end } : {}),
+      },
     },
   });
   expect(response.status(), await response.text()).toBe(201);
@@ -103,7 +124,9 @@ export function addMonths(day: string, months: number): string {
   const [year, month, date] = day.split("-").map(Number);
   const first = new Date(Date.UTC(year, month - 1 + months, 1));
   const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date, last))).toISOString().slice(0, 10);
+  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date, last)))
+    .toISOString()
+    .slice(0, 10);
 }
 
 export async function createRoom(request: APIRequestContext, name: string): Promise<{ id: string; name: string }> {
@@ -121,7 +144,8 @@ export async function createRoom(request: APIRequestContext, name: string): Prom
 export function inScratchDatabase(statements: (database: string) => string): string {
   const migrate = process.env.HOMEGANIZR_MIGRATE_DATABASE_URL;
   const application = process.env.HOMEGANIZR_DATABASE_URL;
-  if (!migrate || !application) throw new Error("the scratch database is not set: run the specs through `mise run e2e`");
+  if (!migrate || !application)
+    throw new Error("the scratch database is not set: run the specs through `mise run e2e`");
   const database = new URL(migrate).pathname.slice(1);
   const served = new URL(application).pathname.slice(1);
   const development = process.env.POSTGRES_DB ?? "homeganizr";
@@ -129,20 +153,37 @@ export function inScratchDatabase(statements: (database: string) => string): str
     throw new Error(`refusing to write to ${database}: it is not this run's scratch database`);
   }
   // the database is in the Compose PostgreSQL this helper writes to: both URLs point at the port Compose publishes for it
-  const published = spawnSync("docker", ["compose", "port", "postgres", "5432"], { cwd: new URL("../../", import.meta.url).pathname, encoding: "utf8" });
+  const published = spawnSync("docker", ["compose", "port", "postgres", "5432"], {
+    cwd: new URL("../../", import.meta.url).pathname,
+    encoding: "utf8",
+  });
   const port = /:(\d+)\s*$/.exec(published.stdout.trim())?.[1];
   for (const url of [migrate, application]) {
     const target = new URL(url);
     if (!port || target.port !== port || !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)) {
-      throw new Error(`refusing to write: ${target.host} is not this checkout's Compose PostgreSQL (port ${port ?? "unknown"})`);
+      throw new Error(
+        `refusing to write: ${target.host} is not this checkout's Compose PostgreSQL (port ${port ?? "unknown"})`,
+      );
     }
   }
   const sql = statements(database);
-  const result = spawnSync("docker", ["compose", "exec", "-T", "postgres", "sh", "-c", `psql -v ON_ERROR_STOP=1 -q --username "$POSTGRES_USER" --dbname ${database}`], {
-    cwd: new URL("../../", import.meta.url).pathname,
-    input: sql,
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    "docker",
+    [
+      "compose",
+      "exec",
+      "-T",
+      "postgres",
+      "sh",
+      "-c",
+      `psql -v ON_ERROR_STOP=1 -q --username "$POSTGRES_USER" --dbname ${database}`,
+    ],
+    {
+      cwd: new URL("../../", import.meta.url).pathname,
+      input: sql,
+      encoding: "utf8",
+    },
+  );
   if (result.status !== 0) throw new Error(`the scratch database refused the change: ${result.stderr}`);
   return result.stdout;
 }
@@ -165,7 +206,8 @@ export async function letDaysPass(request: APIRequestContext, taskId: string, da
   expect(me.status()).toBe(200);
   const household = ((await me.json()) as { household: { id: string } }).household.id;
   if (!/^[0-9a-f-]{36}$/.test(household)) throw new Error("not a household id");
-  inScratchDatabase((database) => `BEGIN;
+  inScratchDatabase(
+    (database) => `BEGIN;
 DO $$
 DECLARE changed integer;
 BEGIN
@@ -178,11 +220,13 @@ BEGIN
   IF changed <> 1 THEN RAISE EXCEPTION 'expected one open occurrence, changed %', changed; END IF;
 END $$;
 COMMIT;
-`);
+`,
+  );
 }
 
 /** Whole days from `from` to `to` (both "YYYY-MM-DD"). */
-export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+export const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** Signs an existing member in, in another browser context's page. */
 export async function signInAs(page: Page, member: Member) {
@@ -199,7 +243,9 @@ export function writes(page: Page) {
     const path = new URL(request.url()).pathname;
     // the plain-words preview is a read, sent while typing
     if (request.method() === "GET" || !path.startsWith("/api/v1/") || path.endsWith("/schedule/preview")) return;
-    calls.push(`${request.method()} ${path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id")}`);
+    calls.push(
+      `${request.method()} ${path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id")}`,
+    );
   });
   return {
     calls,
@@ -268,7 +314,8 @@ export function observeLive(page: Page) {
     count: (type: string) => types.filter((one) => one === type).length,
     /** A socket that is still open has greeted: the page now showing is subscribed to what follows (an earlier document's socket does not count). */
     connected: () => expect.poll(() => sockets.some((one) => one.greeted && !one.closed)).toBe(true),
-    received: (type: string, times: number) => expect.poll(() => types.filter((one) => one === type).length).toBeGreaterThanOrEqual(times),
+    received: (type: string, times: number) =>
+      expect.poll(() => types.filter((one) => one === type).length).toBeGreaterThanOrEqual(times),
   };
 }
 
@@ -278,9 +325,15 @@ export const settled = (page: Page) => page.evaluate(() => fetch("/api/v1/me").t
 const occurrence = (action: string) => (response: { url: () => string; request: () => { method: () => string } }) =>
   response.request().method() === "POST" && new URL(response.url()).pathname.endsWith(`/${action}`);
 /** Waits, from now on, for the answer to the next complete, discard or undo (start it before the press). */
-export const answerOf = (page: Page, action: "complete" | "discard" | "undo") => page.waitForResponse(occurrence(action));
+export const answerOf = (page: Page, action: "complete" | "discard" | "undo") =>
+  page.waitForResponse(occurrence(action));
 export const answerOfSave = (page: Page, method: "POST" | "PUT") =>
-  page.waitForResponse((response) => response.request().method() === method && new URL(response.url()).pathname.startsWith("/api/v1/tasks") && !response.url().includes("preview"));
+  page.waitForResponse(
+    (response) =>
+      response.request().method() === method &&
+      new URL(response.url()).pathname.startsWith("/api/v1/tasks") &&
+      !response.url().includes("preview"),
+  );
 
 /** The editor's fields, by their labels. */
 export const editor = {
@@ -295,14 +348,19 @@ export const editor = {
   // "First due" is also a key of the Count from choice: only the date field is a textbox
   firstDue: (page: Page) => page.getByRole("textbox", { name: "First due" }),
   lastDone: (page: Page) => page.getByRole("textbox", { name: "Last done" }),
-  countFrom: (page: Page, name: "First due" | "Last done") => page.locator("label").filter({ has: page.getByRole("radio", { name, exact: true }) }),
+  countFrom: (page: Page, name: "First due" | "Last done") =>
+    page.locator("label").filter({ has: page.getByRole("radio", { name, exact: true }) }),
   doneBefore: (page: Page) => page.getByRole("region", { name: "Done before" }),
   endSwitch: (page: Page) => page.getByRole("switch", { name: "Ends on a date" }),
   endDate: (page: Page) => page.getByLabel("End date"),
   /** The "In plain words" box beside (or below) the form. */
   plainWords: (page: Page) => page.locator("aside"),
   /** A choice of the keys (the date kind, the person): pressed by its label, as a finger does. */
-  choose: (page: Page, name: string) => page.locator("label").filter({ has: page.getByRole("radio", { name, exact: true }) }).click(),
+  choose: (page: Page, name: string) =>
+    page
+      .locator("label")
+      .filter({ has: page.getByRole("radio", { name, exact: true }) })
+      .click(),
 };
 
 /** Opens Now and waits for its heading. */
@@ -313,11 +371,14 @@ export async function openNow(page: Page) {
 }
 
 /** Titles of the rows of a section, top to bottom. */
-export const titles = (page: Page, name: "Today" | "Still open" | "Any time") => now.section(page, name).locator("li[data-row-id] a");
+export const titles = (page: Page, name: "Today" | "Still open" | "Any time") =>
+  now.section(page, name).locator("li[data-row-id] a");
 
 /** A day in the same calendar year as `today` that is not today, and how to put a task on it. */
 export function sameYearDay(today: string): { day: string; passed: boolean } {
-  return today.slice(5) === "01-01" ? { day: addDays(today, 1), passed: false } : { day: addDays(today, -1), passed: true };
+  return today.slice(5) === "01-01"
+    ? { day: addDays(today, 1), passed: false }
+    : { day: addDays(today, -1), passed: true };
 }
 
 /** The id of a task's open occurrence, on Now or (when it is due later) on Upcoming. */

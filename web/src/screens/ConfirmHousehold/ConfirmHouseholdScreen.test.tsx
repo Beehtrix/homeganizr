@@ -11,7 +11,10 @@ import { json, mockSession, notSignedIn, renderApp, sam } from "../../test/serve
 const endpoint = "POST /api/v1/household-confirmations/confirm";
 const link = "/confirm#token=email-token";
 const password = " correct horse ";
-const mismatch = { code: "confirmation_password_mismatch", message: "Use the password you chose when you filled out the household form." };
+const mismatch = {
+  code: "confirmation_password_mismatch",
+  message: "Use the password you chose when you filled out the household form.",
+};
 const confirm = () => screen.getByRole("button", { name: "Confirm email" });
 let server: ReturnType<typeof mockSession>;
 
@@ -36,7 +39,9 @@ test("a link is stripped by replacement in StrictMode and submits secrets only i
   render(
     <StrictMode>
       <QueryClientProvider client={client}>
-        <BrowserRouter><App /></BrowserRouter>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,
   );
@@ -53,8 +58,20 @@ test("a link is stripped by replacement in StrictMode and submits secrets only i
   expect(requestUrl).toBe(`${window.location.origin}/api/v1/household-confirmations/confirm`);
   expect(server.bodies[endpoint]).toEqual([{ token: "email-token", password }]);
   expect(JSON.stringify(window.history.state)).not.toContain("email-token");
-  expect(JSON.stringify(client.getQueryCache().getAll().map(({ state }) => state.data))).not.toContain("email-token");
-  expect(client.getMutationCache().getAll().map(({ state }) => state.variables)).toEqual([undefined]);
+  expect(
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    ),
+  ).not.toContain("email-token");
+  expect(
+    client
+      .getMutationCache()
+      .getAll()
+      .map(({ state }) => state.variables),
+  ).toEqual([undefined]);
   for (const storage of [localStorage, sessionStorage]) {
     expect(JSON.stringify(storage)).not.toContain("email-token");
     expect(JSON.stringify(storage)).not.toContain(password);
@@ -69,13 +86,17 @@ test("same-tab email fragments get separate scrubbed entries and Back restores o
   render(
     <StrictMode>
       <QueryClientProvider client={client}>
-        <BrowserRouter><App /></BrowserRouter>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,
   );
   await screen.findByLabelText("Password");
   const firstEntry = window.history.state;
-  act(() => { window.location.hash = "token=second-email-token"; });
+  act(() => {
+    window.location.hash = "token=second-email-token";
+  });
   await waitFor(() => expect(window.location.hash).toBe(""));
   expect(window.history.state).not.toEqual(firstEntry);
   expect(JSON.stringify(window.history.state)).not.toContain("second-email-token");
@@ -91,7 +112,10 @@ test("same-tab email fragments get separate scrubbed entries and Back restores o
   await user.type(await screen.findByLabelText("Password"), password);
   await user.click(confirm());
   await screen.findByText(mismatch.message);
-  expect(server.bodies[endpoint]).toEqual([{ token: "second-email-token", password }, { token: "email-token", password }]);
+  expect(server.bodies[endpoint]).toEqual([
+    { token: "second-email-token", password },
+    { token: "email-token", password },
+  ]);
 });
 
 test("confirmation keeps a password over 256 code points visible to edit and marks the field", async () => {
@@ -117,16 +141,20 @@ test("a cross-tab conflict opens the current account and the original email link
   let accountCheckFails = false;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   server = mockSession(null, {
-    "GET /api/v1/me": () => accountCheckFails
-      ? json(503, { code: "unavailable", message: "Try again." })
-      : signedInElsewhere ? json(200, sam) : notSignedIn(),
+    "GET /api/v1/me": () =>
+      accountCheckFails
+        ? json(503, { code: "unavailable", message: "Try again." })
+        : signedInElsewhere
+          ? json(200, sam)
+          : notSignedIn(),
     "DELETE /api/v1/session": () => {
       signedInElsewhere = false;
       return new Response(null, { status: 204 });
     },
-    [endpoint]: () => signedInElsewhere
-      ? json(409, { code: "confirmation_already_signed_in", message: sam.member.email })
-      : json(201, owner),
+    [endpoint]: () =>
+      signedInElsewhere
+        ? json(409, { code: "confirmation_already_signed_in", message: sam.member.email })
+        : json(201, owner),
   });
   const { client, navigate } = renderApp(link);
   await user.type(await screen.findByLabelText("Password"), password);
@@ -138,7 +166,9 @@ test("a cross-tab conflict opens the current account and the original email link
   const openAccount = screen.getByRole("button", { name: "Open signed-in account" });
   accountCheckFails = true;
   await user.click(openAccount);
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server to check who is signed in."));
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server to check who is signed in."),
+  );
   expect(client.getQueryData(sessionKeys.me)).toBeNull();
   accountCheckFails = false;
   act(() => {
@@ -156,7 +186,10 @@ test("a cross-tab conflict opens the current account and the original email link
   await user.click(confirm());
   await screen.findByRole("heading", { name: "Now" });
   expect(client.getQueryData(sessionKeys.me)).toEqual(owner);
-  expect(server.bodies[endpoint]).toEqual([{ token: "email-token", password }, { token: "email-token", password }]);
+  expect(server.bodies[endpoint]).toEqual([
+    { token: "email-token", password },
+    { token: "email-token", password },
+  ]);
 });
 
 test("a wrong password leaves the form usable and only one request is sent for consecutive submits", async () => {
@@ -167,7 +200,7 @@ test("a wrong password leaves the form usable and only one request is sent for c
   let attempts = 0;
   server = mockSession(null, { [endpoint]: () => (++attempts === 1 ? first : json(201, sam)) });
   const { client } = renderApp(link);
-  const field = await screen.findByLabelText("Password") as HTMLInputElement;
+  const field = (await screen.findByLabelText("Password")) as HTMLInputElement;
   await user.type(field, "wrong password");
   const button = confirm();
   act(() => {
@@ -176,7 +209,12 @@ test("a wrong password leaves the form usable and only one request is sent for c
   });
   await waitFor(() => expect(confirm()).toHaveAttribute("aria-disabled", "true"));
   await waitFor(() => expect(attempts).toBe(1));
-  expect(client.getMutationCache().getAll().map(({ state }) => state.variables)).toEqual([undefined]);
+  expect(
+    client
+      .getMutationCache()
+      .getAll()
+      .map(({ state }) => state.variables),
+  ).toEqual([undefined]);
   refuse(json(422, { code: "confirmation_password_mismatch", message }));
   expect(await screen.findByText(message)).toBeInTheDocument();
   expect(field).toHaveFocus();
@@ -186,7 +224,10 @@ test("a wrong password leaves the form usable and only one request is sent for c
   await user.type(field, password);
   await user.click(confirm());
   await screen.findByRole("heading", { name: "Now" });
-  expect(server.bodies[endpoint]).toEqual([{ token: "email-token", password: "wrong password" }, { token: "email-token", password }]);
+  expect(server.bodies[endpoint]).toEqual([
+    { token: "email-token", password: "wrong password" },
+    { token: "email-token", password },
+  ]);
 });
 
 test.each(["missing", "replayed"])("a %s link shows the same recovery screen", async (kind) => {
@@ -208,53 +249,58 @@ test.each(["missing", "replayed"])("a %s link shows the same recovery screen", a
   expect(screen.getByLabelText("Password")).toHaveValue("");
 });
 
-test.each(["before", "after"])("a session read finishing %s a 410 requires an explicit account choice", async (order) => {
-  const user = userEvent.setup();
-  const recoveryHeading = { name: "This link can’t be used" };
-  const accountLink = { name: "Open signed-in account" };
-  let rejectLink!: (response: Response) => void;
-  const pending = new Promise<Response>((resolve) => { rejectLink = resolve; });
-  let signedInElsewhere = false;
-  server = mockSession(null, {
-    "GET /api/v1/me": () => signedInElsewhere ? json(200, sam) : notSignedIn(),
-    [endpoint]: () => pending,
-  });
-  const { client, location, back } = renderApp(link);
-  await user.type(await screen.findByLabelText("Password"), password);
-  await user.click(confirm());
-  await waitFor(() => expect(server.requests).toContain(endpoint));
+test.each(["before", "after"])(
+  "a session read finishing %s a 410 requires an explicit account choice",
+  async (order) => {
+    const user = userEvent.setup();
+    const recoveryHeading = { name: "This link can’t be used" };
+    const accountLink = { name: "Open signed-in account" };
+    let rejectLink!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      rejectLink = resolve;
+    });
+    let signedInElsewhere = false;
+    server = mockSession(null, {
+      "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : notSignedIn()),
+      [endpoint]: () => pending,
+    });
+    const { client, location, back } = renderApp(link);
+    await user.type(await screen.findByLabelText("Password"), password);
+    await user.click(confirm());
+    await waitFor(() => expect(server.requests).toContain(endpoint));
 
-  signedInElsewhere = true;
-  async function readSession() {
-    await act(() => client.refetchQueries({ queryKey: sessionKeys.me }));
-    expect(client.getQueryData(sessionKeys.me)).toEqual(sam);
-  }
+    signedInElsewhere = true;
+    async function readSession() {
+      await act(() => client.refetchQueries({ queryKey: sessionKeys.me }));
+      expect(client.getQueryData(sessionKeys.me)).toEqual(sam);
+    }
 
-  if (order === "before") {
-    await readSession();
-    expect(confirm()).toHaveAttribute("aria-disabled", "true");
-  }
-  rejectLink(json(410, { code: "confirmation_link_unusable", message: "The link cannot be used." }));
-  expect(await screen.findByRole("heading", recoveryHeading)).toHaveFocus();
-  if (order === "after") {
-    expect(screen.getByRole("link", { name: "Send a new link" })).toBeVisible();
-    await readSession();
-  }
+    if (order === "before") {
+      await readSession();
+      expect(confirm()).toHaveAttribute("aria-disabled", "true");
+    }
+    rejectLink(json(410, { code: "confirmation_link_unusable", message: "The link cannot be used." }));
+    expect(await screen.findByRole("heading", recoveryHeading)).toHaveFocus();
+    if (order === "after") {
+      expect(screen.getByRole("link", { name: "Send a new link" })).toBeVisible();
+      await readSession();
+    }
 
-  const openAccount = await screen.findByRole("link", accountLink);
-  expect(location()).toBe("/confirm");
-  expect(screen.getByRole("heading", recoveryHeading)).toHaveFocus();
-  expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-  expect(screen.queryByText(/reopen the same link/i)).not.toBeInTheDocument();
-  await user.click(openAccount);
-  await screen.findByRole("heading", { name: "Now" });
+    const openAccount = await screen.findByRole("link", accountLink);
+    expect(location()).toBe("/confirm");
+    expect(screen.getByRole("heading", recoveryHeading)).toHaveFocus();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByText(/reopen the same link/i)).not.toBeInTheDocument();
+    await user.click(openAccount);
+    await screen.findByRole("heading", { name: "Now" });
 
-  act(() => void back());
-  expect(await screen.findByRole("link", accountLink)).toBeVisible();
-  expect(location()).toBe("/confirm");
-  expect(screen.getByRole("heading", recoveryHeading)).toHaveFocus();
-  expect(server.requests.filter((request) => request === endpoint)).toHaveLength(1);
-});
+    act(() => void back());
+    expect(await screen.findByRole("link", accountLink)).toBeVisible();
+    expect(location()).toBe("/confirm");
+    expect(screen.getByRole("heading", recoveryHeading)).toHaveFocus();
+    expect(server.requests.filter((request) => request === endpoint)).toHaveLength(1);
+  },
+);
 
 test("opening the link while signed in keeps the existing member session", async () => {
   const user = userEvent.setup();
@@ -272,7 +318,7 @@ test("opening the link while signed in keeps the existing member session", async
 test("a later session read replaces the idle password form with the signed-in notice", async () => {
   let signedInElsewhere = false;
   server = mockSession(null, {
-    "GET /api/v1/me": () => signedInElsewhere ? json(200, sam) : notSignedIn(),
+    "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : notSignedIn()),
   });
   const { client } = renderApp(link);
   await screen.findByLabelText("Password");

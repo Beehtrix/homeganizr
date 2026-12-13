@@ -15,7 +15,13 @@ import { addDays, dayOfMonth, weeksAfter } from "../../lib/days";
 import { useSingleShot } from "../../lib/useSingleShot";
 import { useMe } from "../../session/queries";
 import { PageHead } from "../../shell/PageHead";
-import { upcomingKey, useBusyOccurrences, useUpcoming, type ActionableEntry, type UpcomingEntry } from "../../tasks/queries";
+import {
+  upcomingKey,
+  useBusyOccurrences,
+  useUpcoming,
+  type ActionableEntry,
+  type UpcomingEntry,
+} from "../../tasks/queries";
 import { useScheduleWords } from "../../tasks/useScheduleWords";
 import { useFocusRescue } from "../Now/useFocusRescue";
 import { useReadFailure, useRowFeedback } from "../Now/useRowFeedback";
@@ -28,7 +34,8 @@ const nowPath = "/now";
 const calendarPath = "M1 2h14v13H1zM3 6v7h10V6zM4 0h2v3H4zM10 0h2v3h-2z";
 const noGroups: readonly string[] = [];
 
-const isActionable = (entry: UpcomingEntry): entry is ActionableEntry => entry.actionable && entry.occurrence_id !== undefined;
+const isActionable = (entry: UpcomingEntry): entry is ActionableEntry =>
+  entry.actionable && entry.occurrence_id !== undefined;
 
 /**
  * The row's name in the page (`data-row-id`): its name on its date (see `nameRows`: a row keeps it while it is the same
@@ -36,7 +43,8 @@ const isActionable = (entry: UpcomingEntry): entry is ActionableEntry => entry.a
  */
 const rowIdOf = (date: string, key: string) => `${date}/${key}`;
 
-const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () =>
+  typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Upcoming: what is planned for the next five weeks, grouped by date, in the server's dates and the server's order. The
@@ -63,25 +71,39 @@ export function UpcomingScreen() {
 
   const data = upcoming.data;
   const today = data?.today;
-  const lists = useMemo(() => (data ? Object.fromEntries(data.days.map((day) => [day.date, day.entries])) : undefined), [data]);
+  const lists = useMemo(
+    () => (data ? Object.fromEntries(data.days.map((day) => [day.date, day.entries])) : undefined),
+    [data],
+  );
   const named = useRef<(date: string, occurrenceId: string) => string | undefined>(() => undefined);
   // Where the undo window finds a row waiting out its window, to focus its Undo: the name its occurrence was drawn with.
-  const pendingRowId = (entry: ActionableEntry, date: string) => rowIdOf(date, named.current(date, entry.occurrence_id) ?? entry.task_id);
-  const rows = useUndoWindow<UpcomingEntry, string>(lists, noGroups, upcomingKey, "upcoming", {
-    onActed: (id, kind, title) =>
-      announce(id, kind === "done" ? t("screens.now.doneAnnounce", { title }) : t("screens.now.discardedAnnounce", { title })),
-    onNext: (id, nextDate) => {
-      if (announcedRef.current !== id) return;
-      add(t("screens.now.nextOne", { date: format.shortDay(nextDate, today) }));
+  const pendingRowId = (entry: ActionableEntry, date: string) =>
+    rowIdOf(date, named.current(date, entry.occurrence_id) ?? entry.task_id);
+  const rows = useUndoWindow<UpcomingEntry, string>(
+    lists,
+    noGroups,
+    upcomingKey,
+    "upcoming",
+    {
+      onActed: (id, kind, title) =>
+        announce(
+          id,
+          kind === "done" ? t("screens.now.doneAnnounce", { title }) : t("screens.now.discardedAnnounce", { title }),
+        ),
+      onNext: (id, nextDate) => {
+        if (announcedRef.current !== id) return;
+        add(t("screens.now.nextOne", { date: format.shortDay(nextDate, today) }));
+      },
+      onBack: (id, title) => announce(id, t("screens.now.backAnnounce", { title })),
+      onLeft: (id) => {
+        if (announcedRef.current !== id) return;
+        announcedRef.current = null;
+        clear();
+      },
+      onNote: setNote,
     },
-    onBack: (id, title) => announce(id, t("screens.now.backAnnounce", { title })),
-    onLeft: (id) => {
-      if (announcedRef.current !== id) return;
-      announcedRef.current = null;
-      clear();
-    },
-    onNote: setNote,
-  }, pendingRowId);
+    pendingRowId,
+  );
   const { names, occurrenceName } = useRowNames(rows.items);
   useEffect(() => {
     named.current = occurrenceName;
@@ -92,7 +114,9 @@ export function UpcomingScreen() {
   // Under the filter: a date with nothing that matches is not listed, and is not a key of the calendar. A row waiting out
   // its Undo stays whatever the filter says, so that Undo is there until it ends.
   const shown = (date: string) =>
-    rows.items[date]!.map((item, at) => ({ item, key: names[date]![at]! })).filter(({ item }) => item.pending || filters.matches(item.entry));
+    rows.items[date]!.map((item, at) => ({ item, key: names[date]![at]! })).filter(
+      ({ item }) => item.pending || filters.matches(item.entry),
+    );
   const planned = Object.keys(rows.items).filter((date) => rows.items[date]!.length > 0);
   const dates = planned.filter((date) => shown(date).length > 0).sort();
 
@@ -133,14 +157,20 @@ export function UpcomingScreen() {
         rowId={rowIdOf(date, key)}
         compact
         title={entry.title}
-        time={entry.time_of_day && timeFormat ? { value: entry.time_of_day, label: format.time(entry.time_of_day, timeFormat) } : undefined}
+        time={
+          entry.time_of_day && timeFormat
+            ? { value: entry.time_of_day, label: format.time(entry.time_of_day, timeFormat) }
+            : undefined
+        }
         href={`/tasks/${entry.task_id}`}
         linkState={editorLink}
         meta={metaOf(entry)}
         chips={
           entry.assignee || entry.room ? (
             <>
-              {entry.assignee ? <Chip variant="person" name={entry.assignee.name} color={entry.assignee.colour} /> : null}
+              {entry.assignee ? (
+                <Chip variant="person" name={entry.assignee.name} color={entry.assignee.colour} />
+              ) : null}
               {entry.room ? <Chip variant="room" name={entry.room.name} /> : null}
             </>
           ) : undefined
@@ -163,8 +193,16 @@ export function UpcomingScreen() {
           pending && id ? (
             <UndoRow
               kind={pending.kind}
-              name={pending.kind === "done" ? t("undo.nameDone", { title: entry.title }) : t("undo.nameDiscarded", { title: entry.title })}
-              next={pending.nextDate ? t("screens.now.nextOne", { date: format.shortDay(pending.nextDate, today) }) : undefined}
+              name={
+                pending.kind === "done"
+                  ? t("undo.nameDone", { title: entry.title })
+                  : t("undo.nameDiscarded", { title: entry.title })
+              }
+              next={
+                pending.nextDate
+                  ? t("screens.now.nextOne", { date: format.shortDay(pending.nextDate, today) })
+                  : undefined
+              }
               onUndo={() => rows.undo(id)}
             />
           ) : null
@@ -187,11 +225,20 @@ export function UpcomingScreen() {
           </span>
           <span>
             {/* Named by its date too: "Saturday" alone would not tell two Saturdays apart, when jumped to or listed. */}
-            <Heading look="h3" as="h2" id={headingId(date)} aria-labelledby={`${headingId(date)} ${subId(date)}`} className={styles.title} tabIndex={-1}>
+            <Heading
+              look="h3"
+              as="h2"
+              id={headingId(date)}
+              aria-labelledby={`${headingId(date)} ${subId(date)}`}
+              className={styles.title}
+              tabIndex={-1}
+            >
               {tomorrow ? t("screens.upcoming.tomorrow") : format.weekdayOfDay(date)}
             </Heading>
             <Label id={subId(date)} className={styles.sub}>
-              {tomorrow || !away ? format.weekdayDayMonth(date, today) : t("screens.upcoming.dayAway", { date: format.dayMonth(date, today), away })}
+              {tomorrow || !away
+                ? format.weekdayDayMonth(date, today)
+                : t("screens.upcoming.dayAway", { date: format.dayMonth(date, today), away })}
             </Label>
           </span>
         </div>
@@ -203,7 +250,10 @@ export function UpcomingScreen() {
   function jump(date: string) {
     const heading = document.getElementById(headingId(date));
     if (!heading) return;
-    (heading.closest("section") ?? heading).scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    (heading.closest("section") ?? heading).scrollIntoView?.({
+      block: "start",
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
     heading.focus({ preventScroll: true });
   }
 
@@ -232,10 +282,14 @@ export function UpcomingScreen() {
       <div ref={area}>
         {region}
         {filters.region}
-        <div className={styles.notes} role="status" aria-live="polite">{noteText ? <p className={styles.note}>{noteText}</p> : null}</div>
+        <div className={styles.notes} role="status" aria-live="polite">
+          {noteText ? <p className={styles.note}>{noteText}</p> : null}
+        </div>
 
         {upcoming.isPending ? <p className={styles.hint}>{t("screens.upcoming.loading")}</p> : null}
-        {upcoming.isError && !data ? <EmptyState title={readMessage ?? t("screens.upcoming.loadFailed")} action={tryAgain} /> : null}
+        {upcoming.isError && !data ? (
+          <EmptyState title={readMessage ?? t("screens.upcoming.loadFailed")} action={tryAgain} />
+        ) : null}
         {/* A refresh the server refused (while the list is being brought up to date): the list stays, and the reason is said. */}
         {upcoming.isError && data ? (
           <div className={styles.note} role="status">
@@ -248,14 +302,20 @@ export function UpcomingScreen() {
           <div className={styles.upc}>
             <aside className={styles.aside} aria-label={t("screens.upcoming.asideLabel")}>
               <FilterPanel
-                    stacked
+                stacked
                 label={t("filters.labelUpcoming")}
                 filter={filters.filter}
                 others={filters.others}
                 rooms={filters.rooms}
                 onChange={filters.choose}
               />
-              <UpcomingCalendar today={today} to={data.to} planned={new Set(dates)} onJump={jump} todayTo={pathWithFilter(nowPath, filters.params)} />
+              <UpcomingCalendar
+                today={today}
+                to={data.to}
+                planned={new Set(dates)}
+                onJump={jump}
+                todayTo={pathWithFilter(nowPath, filters.params)}
+              />
             </aside>
             <div className={styles.listArea}>
               {dates.length ? (

@@ -1,17 +1,59 @@
-.back { margin-bottom: 18px; padding-right: var(--depth-sm); }
+.back {
+  margin-bottom: 18px;
+  padding-right: var(--depth-sm);
+}
 
 /* The panels count themselves: 01, 02, 03 (see Panel.module.css). */
-.editor { display: grid; gap: 18px; counter-reset: panel; }
+.editor {
+  display: grid;
+  gap: 18px;
+  counter-reset: panel;
+}
 /* Leave room for the policy panel's number when it is absent on an existing undated task. */
-.withoutPolicy > section:nth-of-type(3) { counter-increment: panel; }
-.body { display: grid; gap: 18px; }
-.fields { display: grid; gap: 18px; }
-.cols { display: grid; gap: 18px; }
-.field { display: grid; align-content: start; gap: 6px; min-width: 0; }
-.fieldLabel { font-weight: 700; font-size: 0.9375rem; }
-.rule { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 10px; font-weight: 700; }
-.timeRule { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
-.sub { display: grid; gap: var(--space-4); padding-top: 18px; border-top: 2px dashed var(--border-line); }
+.withoutPolicy > section:nth-of-type(3) {
+  counter-increment: panel;
+}
+.body {
+  display: grid;
+  gap: 18px;
+}
+.fields {
+  display: grid;
+  gap: 18px;
+}
+.cols {
+  display: grid;
+  gap: 18px;
+}
+.field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.fieldLabel {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 10px;
+  font-weight: 700;
+}
+.timeRule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.sub {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: 18px;
+  border-top: 2px dashed var(--border-line);
+}
 
 .note {
   margin: 0;
@@ -22,18 +64,45 @@
   background: var(--surface-well);
   color: var(--text-strong);
 }
-.hint { color: var(--text-dim); }
-.policyHint { margin: 0; font-size: var(--fs-small); color: var(--text-dim); }
+.hint {
+  color: var(--text-dim);
+}
+.policyHint {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
 /*
  * An empty note takes no room: the live region stays in the page (so a reader is listening when it fills), but out of
  * the grid's flow, so it makes no track and no gap. It joins the flow when it has something to say.
  */
-.noteSlot:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.noteSlot:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 
-.side { display: grid; gap: 26px; min-width: 0; }
-.facts { display: grid; gap: 10px; }
-.fact { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
-.fact > * { min-width: 0; }
+.side {
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+}
+.facts {
+  display: grid;
+  gap: 10px;
+}
+.fact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.fact > * {
+  min-width: 0;
+}
 
 /* On the phone the keys are fixed to the foot of the screen, as in the mockup. */
 .actions {
@@ -49,20 +118,50 @@
   border-top: 2px solid var(--border-line);
   background: var(--surface-card);
 }
-.saveKey { flex: 1 1 auto; }
+.saveKey {
+  flex: 1 1 auto;
+}
 
-.gone { margin-top: var(--space-2); }
+.gone {
+  margin-top: var(--space-2);
+}
 
 /* Pause or delete: the switch with its hint, and the delete key with its line. */
-.life { display: grid; gap: 18px; }
-.lifeRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
-.lifeRow > p { flex: 1 1 220px; min-width: 0; }
-.lifeRow > :global(div[role="status"]) { flex-basis: 100%; }
-.lifeSub { padding-top: 18px; border-top: 2px dashed var(--border-line); }
-.lifeDelete { margin: 0 var(--depth) var(--depth) 0; }
-.strong { color: var(--text-strong); }
+.life {
+  display: grid;
+  gap: 18px;
+}
+.lifeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.lifeRow > p {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.lifeRow > :global(div[role="status"]) {
+  flex-basis: 100%;
+}
+.lifeSub {
+  padding-top: 18px;
+  border-top: 2px dashed var(--border-line);
+}
+.lifeDelete {
+  margin: 0 var(--depth) var(--depth) 0;
+}
+.strong {
+  color: var(--text-strong);
+}
 
-.history { display: grid; gap: 8px; padding: 0; list-style: none; }
+.history {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
 .historyRow {
   display: flex;
   flex-wrap: wrap;
@@ -75,16 +174,31 @@
   border-radius: var(--radius-sm);
   background: var(--surface-page);
 }
-.historyRow time { font-weight: 700; }
+.historyRow time {
+  font-weight: 700;
+}
 
 @media (min-width: 640px) {
-  .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1000px) {
-  .editor { grid-template-columns: minmax(0, 1fr) 340px; gap: 22px 40px; align-items: start; }
-  .editor > * { grid-column: 1; }
-  .editor > .side { grid-column: 2; grid-row: 1 / span 3; position: sticky; top: 44px; }
+  .editor {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 22px 40px;
+    align-items: start;
+  }
+  .editor > * {
+    grid-column: 1;
+  }
+  .editor > .side {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    position: sticky;
+    top: 44px;
+  }
   .actions {
     position: static;
     flex-direction: column;
@@ -93,5 +207,7 @@
     border: 0;
     background: none;
   }
-  .actions > * { width: 100%; }
+  .actions > * {
+    width: 100%;
+  }
 }

@@ -114,7 +114,8 @@ export function TasksScreen() {
   const today = data?.today;
   const total = data ? data.running.length + data.paused.length : 0;
   // Find, Who and Room all apply, to both sections.
-  const passes = (task: RunningTask | PausedTask) => titleMatches(task.title, search, language) && filters.matches(task);
+  const passes = (task: RunningTask | PausedTask) =>
+    titleMatches(task.title, search, language) && filters.matches(task);
   const shownRunning = data ? data.running.filter(passes) : [];
   const shownPaused = data ? data.paused.filter(passes) : [];
   const runningRows = sort === "az" ? byTitle(shownRunning, language) : shownRunning;
@@ -133,8 +134,12 @@ export function TasksScreen() {
     if (task.next === "any_time") return { text: t("screens.tasks.nextAnyTime"), lit: false };
     const date = task.next_date;
     if (!date || !today) return { text: t("screens.tasks.nextAnyTime"), lit: false };
-    if (task.next === "deadline") return { text: t("screens.tasks.nextBy", { date: format.shortDay(date, today) }), lit: false };
-    return { text: date === addDays(today, 1) ? t("screens.tasks.nextTomorrow") : format.shortDay(date, today), lit: false };
+    if (task.next === "deadline")
+      return { text: t("screens.tasks.nextBy", { date: format.shortDay(date, today) }), lit: false };
+    return {
+      text: date === addDays(today, 1) ? t("screens.tasks.nextTomorrow") : format.shortDay(date, today),
+      lit: false,
+    };
   }
 
   function row(task: RunningTask | PausedTask, next: ReactNode) {
@@ -152,7 +157,14 @@ export function TasksScreen() {
           {task.assignee ? <Chip variant="person" name={task.assignee.name} color={task.assignee.colour} /> : null}
           {task.room ? <Chip variant="room" name={task.room.name} /> : null}
         </div>
-        <ButtonLink className={styles.edit} variant="secondary" size="sm" to={`/tasks/${task.id}`} state={editorLink} aria-label={t("screens.tasks.editName", { title: task.title })}>
+        <ButtonLink
+          className={styles.edit}
+          variant="secondary"
+          size="sm"
+          to={`/tasks/${task.id}`}
+          state={editorLink}
+          aria-label={t("screens.tasks.editName", { title: task.title })}
+        >
           {t("screens.tasks.edit")}
         </ButtonLink>
       </li>
@@ -165,7 +177,9 @@ export function TasksScreen() {
       task,
       <>
         <span className={next.lit ? styles.soon : undefined}>{next.text}</span>
-        {task.time_of_day && timeFormat ? <TimePlate value={task.time_of_day} label={format.time(task.time_of_day, timeFormat)} /> : null}
+        {task.time_of_day && timeFormat ? (
+          <TimePlate value={task.time_of_day} label={format.time(task.time_of_day, timeFormat)} />
+        ) : null}
       </>,
     );
   }
@@ -196,7 +210,9 @@ export function TasksScreen() {
 
       {filters.region}
       {list.isPending && !showError ? <p className={styles.hint}>{t("screens.tasks.loading")}</p> : null}
-      {showError && !data ? <EmptyState title={readMessage ?? t("screens.tasks.loadFailed")} action={tryAgain} /> : null}
+      {showError && !data ? (
+        <EmptyState title={readMessage ?? t("screens.tasks.loadFailed")} action={tryAgain} />
+      ) : null}
       {/* A refresh the server refused (while the household is being brought up to date): the list stays, and the reason is said. */}
       {list.isError && data ? (
         <div className={styles.note} role="status">
@@ -215,26 +231,26 @@ export function TasksScreen() {
             onChange={(next) => write(search, sort, { ...filters.filter, ...next }, false)}
           >
             {total > 0 ? (
-            <div className={styles.find}>
-              <Label>
-                <span aria-hidden="true">{t("screens.tasks.findLabel")}</span>
-              </Label>
-              <div className={styles.search}>
-                <svg className={styles.searchIcon} viewBox="0 0 16 16" aria-hidden="true">
-                  <path d={searchPath} />
-                </svg>
-                <TextInput
-                  ref={searchRef}
-                  type="search"
-                  label={t("screens.tasks.findLabel")}
-                  hideLabel
-                  placeholder={t("screens.tasks.findPlaceholder")}
-                  autoComplete="off"
-                  value={search}
-                  onChange={(event) => find(event.target.value)}
-                />
+              <div className={styles.find}>
+                <Label>
+                  <span aria-hidden="true">{t("screens.tasks.findLabel")}</span>
+                </Label>
+                <div className={styles.search}>
+                  <svg className={styles.searchIcon} viewBox="0 0 16 16" aria-hidden="true">
+                    <path d={searchPath} />
+                  </svg>
+                  <TextInput
+                    ref={searchRef}
+                    type="search"
+                    label={t("screens.tasks.findLabel")}
+                    hideLabel
+                    placeholder={t("screens.tasks.findPlaceholder")}
+                    autoComplete="off"
+                    value={search}
+                    onChange={(event) => find(event.target.value)}
+                  />
+                </div>
               </div>
-            </div>
             ) : null}
           </FilterPanel>
 

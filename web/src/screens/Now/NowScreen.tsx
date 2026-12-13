@@ -45,7 +45,9 @@ export function NowScreen() {
   const now = useNow({ householdTimeZone: me?.household.time_zone });
   const filters = useFilter();
   const timeFormat = me?.member.time_format;
-  const { region, note, setNote, announce, add, clear, announcedRef } = useRowFeedback<Note | { kind: "savedLater"; date: string }>();
+  const { region, note, setNote, announce, add, clear, announcedRef } = useRowFeedback<
+    Note | { kind: "savedLater"; date: string }
+  >();
   const todayId = useId();
   const openId = useId();
   const anyId = useId();
@@ -58,12 +60,18 @@ export function NowScreen() {
 
   const today = now.data?.today;
   const lists = useMemo(
-    () => (now.data ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time } : undefined),
+    () =>
+      now.data
+        ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time }
+        : undefined,
     [now.data],
   );
   const rows = useUndoWindow(lists, sectionKeys, keyOfEntry, "now", {
     onActed: (id, kind, title) =>
-      announce(id, kind === "done" ? t("screens.now.doneAnnounce", { title }) : t("screens.now.discardedAnnounce", { title })),
+      announce(
+        id,
+        kind === "done" ? t("screens.now.doneAnnounce", { title }) : t("screens.now.discardedAnnounce", { title }),
+      ),
     onNext: (id, nextDate) => {
       // Only the date is added to what was said at the press. A newer announcement about another row stays: this one is dropped.
       if (announcedRef.current !== id) return;
@@ -101,9 +109,12 @@ export function NowScreen() {
   function metaOf(section: NowSection, entry: NowEntry) {
     if (entry.schedule.kind === "calendar") return calendarMetaOf(section, entry.schedule, entry.date);
     if (entry.schedule.kind === "afterCompletion") return repeatMetaOf(section, entry.schedule, entry.date);
-    if (section === "still_open" && entry.date) return t("screens.now.metaSince", { date: format.shortDay(entry.date, today) });
+    if (section === "still_open" && entry.date)
+      return t("screens.now.metaSince", { date: format.shortDay(entry.date, today) });
     if (section === "any_time") {
-      return entry.date ? t("screens.now.metaBy", { date: format.shortDay(entry.date, today) }) : t("screens.now.metaWhenever");
+      return entry.date
+        ? t("screens.now.metaBy", { date: format.shortDay(entry.date, today) })
+        : t("screens.now.metaWhenever");
     }
     return t("screens.now.metaToday");
   }
@@ -115,14 +126,20 @@ export function NowScreen() {
         key={id}
         rowId={id}
         title={entry.title}
-        time={entry.time_of_day && timeFormat ? { value: entry.time_of_day, label: format.time(entry.time_of_day, timeFormat) } : undefined}
+        time={
+          entry.time_of_day && timeFormat
+            ? { value: entry.time_of_day, label: format.time(entry.time_of_day, timeFormat) }
+            : undefined
+        }
         href={`/tasks/${entry.task_id}`}
         linkState={editorLink}
         meta={metaOf(section, entry)}
         chips={
           entry.assignee || entry.room ? (
             <>
-              {entry.assignee ? <Chip variant="person" name={entry.assignee.name} color={entry.assignee.colour} /> : null}
+              {entry.assignee ? (
+                <Chip variant="person" name={entry.assignee.name} color={entry.assignee.colour} />
+              ) : null}
               {entry.room ? <Chip variant="room" name={entry.room.name} /> : null}
             </>
           ) : undefined
@@ -140,8 +157,16 @@ export function NowScreen() {
           pending ? (
             <UndoRow
               kind={pending.kind}
-              name={pending.kind === "done" ? t("undo.nameDone", { title: entry.title }) : t("undo.nameDiscarded", { title: entry.title })}
-              next={pending.nextDate ? t("screens.now.nextOne", { date: format.shortDay(pending.nextDate, today) }) : undefined}
+              name={
+                pending.kind === "done"
+                  ? t("undo.nameDone", { title: entry.title })
+                  : t("undo.nameDiscarded", { title: entry.title })
+              }
+              next={
+                pending.nextDate
+                  ? t("screens.now.nextOne", { date: format.shortDay(pending.nextDate, today) })
+                  : undefined
+              }
               onUndo={() => rows.undo(id)}
             />
           ) : null
@@ -158,7 +183,10 @@ export function NowScreen() {
 
   // The filter has left the whole of Now with nothing, and took at least one row away somewhere: Today says so in the
   // filtered words, even when Today itself had no rows. When it hid nothing, the ordinary words stay.
-  const emptiedByFilter = filters.active && sectionKeys.every((name) => shown(name).length === 0) && sectionKeys.some((name) => rows.items[name].length > 0);
+  const emptiedByFilter =
+    filters.active &&
+    sectionKeys.every((name) => shown(name).length === 0) &&
+    sectionKeys.some((name) => rows.items[name].length > 0);
 
   function section(name: NowSection, id: string, title: string, noteText: string, always: boolean) {
     const items = shown(name);
@@ -192,7 +220,13 @@ export function NowScreen() {
     );
   }
 
-  const todaySection = section("due_today", todayId, t("screens.now.todaySection"), today ? format.weekdayOfDay(today) : "", true);
+  const todaySection = section(
+    "due_today",
+    todayId,
+    t("screens.now.todaySection"),
+    today ? format.weekdayOfDay(today) : "",
+    true,
+  );
   const openSection = section("still_open", openId, t("screens.now.openSection"), t("screens.now.openNote"), false);
   const anySection = section("any_time", anyId, t("screens.now.anySection"), t("screens.now.anyNote"), false);
 
@@ -222,7 +256,9 @@ export function NowScreen() {
       />
       <div ref={area} className={styles.area}>
         {region}
-        <div className={styles.notes} role="status" aria-live="polite">{noteText ? <p className={styles.note}>{noteText}</p> : null}</div>
+        <div className={styles.notes} role="status" aria-live="polite">
+          {noteText ? <p className={styles.note}>{noteText}</p> : null}
+        </div>
 
         {now.isPending ? <p className={styles.hint}>{t("screens.now.loading")}</p> : null}
         {now.isError && !now.data ? (

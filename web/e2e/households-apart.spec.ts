@@ -1,4 +1,16 @@
-import { createMember, expect, fillSignIn, newBrowserContext, note, open, password, submitSignIn, test, whoAmI, words } from "./support";
+import {
+  createMember,
+  expect,
+  fillSignIn,
+  newBrowserContext,
+  note,
+  open,
+  password,
+  submitSignIn,
+  test,
+  whoAmI,
+  words,
+} from "./support";
 
 const signInTitle = words("en", "screens.signIn.welcome");
 
@@ -43,7 +55,10 @@ test.describe("two households", () => {
     await otherContext.close();
   });
 
-  test("signing in as someone else in the same browser leaves nothing of the first person on screen", async ({ page, context }) => {
+  test("signing in as someone else in the same browser leaves nothing of the first person on screen", async ({
+    page,
+    context,
+  }) => {
     const ann = await createMember(context.request, { name: "Ann" });
     await open(page, "/house", "House");
     await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();

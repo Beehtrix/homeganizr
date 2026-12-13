@@ -36,7 +36,12 @@ const name = (text: string) => (
 export function FilterPanel({ label, filter, others, rooms, onChange, children, stacked }: FilterPanelProps) {
   const { t } = useTranslation();
   return (
-    <form data-filters="" className={[styles.filters, stacked && styles.stacked].filter(Boolean).join(" ")} aria-label={label} onSubmit={(event) => event.preventDefault()}>
+    <form
+      data-filters=""
+      className={[styles.filters, stacked && styles.stacked].filter(Boolean).join(" ")}
+      aria-label={label}
+      onSubmit={(event) => event.preventDefault()}
+    >
       {children}
       <FilterKeys
         legend={t("filters.who")}
@@ -55,7 +60,10 @@ export function FilterPanel({ label, filter, others, rooms, onChange, children, 
           legend={t("filters.room")}
           name="room"
           value={filter.room}
-          options={[{ value: "all", label: t("filters.anyRoom") }, ...rooms.map((room) => ({ value: room.id, label: name(room.name) }))]}
+          options={[
+            { value: "all", label: t("filters.anyRoom") },
+            ...rooms.map((room) => ({ value: room.id, label: name(room.name) })),
+          ]}
           onChange={(room: string) => onChange({ room })}
         />
       ) : null}

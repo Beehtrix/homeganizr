@@ -58,7 +58,17 @@ export function SegmentedControl(props: SegmentedControlProps) {
   }
 
   const row = (
-    <div className={[styles.seg, size === "sm" && styles.sm, fill && styles.fill, days && styles.days, options.some((option) => option.example) && styles.examples].filter(Boolean).join(" ")}>
+    <div
+      className={[
+        styles.seg,
+        size === "sm" && styles.sm,
+        fill && styles.fill,
+        days && styles.days,
+        options.some((option) => option.example) && styles.examples,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {options.map((o) => (
         <label key={o.value} className={styles.opt} data-preview={o.previewState}>
           <input
@@ -70,9 +80,13 @@ export function SegmentedControl(props: SegmentedControlProps) {
             aria-disabled={busy || undefined}
             tabIndex={o.previewState ? -1 : undefined}
             onChange={() => toggle(o.value)}
-            onClick={props.reselect ? () => {
-              if (isOn(o.value)) toggle(o.value);
-            } : undefined}
+            onClick={
+              props.reselect
+                ? () => {
+                    if (isOn(o.value)) toggle(o.value);
+                  }
+                : undefined
+            }
           />
           <span className={styles.key} aria-hidden={o.accessibleName ? true : undefined}>
             {o.label}

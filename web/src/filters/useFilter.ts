@@ -28,9 +28,15 @@ export function useFilter() {
   // (the browser is offline: `fetchStatus` "paused"), or whose last read failed, may be older than the address.
   const membersSettled = membersRead.isSuccess && membersRead.fetchStatus === "idle";
   const roomsSettled = roomsRead.isSuccess && roomsRead.fetchStatus === "idle";
-  const memberIds = useMemo(() => (membersSettled ? members?.map((member) => member.id) : undefined), [members, membersSettled]);
+  const memberIds = useMemo(
+    () => (membersSettled ? members?.map((member) => member.id) : undefined),
+    [members, membersSettled],
+  );
   const roomIds = useMemo(() => (roomsSettled ? rooms?.map((room) => room.id) : undefined), [rooms, roomsSettled]);
-  const filter = useMemo(() => filterFrom(params, { own, members: memberIds, rooms: roomIds }), [params, own, memberIds, roomIds]);
+  const filter = useMemo(
+    () => filterFrom(params, { own, members: memberIds, rooms: roomIds }),
+    [params, own, memberIds, roomIds],
+  );
 
   // Clean the address of anything the filter does not mean, once.
   const clean = withFilter(params, filter).toString();

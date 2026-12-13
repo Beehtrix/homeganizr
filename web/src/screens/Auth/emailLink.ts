@@ -26,7 +26,10 @@ export type LinkMap<Value = string> = Map<string, Value>;
  * entry with one that carries only that id (in router state, under `stateKey`). Returns `cleaning` (the fragment is
  * still there: render nothing, so nothing mounts, or redirects, before the address is clean) and the entry's id.
  */
-export function useLinkEntry<Value extends string | null>(stateKey: string, setLinks: Dispatch<SetStateAction<LinkMap<Value>>>) {
+export function useLinkEntry<Value extends string | null>(
+  stateKey: string,
+  setLinks: Dispatch<SetStateAction<LinkMap<Value>>>,
+) {
   const location = useLocation();
   const { hash, pathname, search, state } = location;
   const navigate = useNavigate();
@@ -68,10 +71,15 @@ export function newPasswordProblem(password: string) {
  * or a plain "unavailable".
  */
 export function linkFailure(error: unknown, fieldCode: string) {
-  if (error instanceof ServerMessage && error.status === 409) return { note: { kind: "conflict" as const }, inLanguage: false, focusPassword: false };
+  if (error instanceof ServerMessage && error.status === 409)
+    return { note: { kind: "conflict" as const }, inLanguage: false, focusPassword: false };
   if (error instanceof ServerMessage) {
     const focusPassword = error.code === fieldCode;
-    const note = { kind: "server" as const, message: error.message, field: focusPassword ? ("password" as const) : undefined };
+    const note = {
+      kind: "server" as const,
+      message: error.message,
+      field: focusPassword ? ("password" as const) : undefined,
+    };
     return { note, inLanguage: true, focusPassword };
   }
   return { note: { kind: "unavailable" as const }, inLanguage: false, focusPassword: false };

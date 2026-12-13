@@ -36,7 +36,8 @@ const NAMED_COLOURS = (
 ).split(" ");
 const NAMED = new RegExp(`(?<![\\w-])(?:${NAMED_COLOURS.join("|")})(?![\\w-])`, "i");
 const HEX = /#[0-9a-f]{3,8}(?![\w-])/i;
-const COLOUR_FUNCTION = /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|device-cmyk)\s*\(/i;
+const COLOUR_FUNCTION =
+  /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|device-cmyk)\s*\(/i;
 
 /** True if a CSS declaration value (the part after the colon) holds a raw colour. Anything inside var() or url() is ignored. */
 export function valueHasRawColour(value: string): boolean {
@@ -81,7 +82,9 @@ function tsOffences(source: string): [number, string][] {
 
 function offences(file: string): string[] {
   const text = readFileSync(file, "utf8");
-  const found = file.endsWith(".css") ? cssDeclarations(text).filter(([, v]) => valueHasRawColour(v)) : tsOffences(text);
+  const found = file.endsWith(".css")
+    ? cssDeclarations(text).filter(([, v]) => valueHasRawColour(v))
+    : tsOffences(text);
   const lines = text.split("\n");
   return found.map(([n]) => `${relative(src, file)}:${n}: ${lines[n - 1].trim()}`);
 }
@@ -159,7 +162,9 @@ test("the check lets semantic variables and keywords through", () => {
 test("the check finds colours in stylesheets and in inline styles", () => {
   expect(cssDeclarations(".a { border-color: red; }").filter(([, v]) => valueHasRawColour(v))).toHaveLength(1);
   expect(cssDeclarations(".a {\n  color: red; /* red */\n}").filter(([, v]) => valueHasRawColour(v))).toHaveLength(1);
-  expect(cssDeclarations(".a { color: var(--text-strong); } /* color: red; */").filter(([, v]) => valueHasRawColour(v))).toHaveLength(0);
+  expect(
+    cssDeclarations(".a { color: var(--text-strong); } /* color: red; */").filter(([, v]) => valueHasRawColour(v)),
+  ).toHaveLength(0);
   expect(tsOffences('<p style={{ color: "red" }} />')).toHaveLength(1);
   expect(tsOffences('<p style={{ background: "#fff" }} />')).toHaveLength(1);
   expect(tsOffences('<p style={{ color: "var(--text-strong)" }} />')).toHaveLength(0);

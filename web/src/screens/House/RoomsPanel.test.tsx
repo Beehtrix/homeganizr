@@ -40,7 +40,10 @@ type Handlers = NonNullable<Parameters<typeof mockSession>[1]>;
 type State = { rooms: Room[] };
 async function open(rooms: Room[], extra: Handlers | ((state: State) => Handlers) = {}) {
   const state: State = { rooms: [...rooms] };
-  server = mockSession(sam, { "GET /api/v1/rooms": () => json(200, state.rooms), ...(typeof extra === "function" ? extra(state) : extra) });
+  server = mockSession(sam, {
+    "GET /api/v1/rooms": () => json(200, state.rooms),
+    ...(typeof extra === "function" ? extra(state) : extra),
+  });
   const view = renderApp("/house");
   await screen.findByRole("heading", { level: 1, name: "House" });
   await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
@@ -82,7 +85,10 @@ test("with no rooms it says so, and offers the add form", async () => {
 test("adding a room puts it last, empties the field, keeps focus there and announces it", async () => {
   const { state, user } = await open(four, {
     "POST /api/v1/rooms": async (request) => {
-      const room = { id: "0198b000-0000-7000-8000-000000000005", name: ((await request.json()) as { name: string }).name };
+      const room = {
+        id: "0198b000-0000-7000-8000-000000000005",
+        name: ((await request.json()) as { name: string }).name,
+      };
       state.rooms.push(room);
       return json(201, room);
     },
@@ -128,7 +134,10 @@ test("adding a name of only spaces is refused with the same note, without asking
 test("a name is trimmed and counted in characters: 40 emoji go to the server, 41 do not and get the note", async () => {
   const { user } = await open(four, (state) => ({
     "POST /api/v1/rooms": async (request) => {
-      const room = { id: "0198b000-0000-7000-8000-000000000005", name: ((await request.json()) as { name: string }).name };
+      const room = {
+        id: "0198b000-0000-7000-8000-000000000005",
+        name: ((await request.json()) as { name: string }).name,
+      };
       state.rooms.push(room);
       return json(201, room);
     },
@@ -171,7 +180,10 @@ const decomposed = "e\u0301"; // e followed by a combining accent: one character
 test("adding: 40 accented letters typed as letter plus accent are 40 characters, as the server counts them", async () => {
   const { user } = await open(four, (state) => ({
     "POST /api/v1/rooms": async (request) => {
-      const room = { id: "0198b000-0000-7000-8000-000000000005", name: ((await request.json()) as { name: string }).name };
+      const room = {
+        id: "0198b000-0000-7000-8000-000000000005",
+        name: ((await request.json()) as { name: string }).name,
+      };
       state.rooms.push(room);
       return json(201, room);
     },
@@ -305,7 +317,9 @@ test.each([
 });
 
 test("renaming a room someone else removed is not an error: the form closes and the list refreshes", async () => {
-  const { user, state } = await open(four, { [`PATCH /api/v1/rooms/${garage.id}`]: () => error(404, "room_not_found") });
+  const { user, state } = await open(four, {
+    [`PATCH /api/v1/rooms/${garage.id}`]: () => error(404, "room_not_found"),
+  });
   await listed();
   state.rooms = [kitchen, attic, garden];
   await user.click(screen.getByRole("button", { name: "Rename Garage" }));
@@ -388,7 +402,9 @@ test("removing the last row of the list moves focus to the one before it; removi
 });
 
 test("removing a room someone else already removed is not an error: the list refreshes and the dialog closes", async () => {
-  const { user, state } = await open(four, { [`DELETE /api/v1/rooms/${garage.id}`]: () => error(404, "room_not_found") });
+  const { user, state } = await open(four, {
+    [`DELETE /api/v1/rooms/${garage.id}`]: () => error(404, "room_not_found"),
+  });
   await listed();
   state.rooms = [kitchen, attic, garden];
   await user.click(screen.getByRole("button", { name: "Remove Garage" }));
@@ -445,12 +461,19 @@ test("the handle moves a room with the arrow keys at once, announces the place, 
   expect(handle("Kitchen")).toHaveFocus();
   expect(await within(panel()).findByText("Kitchen, position 2 of 4")).toBeInTheDocument();
   answer.release();
-  await waitFor(() => expect(server.bodies["PUT /api/v1/room-order"]).toEqual([{ roomIds: [garage.id, kitchen.id, attic.id, garden.id] }]));
+  await waitFor(() =>
+    expect(server.bodies["PUT /api/v1/room-order"]).toEqual([
+      { roomIds: [garage.id, kitchen.id, attic.id, garden.id] },
+    ]),
+  );
   expect(names()).toEqual(["Garage", "Kitchen", "Attic", "Garden"]);
 });
 
 test("Home and End send a room to the first or last place; the ends do nothing past themselves", async () => {
-  const { user } = await open(four, (state) => ({ "PUT /api/v1/room-order": async (request) => json(200, reorderState(state, ((await request.json()) as { roomIds: string[] }).roomIds)) }));
+  const { user } = await open(four, (state) => ({
+    "PUT /api/v1/room-order": async (request) =>
+      json(200, reorderState(state, ((await request.json()) as { roomIds: string[] }).roomIds)),
+  }));
   await listed();
   handle("Kitchen").focus();
   await user.keyboard("{ArrowUp}");
@@ -486,7 +509,9 @@ test("presses made while a request is on its way become one next request with th
   expect(count("PUT /api/v1/room-order")).toBe(1); // nothing was sent in parallel
   first.release();
   await waitFor(() => expect(count("PUT /api/v1/room-order")).toBe(2));
-  expect(server.bodies["PUT /api/v1/room-order"]![1]).toEqual({ roomIds: [garage.id, attic.id, garden.id, kitchen.id] });
+  expect(server.bodies["PUT /api/v1/room-order"]![1]).toEqual({
+    roomIds: [garage.id, attic.id, garden.id, kitchen.id],
+  });
   await waitFor(() => expect(names()).toEqual(["Garage", "Attic", "Garden", "Kitchen"]));
   await act(async () => {});
   expect(count("PUT /api/v1/room-order")).toBe(2); // one request for all of the held presses
@@ -495,21 +520,29 @@ test("presses made while a request is on its way become one next request with th
 test.each([
   [409, "rooms_changed", "The rooms were changed by someone else, so the list is shown as it is now."],
   [500, "unavailable", "The new order could not be saved, so the list is shown as it is now."],
-])("a refused reorder (%i %s) puts the list back to what the server holds, with a plain note", async (status, code, note) => {
-  const { user, state } = await open(four, { "PUT /api/v1/room-order": () => error(status, code) });
-  await listed();
-  state.rooms = [kitchen, garage, attic, garden, { id: "0198b000-0000-7000-8000-000000000009", name: "Cellar" }];
-  handle("Kitchen").focus();
-  await user.keyboard("{ArrowDown}");
-  expect(await within(panel()).findByText(note)).toBeInTheDocument();
-  await waitFor(() => expect(names()).toEqual(["Kitchen", "Garage", "Attic", "Garden", "Cellar"]));
-  expect(count("GET /api/v1/rooms")).toBe(2);
-});
+])(
+  "a refused reorder (%i %s) puts the list back to what the server holds, with a plain note",
+  async (status, code, note) => {
+    const { user, state } = await open(four, { "PUT /api/v1/room-order": () => error(status, code) });
+    await listed();
+    state.rooms = [kitchen, garage, attic, garden, { id: "0198b000-0000-7000-8000-000000000009", name: "Cellar" }];
+    handle("Kitchen").focus();
+    await user.keyboard("{ArrowDown}");
+    expect(await within(panel()).findByText(note)).toBeInTheDocument();
+    await waitFor(() => expect(names()).toEqual(["Kitchen", "Garage", "Attic", "Garden", "Cellar"]));
+    expect(count("GET /api/v1/rooms")).toBe(2);
+  },
+);
 
 test("holding an arrow key sends the order once the key is let go: 30 quick moves, few requests, the last carries the final order", async () => {
-  const six = [...four, { id: "0198b000-0000-7000-8000-000000000005", name: "Cellar" }, { id: "0198b000-0000-7000-8000-000000000006", name: "Porch" }];
+  const six = [
+    ...four,
+    { id: "0198b000-0000-7000-8000-000000000005", name: "Cellar" },
+    { id: "0198b000-0000-7000-8000-000000000006", name: "Porch" },
+  ];
   const { user, state } = await open(six, (st) => ({
-    "PUT /api/v1/room-order": async (request) => json(200, reorderState(st, ((await request.json()) as { roomIds: string[] }).roomIds)),
+    "PUT /api/v1/room-order": async (request) =>
+      json(200, reorderState(st, ((await request.json()) as { roomIds: string[] }).roomIds)),
   }));
   await listed();
   handle("Kitchen").focus();
@@ -540,7 +573,8 @@ test("holding an arrow key sends the order once the key is let go: 30 quick move
 
 test("a waiting order is sent when the screen is left, and when the page is hidden", async () => {
   const { user } = await open(four, (state) => ({
-    "PUT /api/v1/room-order": async (request) => json(200, reorderState(state, ((await request.json()) as { roomIds: string[] }).roomIds)),
+    "PUT /api/v1/room-order": async (request) =>
+      json(200, reorderState(state, ((await request.json()) as { roomIds: string[] }).roomIds)),
   }));
   await listed();
   handle("Kitchen").focus();
@@ -549,7 +583,9 @@ test("a waiting order is sent when the screen is left, and when the page is hidd
   await user.click(screen.getAllByRole("link", { name: "Now" })[0]!);
   await waitFor(() => expect(count("PUT /api/v1/room-order")).toBe(1), { interval: 5 });
   expect(Date.now() - before).toBeLessThan(250); // at once, not after the pause
-  expect(server.bodies["PUT /api/v1/room-order"]![0]).toEqual({ roomIds: [garage.id, kitchen.id, attic.id, garden.id] });
+  expect(server.bodies["PUT /api/v1/room-order"]![0]).toEqual({
+    roomIds: [garage.id, kitchen.id, attic.id, garden.id],
+  });
   await user.click(screen.getAllByRole("link", { name: "House" })[0]!);
   await listed();
   handle("Kitchen").focus();
@@ -621,7 +657,8 @@ function gate() {
   return { open, passed };
 }
 /** How many times the rooms entry has taken a list from a read. */
-const listReads = (client: ReturnType<typeof renderApp>["client"]) => client.getQueryState(roomKeys.list)?.dataUpdateCount ?? 0;
+const listReads = (client: ReturnType<typeof renderApp>["client"]) =>
+  client.getQueryState(roomKeys.list)?.dataUpdateCount ?? 0;
 
 test("a live signal that arrives while this device's reorder is on its way is read, under this device's order, and the list is read when it settles", async () => {
   const commit = gate();
@@ -765,7 +802,10 @@ test("a newer order read while this device's reorder was on its way is not overw
 test("a reorder answered after the session changed does not reach the next session's list, and its queued order is not sent", async () => {
   const user = userEvent.setup();
   const answer = held(() => json(200, [garage, kitchen, attic, garden]));
-  const other = [{ id: "0198b000-0000-7000-8000-0000000000a1", name: "Studio" }, { id: "0198b000-0000-7000-8000-0000000000a2", name: "Loft" }];
+  const other = [
+    { id: "0198b000-0000-7000-8000-0000000000a1", name: "Studio" },
+    { id: "0198b000-0000-7000-8000-0000000000a2", name: "Loft" },
+  ];
   const house = { rooms: [...four] };
   server = mockSession(sam, {
     "GET /api/v1/rooms": () => json(200, house.rooms),
@@ -824,7 +864,9 @@ test("leaving House and coming back while a reorder is on its way keeps one queu
   expect(count("PUT /api/v1/room-order")).toBe(1); // not sent while the earlier one is out
   first.release();
   await waitFor(() => expect(count("PUT /api/v1/room-order")).toBe(2));
-  expect(server.bodies["PUT /api/v1/room-order"]![1]).toEqual({ roomIds: [garage.id, attic.id, kitchen.id, garden.id] });
+  expect(server.bodies["PUT /api/v1/room-order"]![1]).toEqual({
+    roomIds: [garage.id, attic.id, kitchen.id, garden.id],
+  });
   await waitFor(() => expect(names()).toEqual(["Garage", "Attic", "Kitchen", "Garden"]));
 });
 
@@ -840,7 +882,9 @@ test("a reorder that fails when the read that follows fails too puts the last kn
   await listed();
   handle("Kitchen").focus();
   await user.keyboard("{ArrowDown}");
-  expect(await within(panel()).findByText("The new order could not be saved, so the list is shown as it is now.")).toBeInTheDocument();
+  expect(
+    await within(panel()).findByText("The new order could not be saved, so the list is shown as it is now."),
+  ).toBeInTheDocument();
   await waitFor(() => expect(count("GET /api/v1/rooms")).toBe(2));
   expect(names()).toEqual(["Kitchen", "Garage", "Attic", "Garden"]);
 });
@@ -1152,7 +1196,9 @@ describe("offline", () => {
   });
 
   test("a rename is attempted at once and fails into the note, keeping the text", async () => {
-    const { user } = await open(four, { [`PATCH /api/v1/rooms/${garage.id}`]: () => Promise.reject(new TypeError("Failed to fetch")) });
+    const { user } = await open(four, {
+      [`PATCH /api/v1/rooms/${garage.id}`]: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
     await listed();
     await user.click(screen.getByRole("button", { name: "Rename Garage" }));
     const field = within(panel()).getByLabelText("Room name");

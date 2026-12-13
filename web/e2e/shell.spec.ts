@@ -56,7 +56,12 @@ test.describe("keyboard and screen readers at 375px", () => {
         await page.evaluate(() => {
           const el = document.activeElement as HTMLElement;
           // a filter key (a radio) has no text of its own: it is the one stop the filters add on Now
-          return { name: el.matches("input[type=radio]") ? "filter key" : (el.getAttribute("aria-label") ?? el.textContent ?? "").trim(), y: el.getBoundingClientRect().y };
+          return {
+            name: el.matches("input[type=radio]")
+              ? "filter key"
+              : (el.getAttribute("aria-label") ?? el.textContent ?? "").trim(),
+            y: el.getBoundingClientRect().y,
+          };
         }),
       );
     }
@@ -127,7 +132,9 @@ test.describe("navigation at 1280px", () => {
 test.describe("keys", () => {
   test.use({ viewport: computer });
 
-  test("the primary button face moves down and its slab collapses on mouse down, and returns on release", async ({ page }) => {
+  test("the primary button face moves down and its slab collapses on mouse down, and returns on release", async ({
+    page,
+  }) => {
     await page.goto("/components");
     const key = page.locator("#buttons").getByRole("button", { name: "Save task" }).first();
     await key.scrollIntoViewIfNeeded();

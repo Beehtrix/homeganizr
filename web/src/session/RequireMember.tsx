@@ -52,7 +52,12 @@ export function RedirectIfMember({ children }: { children: ReactNode }) {
   if (me.data === undefined) return <SessionStatus />;
   if (me.data) {
     const from: unknown = (location.state as { from?: unknown } | null)?.from;
-    return <Navigate to={typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/now"} replace />;
+    return (
+      <Navigate
+        to={typeof from === "string" && from.startsWith("/") && !from.startsWith("//") ? from : "/now"}
+        replace
+      />
+    );
   }
   return children;
 }

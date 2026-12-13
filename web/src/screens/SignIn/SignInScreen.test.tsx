@@ -51,7 +51,9 @@ test("wrong credentials: the server's neutral note appears in the live region an
 test("too many tries: the server's note is shown", async () => {
   const user = userEvent.setup();
   const message = "Too many tries. Wait a few minutes and try again.";
-  server = mockSession(null, { "POST /api/v1/session": () => json(429, { code: "too_many_attempts", message }, { "Retry-After": "300" }) });
+  server = mockSession(null, {
+    "POST /api/v1/session": () => json(429, { code: "too_many_attempts", message }, { "Retry-After": "300" }),
+  });
   renderApp("/signin");
   await screen.findByLabelText("Email");
   await fillIn(user);
@@ -107,7 +109,9 @@ test("the line to start a household is hidden when creation is closed", async ()
 
 test("the line to start a household is hidden when the server cannot say", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  server = mockSession(null, { "GET /api/v1/household-creation": () => json(500, { code: "unavailable", message: "Boom." }) });
+  server = mockSession(null, {
+    "GET /api/v1/household-creation": () => json(500, { code: "unavailable", message: "Boom." }),
+  });
   renderApp("/signin");
   await screen.findByLabelText("Email");
   expect(screen.queryByRole("link", { name: "Start a new household" })).not.toBeInTheDocument();
