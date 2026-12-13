@@ -2,9 +2,11 @@ name: outside-pr-rules
 # Checks each pull request from a fork against the contribution rules (CONTRIBUTING.md) and posts one comment.
 #
 # THIS WORKFLOW RUNS WITH A SECRET ON TEXT FROM OUTSIDERS. Read this before you change it.
-#  * Trigger: pull_request_target, for pull requests whose base is main only. The workflow file and every script come from the
-#    base branch. A copy of this file on an older branch would run with the secret, so the base is limited to main here, in the
-#    job conditions, and again in gather.mjs from the API answer. GitHub does not hold these runs for the owner's approval, so
+#  * Trigger: pull_request_target, for pull requests whose base is main only. GitHub runs the workflow file and the scripts of the
+#    BASE branch of the pull request, never those of the fork. A copy of this file on another branch of this repository runs
+#    that branch's own scripts, and gather.mjs of main cannot protect it. What protects it: `branches: [main]` in every copy made
+#    after this change, and that no older copy exists on a branch. Keep both true. The job conditions and gather.mjs check the
+#    base again from the API answer, as a second line for this copy. GitHub does not hold these runs for the owner's approval, so
 #    every push or edit from any fork starts a run: the limits in rules.mjs bound the cost.
 #  * No job checks out, builds, installs or runs the pull request. It is read through the GitHub API only. Every checkout is
 #    the base branch (github.sha) with persist-credentials false.
@@ -14,12 +16,16 @@ name: outside-pr-rules
 #      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it.
 #                                   Has the write token, no Claude token. THIS JOB NAME IS THE CHECK THAT A CONTRIBUTOR READS.
 #  * Only the `structured_output` part of the model output leaves the model job (extract.mjs, a step with no Claude token). The
-#    whole output can hold account data, and an artifact of a public repository can be downloaded. No step prints the whole output.
+#    whole output can hold account data, and an artifact of a public repository can be downloaded. No step prints the whole output
+#    or any part of the error output. extract.mjs prints numbers read by key (cost, token counts) and nothing else.
 #  * The model answer is hostile input to the last job. The last job reads the facts only from the gather job's artifact; the
 #    model job never uploads an artifact with that name.
 #  * Never put a ${{ }} text value from the event in a run: script. Pass it through env and validate it in the script.
-#  * One path ends green. Every other state, an unknown one included, ends red ("could not check"). Red, not neutral: a job
-#    cannot end neutral without the checks: write permission, which this workflow does not have.
+#  * One path ends green: no script check failed, nothing is left unchecked, and the model answer is valid and not confidently
+#    against the change. Open items for a person (a doubtful model answer, a protected file that the issue seems to ask for, no
+#    agent statement) can remain on that path, and the comment says so. Every other state, an unknown one included, ends red
+#    ("could not check"). A run whose facts are about another commit than the run's own ends red and posts nothing. Red, not
+#    neutral: a job cannot end neutral without the checks: write permission, which this workflow does not have.
 #  * Do not name any job `ci`: that is the name of the required check of ci.yml.
 on:
   pull_request_target:
@@ -158,7 +164,7 @@ jobs:
           # env -i: the command sees only what is listed here, so no other variable of the runner reaches it.
           # --tools "" and --disallowedTools "*": no tool at all. --strict-mcp-config with no --mcp-config: no MCP server.
           # --restricted: ignores user, project and local settings. The prompt arrives on stdin, never on the command line.
-          # The whole output goes to a file that is never uploaded and never printed. The error output goes to a file too.
+          # The whole output goes to a file that is never uploaded and never printed. The error output goes to a file too, never printed.
           status=0
           env -i PATH="$PATH" HOME="$home" TMPDIR="$work" \
             CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
@@ -177,9 +183,8 @@ jobs:
               --max-budget-usd 0.50 \
               < "$RUNNER_TEMP/outside-pr-rules/in/prompt.txt" > "$raw/model-output.json" 2> "$raw/stderr.txt" || status=$?
           if [ "$status" -ne 0 ]; then
-            echo "The model command ended with status $status. The first bytes of its error output follow."
-            head -c 400 "$raw/stderr.txt" | tr -c '[:print:]\n' '?'
-            echo
+            # Nothing of the error output is printed: it is not under our control, and this step holds the token.
+            echo "The model command ended with exit code $status. Its output is not printed."
             exit 1
           fi
       # No Claude token in this step. The raw output is hostile JSON: the script parses it and never evaluates it, and it prints

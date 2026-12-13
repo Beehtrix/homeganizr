@@ -47,7 +47,7 @@ export function analyze(input, nonce) {
   const rate = checkRate(input.runs.author, input.runs.repo);
   const waiting = waitingRule(input.openPulls, pr.number);
   // A list of files that is not complete is not read at all: no file check may say pass or fail about files nobody read.
-  const numbers = size.unread ? { total: 0, hits: [] } : findNumbers(files);
+  const numbers = size.unread ? { total: 0, unread: 0, hits: [] } : findNumbers(files);
   const protectedPaths = size.unread ? { state: "unchecked", hits: [], total: 0 } : checkProtected(files, issueText);
   const fixes = checkFixes(parsed, input.issue);
   const tests = size.unread ? { state: "unchecked" } : checkTests(files);
@@ -70,7 +70,7 @@ export function analyze(input, nonce) {
     waiting,
     fixes,
     agent: checkAgentStatement(pr.body),
-    numbers: { total: numbers.total, hits: numbers.hits },
+    numbers: { total: numbers.total, unread: numbers.unread, hits: numbers.hits },
     protected: protectedPaths,
     tests,
   });

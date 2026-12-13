@@ -7,7 +7,7 @@
 export const MAX_CHANGED_LINES = 800;
 export const MAX_CHANGED_FILES = 30;
 export const MAX_DIFF_CHARS = 40000;
-export const MAX_RUNS_PER_AUTHOR_PER_HOUR = 6;
+export const MAX_RUNS_PER_AUTHOR_PER_HOUR = 10;
 export const MAX_RUNS_PER_REPO_PER_HOUR = 30;
 export const MAX_LIVE_PULL_REQUESTS = 2;
 // The files API lists at most 3,000 files; the check lists at most this many and calls a larger change too large.
@@ -65,9 +65,11 @@ export function resolveRunMode(eventName, inputDryRun, inputAskModel) {
 }
 
 // ---- Files ----
-const LOCK_FILE_RE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|mise\.lock|skills-lock\.json|Cargo\.lock|[^/]*\.lock)$/i;
-export const isLockFile = (p) => LOCK_FILE_RE.test(p);
-export const isGeneratedFile = (p) => /_gen\.go$/.test(p) || /(^|\/)gen\//.test(p);
+// The lock files are skipped by exact name, in any directory. A file such as `notes.lock` is read like any other file.
+export const LOCK_FILE_NAMES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "go.sum", "mise.lock", "skills-lock.json", "Cargo.lock"];
+export const isLockFile = (p) => LOCK_FILE_NAMES.includes(p.slice(p.lastIndexOf("/") + 1));
+// Generated files: `*_gen.go` and Go files in a `gen/` folder (the tools of `mise run generate` write these).
+export const isGeneratedFile = (p) => /_gen\.go$/.test(p) || /(^|\/)gen\/.*\.go$/.test(p);
 // Lock files and generated files do not count for the size and are not read for numbers.
 export const isCountedFile = (p) => !isLockFile(p) && !isGeneratedFile(p);
 
@@ -135,21 +137,39 @@ const NUMBER_PATTERNS = [
 const HEX = "#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\\b";
 const STYLE_FILE_RE = /\.(css|scss)$/i;
 const QUOTED_COLOUR_FILE_RE = /\.(css|scss|svg|ts|tsx|html)$/i;
-const DECLARED_HEX_RE = new RegExp(`(?<=(?:^|[{;])\\s*[$@]?[\\w-]+\\s*:[^;{}/*#]*)${HEX}`, "gi");
-const QUOTED_HEX_RE = new RegExp(`(?<=[\\w-]["']?\\s*[:=]\\s*["'])${HEX}(?=["'])`, "gi");
+// The value of a declaration: every colour in it, not only the first (`linear-gradient(#111, #222)`).
+const DECLARED_HEX_RE = new RegExp(`(?<=(?:^|[{;])\\s*[$@]?[\\w-]+\\s*:[^;{}/*]*)${HEX}`, "gi");
+// A colour on a line that only continues a declaration: colours, numbers, functions and separators, no word (`#222 50%, #333);`).
+const CONTINUED_HEX_RE = new RegExp(`${HEX}(?=\\s*(?:\\d+%|[,);]))`, "gi");
+const CONTINUATION_LINE_RE = /^\s*(?:(?:#[0-9a-f]+|[a-z-]+\([^()]*\)|[\d.]+(?:%|px)?|[),;])\s*,?\s*)+$/i;
+// Quoted: the value of a colour property or attribute (`color: "#000"`, `fill="#fff"`, `"background-color": "#000"`).
+const COLOUR_KEY = "[\\w-]*(?:colou?r|fill|stroke|background|bg|border|shadow|outline|accent|caret|tint|gradient)[\\w-]*";
+const QUOTED_HEX_RE = new RegExp(`(?<=${COLOUR_KEY}["']?\\s*[:=]\\s*["'])${HEX}(?=["'])`, "gi");
+// A string in a list of strings (`["#111", "#222"]`) and a Tailwind arbitrary value (`bg-[#111]`).
+const LISTED_HEX_RE = new RegExp(`(?<=[\\[,]\\s*["'])${HEX}(?=["']\\s*[,\\]])`, "gi");
+const ARBITRARY_HEX_RE = new RegExp(`(?<=[\\w:-]-\\[)${HEX}(?=\\])`, "gi");
 export function withoutColours(filename, text) {
   let out = text;
-  if (STYLE_FILE_RE.test(filename)) out = out.replace(DECLARED_HEX_RE, "");
-  if (QUOTED_COLOUR_FILE_RE.test(filename)) out = out.replace(QUOTED_HEX_RE, "");
+  if (STYLE_FILE_RE.test(filename)) {
+    out = out.replace(DECLARED_HEX_RE, "");
+    if (CONTINUATION_LINE_RE.test(text)) out = out.replace(CONTINUED_HEX_RE, "");
+  }
+  if (QUOTED_COLOUR_FILE_RE.test(filename)) out = out.replace(QUOTED_HEX_RE, "").replace(LISTED_HEX_RE, "").replace(ARBITRARY_HEX_RE, "");
   return out;
 }
 
-// files: [{ filename, patch }]. Returns { hits: [{ path, line, kind }], total }.
+// files: [{ filename, patch, additions }]. Returns { hits: [{ path, line, kind }], total, unread }.
+// unread: the number of files with added lines whose diff the API did not give. Nobody read those lines.
 export function findNumbers(files) {
   const hits = [];
   let total = 0;
+  let unread = 0;
   for (const f of files) {
-    if (!isCountedFile(f.filename) || typeof f.patch !== "string") continue;
+    if (!isCountedFile(f.filename)) continue;
+    if (typeof f.patch !== "string") {
+      if ((f.additions ?? 0) > 0) unread += 1;
+      continue;
+    }
     let line = 0;
     for (const raw of f.patch.split("\n")) {
       const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
@@ -174,30 +194,34 @@ export function findNumbers(files) {
       }
     }
   }
-  return { hits, total };
+  return { hits, total, unread };
 }
 
 // ---- Check 4: protected paths ----
-// Files that steer the tools and the agents of the team: the mise configuration of any directory, `.claude/`, AGENTS.md, CLAUDE.md.
-const MISE_FILE_RE = /^\.?mise(\.[\w-]+)?\.toml$/;
+// Files that steer the tools and the agents of the team. AGENTS.md, CLAUDE.md, GEMINI.md, .mcp.json, .claude/, .codex/,
+// .tool-versions, mise/config.toml and mise-tasks/ are protected at the root only; the mise configuration files and .npmrc in any directory.
+const MISE_FILE_RE = /^\.?mise(\.[\w-]+)*\.toml$/;
+const ROOT_AGENT_FILES = ["agents.md", "claude.md", "gemini.md", ".mcp.json"];
 export function protectedGroup(path, openapiChanged) {
   const p = path.toLowerCase();
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (p.startsWith(".github/")) return "workflow";
-  if (p.startsWith(".claude/") || p.includes("/.claude/") || base === "agents.md" || base === "claude.md") return "agent";
+  if (p.startsWith(".claude/") || p.startsWith(".codex/") || ROOT_AGENT_FILES.includes(p)) return "agent";
   if (p.startsWith(".githooks/") || p.includes("/scripts/") || p.startsWith("scripts/") || p.endsWith(".sh")) return "script";
-  if (["package.json", "package-lock.json", "go.mod", "go.sum", "mise.lock", "skills-lock.json"].includes(base)) return "deps";
+  if (p.startsWith("mise-tasks/") || p.startsWith(".mise-tasks/")) return "script";
+  if (["package.json", "package-lock.json", "go.mod", "go.sum", "mise.lock", "skills-lock.json", ".npmrc"].includes(base)) return "deps";
   if (MISE_FILE_RE.test(base) || /(^|\/)\.mise\//.test(p) || /(^|\/)\.config\/mise\//.test(p)) return "tooling";
+  if (p === ".tool-versions" || p === "mise/config.toml") return "tooling";
   if (p === "compose.yaml" || p.startsWith("ops/") || /^dockerfile/.test(base)) return "tooling";
   if (isGeneratedFile(p) && !openapiChanged) return "generated";
   return null;
 }
 const GROUP_KEYWORDS = {
   workflow: /\b(workflows?|ci|actions?)\b/i,
-  agent: /\b(agents?|claude|instructions?)\b/i,
+  agent: /\b(agents?|claude|codex|gemini|mcp|instructions?)\b/i,
   deps: /\b(dependenc\w*|bump|upgrade|lockfile|lock file)\b/i,
   script: /\bscripts?\b/i,
-  tooling: /\b(mise|tooling|docker|compose)\b/i,
+  tooling: /\b(mise|tooling|docker|compose|tool versions?)\b/i,
   generated: /\b(generate\w*|openapi)\b/i,
 };
 // files: [{ filename, previous_filename }]; issueText: title and body of the linked issue (hostile text, only matched).
@@ -292,7 +316,7 @@ export function validateFacts(raw) {
   if (!x || !["pass", "fail"].includes(x.state) || !FIX_CODES.includes(x.code) || !(x.issue === null || isInt(x.issue, 9999999)))
     throw new Error("facts: fixes");
   if (!a || typeof a.found !== "boolean") throw new Error("facts: agent");
-  if (!n || !isInt(n.total) || !isHits(n.hits, (h) => isInt(h.line) && KINDS.includes(h.kind))) throw new Error("facts: numbers");
+  if (!n || !isInt(n.total) || !isInt(n.unread) || !isHits(n.hits, (h) => isInt(h.line) && KINDS.includes(h.kind))) throw new Error("facts: numbers");
   if (!p || !["pass", "open", "fail", "unchecked"].includes(p.state) || !isInt(p.total) || !isHits(p.hits, (h) => GROUPS.includes(h.group) && typeof h.issueMatch === "boolean"))
     throw new Error("facts: protected");
   if (!t || !["pass", "fail", "exempt", "unchecked"].includes(t.state)) throw new Error("facts: tests");
@@ -310,7 +334,7 @@ export function validateFacts(raw) {
     waiting: { openCount: w.openCount, waits: w.waits },
     fixes: { state: x.state, code: x.code, issue: x.issue },
     agent: { found: a.found },
-    numbers: { total: n.total, hits: n.hits.map((h) => ({ path: h.path, line: h.line, kind: h.kind })) },
+    numbers: { total: n.total, unread: n.unread, hits: n.hits.map((h) => ({ path: h.path, line: h.line, kind: h.kind })) },
     protected: { state: p.state, total: p.total, hits: p.hits.map((h) => ({ path: h.path, group: h.group, issueMatch: h.issueMatch })) },
     tests: { state: t.state },
   };

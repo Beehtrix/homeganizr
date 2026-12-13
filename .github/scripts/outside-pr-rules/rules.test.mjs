@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyze, buildPrompt } from "./analyze.mjs";
+import { renderComment } from "./comment.mjs";
 import {
+  LOCK_FILE_NAMES,
   MAX_CHANGED_FILES,
   MAX_CHANGED_LINES,
   MAX_LISTED_FILES,
@@ -19,6 +21,8 @@ import {
   countRealRuns,
   findNumbers,
   isFork,
+  isGeneratedFile,
+  isLockFile,
   parseFixesLine,
   parsePullNumber,
   resolveRunMode,
@@ -134,6 +138,32 @@ test("numbers: not found in clean lines, removed lines, context, locks and gener
   assert.equal(findNumbers(clean).total, 0);
 });
 
+test("numbers: only the real lock files and the real generated files are skipped, by exact name", () => {
+  const hits = (filename) => findNumbers([{ filename, additions: 1, patch: patch("+// see #123") }]).total;
+  for (const name of LOCK_FILE_NAMES) assert.equal(hits(`web/${name}`), 0, name);
+  for (const name of ["docs/notes.lock", "web/my.lock", "web/package-lock.json.bak", "web/not-yarn.lock.txt", "web/Cargo.lockx", "web/xgo.sum", "backend/internal/gen/readme.md", "web/gen/a.ts", "backend/x_gen.txt"]) {
+    assert.equal(hits(name), 1, name);
+  }
+  for (const name of ["backend/x_gen.go", "backend/internal/api/gen/api.gen.go", "gen/a.go"]) assert.equal(hits(name), 0, name);
+  assert.equal(isLockFile("docs/notes.lock"), false);
+  assert.equal(isGeneratedFile("web/gen/a.ts"), false);
+});
+
+test("numbers: a file with added lines and no diff is counted as unread, so nobody can call it passed", () => {
+  const unread = (files) => findNumbers(files).unread;
+  assert.equal(unread([{ filename: "web/big.ts", additions: 5, changes: 5 }]), 1);
+  assert.equal(unread([{ filename: "web/big.ts", additions: 5, changes: 5 }, { filename: "web/b.ts", additions: 1, patch: patch("+x") }, { filename: "web/c.ts", additions: 2 }]), 2);
+  // nothing added (a deleted file, a pure rename, a binary file): nothing to read; lock and generated files are never read
+  assert.equal(unread([{ filename: "web/old.ts", additions: 0, deletions: 4, changes: 4 }, { filename: "web/package-lock.json", additions: 9 }, { filename: "backend/a_gen.go", additions: 9 }]), 0);
+  // the pull request itself: no "Passed" for the numbers, and never green
+  const { facts } = analyze(goodInput({ files: [...goodInput().files, { filename: "web/big.ts", status: "added", additions: 9, deletions: 0, changes: 9 }], pr: { ...goodInput().pr, changed_files: 3 } }), NONCE);
+  assert.equal(facts.numbers.unread, 1);
+  assert.equal(facts.size.tooLarge, true);
+  const out = renderComment(facts, { state: "not_asked" }, REPO);
+  assert.equal(out.result, "red");
+  assert.doesNotMatch(out.body, /No issue or pull request number was found/);
+});
+
 test("numbers: a hex colour in a style declaration is not a number, in any kind of style file", () => {
   const colours = [
     ["web/x.css", "+  --bg: #000;"],
@@ -147,6 +177,14 @@ test("numbers: a hex colour in a style declaration is not a number, in any kind 
     ["web/x.tsx", "+<rect fill='#123456' stroke=\"#fff\" />"],
     ["web/x.svg", '+<stop stop-color="#000" offset="0" />'],
     ["web/x.html", '+<meta name="theme-color" color="#000">'],
+    // a second colour in one declaration, a continuation line, a list of colours and a Tailwind value
+    ["web/x.css", "+  background: linear-gradient(#111, #222);"],
+    ["web/x.css", "+  box-shadow: 0 0 4px #000, 0 0 8px #111;"],
+    ["web/x.css", "+    #222 50%, #333);"],
+    ["web/x.css", "+    rgba(0, 0, 0, 0.5) 50%, #333);"],
+    ["web/x.tsx", '+const c = ["#111", "#222"];'],
+    ["web/x.tsx", '+<div className="bg-[#111] text-[#222]" />'],
+    ["web/x.tsx", '+const style = { "background-color": "#123", borderColor: "#456" };'],
   ];
   for (const [filename, line] of colours) assert.equal(findNumbers([{ filename, patch: patch(line) }]).total, 0, line);
 });
@@ -169,6 +207,12 @@ test("numbers: prose, comments and a number that looks like a colour stay strict
     ["backend/a.go", "+color := \"#000\""],
     ["README.md", "+--bg: #000;"],
     ["web/x.css", "+  --bg: #000; see #123"],
+    ["web/x.css", "+  --bg: #000; see #123, #456"],
+    ["web/x.css", "+    see #123, ok);"],
+    ["web/x.tsx", '+<a href="#123">x</a>'],
+    ["web/x.tsx", '+const t = { title: "#123" };'],
+    ["web/x.html", '+<a href="#1234">x</a>'],
+    ["web/x.tsx", '+<div className="a-[#12]" />'],
   ];
   for (const [filename, line] of strict) assert.equal(findNumbers([{ filename, patch: patch(line) }]).total, 1, `${filename} ${line}`);
 });
@@ -204,11 +248,17 @@ test("protected paths", () => {
     ["web/.config/mise/config.toml", "tooling"],
     [".claude/settings.json", "agent"],
     [".claude/skills/x/SKILL.md", "agent"],
-    ["web/.claude/agents/a.md", "agent"],
     ["AGENTS.md", "agent"],
-    ["web/AGENTS.md", "agent"],
+    ["GEMINI.md", "agent"],
+    [".mcp.json", "agent"],
+    [".codex/config.toml", "agent"],
+    [".tool-versions", "tooling"],
+    ["mise/config.toml", "tooling"],
+    ["mise.dev.local.toml", "tooling"],
+    ["mise-tasks/build", "script"],
+    [".npmrc", "deps"],
+    ["web/.npmrc", "deps"],
     ["CLAUDE.md", "agent"],
-    ["backend/claude.md", "agent"],
     ["compose.yaml", "tooling"],
     ["ops/postgres/roles.sql", "tooling"],
     ["backend/Dockerfile.dev", "tooling"],
@@ -220,7 +270,7 @@ test("protected paths", () => {
     assert.equal(r.hits[0].group, group, path);
   }
   // names that only look like them are not protected
-  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml"]) {
+  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml", "web/AGENTS.md", "backend/claude.md", "docs/agents.md", "web/.claude/agents/a.md", "web/.mcp.json", "web/GEMINI.md", "web/.tool-versions", "web/mise/config.toml", "backend/mise-tasks/x", "docs/.codex/x"]) {
     assert.equal(checkProtected(f(name), "").state, "pass", name);
   }
   // generated files are allowed when the contract changed in the same pull request
@@ -302,7 +352,8 @@ test("size limit: lines, files and characters of diff", () => {
   assert.equal(checkSize(locks, 2).tooLarge, false);
 });
 
-test("hourly limits: 6 for an author, 30 for the repository", () => {
+test("hourly limits: 10 for an author, 30 for the repository", () => {
+  assert.equal(MAX_RUNS_PER_AUTHOR_PER_HOUR, 10);
   assert.equal(checkRate(MAX_RUNS_PER_AUTHOR_PER_HOUR, 1).over, false);
   assert.equal(checkRate(MAX_RUNS_PER_AUTHOR_PER_HOUR + 1, 1).over, true);
   assert.equal(checkRate(1, MAX_RUNS_PER_REPO_PER_HOUR).over, false);
@@ -335,7 +386,7 @@ const validFacts = () => ({
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
   agent: { found: true },
-  numbers: { total: 0, hits: [] },
+  numbers: { total: 0, unread: 0, hits: [] },
   protected: { state: "pass", total: 0, hits: [] },
   tests: { state: "pass" },
 });
@@ -417,7 +468,8 @@ test("analyze: no model call when a check fails, the pull request waits, it is t
   const three = [1, 2, 3].map((n) => ({ number: n, created_at: `2026-01-0${n}T00:00:00Z` }));
   assert.equal(noModel(goodInput({ pr: { ...goodInput().pr, number: 3 }, openPulls: three })).waiting.waits, true);
   assert.equal(noModel(goodInput({ pr: { ...goodInput().pr, changed_files: 400 } })).size.tooLarge, true);
-  assert.equal(noModel(goodInput({ runs: { author: 7, repo: 1 } })).rate.over, true);
+  assert.equal(noModel(goodInput({ runs: { author: 11, repo: 1 } })).rate.over, true);
+  assert.equal(analyze(goodInput({ runs: { author: 10, repo: 1 } }), NONCE).facts.rate.over, false);
   assert.equal(noModel(goodInput({ runs: { author: 1, repo: 31 } })).rate.over, true);
 });
 
@@ -428,7 +480,7 @@ test("analyze: ask_model_anyway asks the model past a failing check or a waiting
   const three = [1, 2, 3].map((n) => ({ number: n, created_at: `2026-01-0${n}T00:00:00Z` }));
   assert.equal(analyze(goodInput({ mode: anyway, pr: { ...goodInput().pr, number: 3 }, openPulls: three }), NONCE).facts.modelAsked, true);
   assert.equal(analyze(goodInput({ mode: anyway, pr: { ...goodInput().pr, changed_files: 400 } }), NONCE).facts.modelAsked, false);
-  assert.equal(analyze(goodInput({ mode: anyway, runs: { author: 9, repo: 1 } }), NONCE).facts.modelAsked, false);
+  assert.equal(analyze(goodInput({ mode: anyway, runs: { author: 11, repo: 1 } }), NONCE).facts.modelAsked, false);
 });
 
 test("analyze: a pull request whose base is not main stops the check", () => {
@@ -444,8 +496,12 @@ test("analyze: with more than 300 files nothing is said about the files", () => 
   assert.deepEqual([facts.size.tooLarge, facts.size.unread, facts.modelAsked], [true, true, false]);
   assert.equal(facts.tests.state, "unchecked");
   assert.deepEqual(facts.protected, { state: "unchecked", total: 0, hits: [] });
-  assert.deepEqual(facts.numbers, { total: 0, hits: [] });
+  assert.deepEqual(facts.numbers, { total: 0, unread: 0, hits: [] });
   assert.equal(facts.fixes.state, "pass", "the description is still checked");
+  // the numbers of files nobody read are not counted: without the override in analyze, this list would give a hit
+  const listed = [{ filename: "backend/a.go", status: "modified", additions: 1, deletions: 0, changes: 1, patch: patch("+// #99") }];
+  const again = analyze(goodInput({ files: listed, pr: { ...goodInput().pr, changed_files: 400 }, mode: { dryRun: true, askAnyway: true } }), NONCE).facts;
+  assert.deepEqual(again.numbers, { total: 0, unread: 0, hits: [] });
 });
 
 test("analyze: not a fork and not open stop the check; a hostile login or head is refused", () => {

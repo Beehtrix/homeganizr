@@ -36,7 +36,7 @@ const facts = (over = {}) => ({
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
   agent: { found: true },
-  numbers: { total: 0, hits: [] },
+  numbers: { total: 0, unread: 0, hits: [] },
   protected: { state: "pass", total: 0, hits: [] },
   tests: { state: "pass" },
   ...over,
@@ -137,10 +137,8 @@ test("result: facts of another head commit are red with 'could not check' on a p
   const good = JSON.stringify(facts());
   const out = run({ factsText: good, modelText: modelOutput(), env: { HEAD_SHA: "e".repeat(40) } });
   assert.equal(out.result, "red");
-  assert.match(out.body, /could not run to the end/);
-  assert.doesNotMatch(out.body, /No rule is broken/);
-  assert.match(out.body.split("\n")[0], new RegExp(`sha=${"e".repeat(40)}`), "the marker names the head of the event");
-  assert.equal(out.post, true);
+  assert.equal(out.post, false, "an older run posts nothing, so it cannot replace the comment of a newer run");
+  assert.doesNotMatch(out.body, /No rule is broken|Check against the contribution rules/);
   // no head commit in the environment of a pull request event: also red
   assert.equal(run({ factsText: good, modelText: modelOutput(), env: { HEAD_SHA: "" } }).result, "red");
   // a manual run has no head commit in its event: the facts are compared with the other settings only
@@ -148,11 +146,28 @@ test("result: facts of another head commit are red with 'could not check' on a p
   assert.equal(dispatch.result, "green");
 });
 
+test("result: the text of a dry run (the run summary) holds no bare number and no bare hex run, for hostile facts", () => {
+  const prefix = 5312238;
+  const hostile = [
+    facts({ fixes: { state: "fail", code: "no_issue", issue: prefix }, dryRun: true }),
+    facts({ numbers: { total: prefix, unread: prefix, hits: [{ path: `docs/${prefix}.md`, line: prefix, kind: "hash" }] }, dryRun: true }),
+    facts({ waiting: { openCount: prefix, waits: true }, dryRun: true }),
+    facts({ size: { lines: prefix, files: prefix, chars: prefix, tooLarge: true, unread: true }, rate: { authorRuns: prefix, repoRuns: prefix, over: true }, dryRun: true }),
+  ];
+  for (const f of hostile) {
+    const out = run({ factsText: JSON.stringify(f), modelText: modelOutput(), env: { EVENT_NAME: "workflow_dispatch", INPUT_DRY_RUN: "true", INPUT_ASK_MODEL: "false", HEAD_SHA: "" } });
+    assert.equal(out.post, false);
+    const shown = out.body.replace(/<!--.*?-->/g, "").replace(/`[^`\n]*`/g, "").replace(/\]\(https:[^)]*\)/g, "]");
+    assert.doesNotMatch(shown, /[0-9a-f]{7,}/i);
+    for (const digits of shown.match(/[0-9]+/g) ?? []) assert.ok(["2", "30", "300", "800"].includes(digits), digits);
+  }
+});
+
 test("result: a model answer cannot change a rule that failed before it", () => {
   const failing = JSON.stringify(facts({ modelAsked: false, tests: { state: "fail" } }));
   const out = run({ factsText: failing, modelText: modelOutput() });
   assert.equal(out.result, "red");
-  assert.match(out.body, /Please add a test/);
+  assert.match(out.body, /Please change:\*\* Add a test that fails/);
   // a model answer is ignored when the facts say the model was not asked
   assert.doesNotMatch(out.body, /does what the issue asks/);
 });
@@ -304,7 +319,7 @@ test("post: a body without the marker on its first line, or too long, is never p
 });
 
 // ---- gather ----
-function fakeGitHub({ pr, files = [], issue = null, pulls = [], runs = { total_count: 0, workflow_runs: [] }, headMoves = false }) {
+function fakeGitHub({ pr, files = Array.from({ length: Math.min(pr.changed_files ?? 0, 300) }, (_, i) => ({ filename: `f${i}.txt` })), issue = null, pulls = [], runs = { total_count: 0, workflow_runs: [] }, headMoves = false }) {
   const asked = [];
   let prReads = 0;
   const api = {
@@ -399,9 +414,16 @@ test("gather: more than 300 files are not read, and no file check says anything 
   assert.match(out.body, /too large for the automated check/);
   assert.doesNotMatch(out.body, /No protected file changed|A test file changed|Please add a test|No issue or pull request number was found/);
   // 300 files are the most that are read: that case is read as usual
-  const edge = fakeGitHub({ pr: prData({ changed_files: 300 }), files: [{ filename: "a.go", patch: "+x", changes: 1 }] });
-  assert.ok((await readPullRequest(edge, REPO, 5, {})).input.files.length === 1);
+  const edge = fakeGitHub({ pr: prData({ changed_files: 300 }) });
+  assert.ok((await readPullRequest(edge, REPO, 5, {})).input.files.length === 300);
   assert.ok(edge.asked.some((p) => p.includes("/files")));
+});
+
+test("gather: a list of files shorter than the API says, or too many open pull requests to read, is an error and not a pass", async () => {
+  const short = fakeGitHub({ pr: prData({ changed_files: 5 }), files: [{ filename: "a.go", patch: "+x", changes: 1 }] });
+  await assert.rejects(() => readPullRequest(short, REPO, 5, {}), /not complete/);
+  const many = fakeGitHub({ pr: prData(), pulls: Array.from({ length: 1000 }, (_, i) => ({ number: i + 100, created_at: "2026-01-01T00:00:00Z", user: { login: "other" } })) });
+  await assert.rejects(() => readPullRequest(many, REPO, 5, {}), /too many open pull requests/);
 });
 
 test("gather: a missing description is read as 'no Fixes line'", async () => {
@@ -738,6 +760,10 @@ test("workflow: only the structured_output part leaves the model job, in a step 
   assert.match(ask, /> "\$raw\/model-output\.json" 2> "\$raw\/stderr\.txt"/);
   assert.doesNotMatch(model, /set -x|xtrace|--verbose|--debug|tee |cat "\$raw|cat "\$file|\$raw\/model-output\.json" \|/);
   assert.doesNotMatch(model, /outside-pr-rules\/out\/[^\n]*claude|\$out\/model-output/);
+  // no part of the error output of the command is printed: the step prints the exit code and a fixed sentence only
+  assert.doesNotMatch(ask, /\bhead -|\btail -|<\s*"[^"\n]*stderr|\$\(<|\bcat\b[^\n]*stderr/);
+  assert.equal((ask.match(/stderr\.txt/g) ?? []).length, 1, "the error file is only written, never read");
+  assert.match(ask, /echo "The model command ended with exit code \$status\. Its output is not printed\."/);
   // the last job reads the extracted part only
   assert.match(job("outside-pr-rules"), /name: verdict/);
 });

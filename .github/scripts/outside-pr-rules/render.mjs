@@ -49,7 +49,8 @@ export function evaluate(env) {
     // Facts and settings must agree: the facts come from another job.
     if (facts.number !== number || facts.repo !== repo || facts.dryRun !== mode.dryRun || facts.askModelAnyway !== mode.askAnyway) return couldNot("facts");
     // A pull request event names its head commit: facts of another commit (an older attempt of this run) are not trusted.
-    if (env.EVENT_NAME === "pull_request_target" && facts.headSha !== headSha) return couldNot("facts");
+    // The job ends red and posts nothing: a comment from an older run must not replace the comment of a newer one.
+    if (env.EVENT_NAME === "pull_request_target" && facts.headSha !== headSha) return red("The facts are about another commit than this run. Nothing is posted.", false);
 
     let model = { state: "not_asked" };
     if (facts.modelAsked) {

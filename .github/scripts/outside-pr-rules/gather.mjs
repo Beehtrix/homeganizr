@@ -22,6 +22,8 @@ import {
   resolveRunMode,
 } from "./rules.mjs";
 
+const MAX_OPEN_PULLS_READ = 1000;
+
 export async function readPullRequest(api, repo, number, mode) {
   const base = `/repos/${repo}`;
   const pr = await api.get(`${base}/pulls/${number}`);
@@ -37,6 +39,8 @@ export async function readPullRequest(api, repo, number, mode) {
 
   const headSha = pr.head.sha;
   const files = pr.changed_files <= MAX_LISTED_FILES ? await api.paginate(`${base}/pulls/${number}/files`, { maxPages: 3 }) : [];
+  // "Passed" is only for what was read: a list that is shorter than the API says it should be is an error ("could not check").
+  if (pr.changed_files <= MAX_LISTED_FILES && files.length < pr.changed_files) throw new Error("the list of changed files is not complete");
   const commits = await api.paginate(`${base}/pulls/${number}/commits`, { maxPages: 1 }).then((c) => c.slice(0, MAX_COMMITS_READ));
 
   const parsed = parseFixesLine(pr.body);
@@ -46,7 +50,8 @@ export async function readPullRequest(api, repo, number, mode) {
     if (raw) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
   }
 
-  const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: 10 });
+  const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
+  if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
   const openPulls = allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
 
   const since = encodeURIComponent(`>=${new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
