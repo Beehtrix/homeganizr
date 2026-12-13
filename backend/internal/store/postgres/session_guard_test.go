@@ -217,11 +217,12 @@ func TestWorkNotDoneForASessionIsNotCheckedAgainstOne(t *testing.T) {
 // clamp, the devices' "signed in" and the check that ends a request cannot
 // drift from the application's count. Every migration and every query, of any
 // number, is read; one that writes the length as a literal fails here. The one
-// thing allowed is what a device's 90 days of disuse is written as (the
-// devices' policies and sweep of 00021: another length, the device's own).
+// thing allowed is what a device's 90 days of disuse is written as, and only
+// in 00021_devices.sql, on a device that is not removed (its policies and
+// sweep: another length, the device's own).
 func TestNoSQLWritesTheSessionLengthAsALiteral(t *testing.T) {
 	literal := regexp.MustCompile(`(?i)2160|interval\s+'90\s*days'|90\s*\*\s*24`)
-	deviceDisuse := regexp.MustCompile(`(?i)last_used_at\s*<=\s*(pg_catalog\.)?statement_timestamp\(\)\s*-\s*interval\s+'90 days'`)
+	deviceDisuse := regexp.MustCompile(`(?i)removed_at\s+IS\s+NULL\s+AND\s+(d\.)?last_used_at\s*<=\s*(pg_catalog\.)?statement_timestamp\(\)\s*-\s*interval\s+'90 days'`)
 	var files []string
 	for _, pattern := range []string{"../../../db/queries/*.sql", "../../../db/migrations/*.sql"} {
 		found, err := filepath.Glob(pattern)
@@ -239,7 +240,10 @@ func TestNoSQLWritesTheSessionLengthAsALiteral(t *testing.T) {
 			}
 			code = append(code, line)
 		}
-		text := deviceDisuse.ReplaceAllString(strings.Join(code, "\n"), "")
+		text := strings.Join(code, "\n")
+		if filepath.Base(f) == "00021_devices.sql" {
+			text = deviceDisuse.ReplaceAllString(text, "")
+		}
 		assert.False(t, literal.MatchString(text), "%s writes the session's absolute length as a literal: pass auth.SessionMaxLife in", f)
 	}
 }
