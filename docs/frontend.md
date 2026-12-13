@@ -10,6 +10,10 @@ Status: The React app and development component sheet are implemented.
 
 Part of [[architecture]]. See [[design-brief]] for the visual design and [[translations]] for the catalogues.
 
+## Formatting
+
+Prettier formats sources, tests, shell and JavaScript scripts, configuration, HTML and Markdown throughout `web/`. It skips installed dependencies, generated code, build and test output, lockfiles and screenshots. The ignore files keep their existing rule order and layout. ESLint checks code quality and translation rules. The `web` job checks formatting through `lint:web`, and a formatting failure fails the required `ci` check. See [[development#Local tooling]] for the local commands.
+
 ## Theming
 
 - Two levels of CSS variables: palette variables (raw colours) and semantic variables (action, state, focus, surface, text) that point at the palette.
