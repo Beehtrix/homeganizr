@@ -54,10 +54,16 @@ func (r *DeviceRepository) FindForSignIn(ctx context.Context, email string, afte
 	return r.next.FindForSignIn(ctx, email, after)
 }
 
+// Get passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	return r.next.Get(ctx, id)
+}
+
 // ListForMember passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now time.Time, after time.Time) ([]store.DeviceListing, error) {
-	return r.next.ListForMember(ctx, memberID, now, after)
+func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now time.Time, after time.Time, bornAfter time.Time) ([]store.DeviceListing, error) {
+	return r.next.ListForMember(ctx, memberID, now, after, bornAfter)
 }
 
 // LiveMarkers passes the call to the next layer. Write it by hand in a sibling
@@ -100,6 +106,12 @@ func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash 
 // file to cache it: the generator then leaves it alone.
 func (r *DeviceRepository) SaveTries(ctx context.Context, id uuid.UUID, t store.Throttle) error {
 	return r.next.SaveTries(ctx, id, t)
+}
+
+// SignOutOthers passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *DeviceRepository) SignOutOthers(ctx context.Context, memberID uuid.UUID, keep uuid.UUID, at time.Time) error {
+	return r.next.SignOutOthers(ctx, memberID, keep, at)
 }
 
 // TouchSession passes the call to the next layer. Write it by hand in a sibling

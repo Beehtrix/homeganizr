@@ -75,9 +75,16 @@ func (r *DeviceRepository) FindForSignIn(ctx context.Context, email string, afte
 	return r0, err
 }
 
-func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now time.Time, after time.Time) ([]store.DeviceListing, error) {
+func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (store.Device, error) {
 	start := time.Now()
-	r0, err := r.next.ListForMember(ctx, memberID, now, after)
+	r0, err := r.next.Get(ctx, id)
+	r.c.observe("device", "Get", start, err)
+	return r0, err
+}
+
+func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now time.Time, after time.Time, bornAfter time.Time) ([]store.DeviceListing, error) {
+	start := time.Now()
+	r0, err := r.next.ListForMember(ctx, memberID, now, after, bornAfter)
 	r.c.observe("device", "ListForMember", start, err)
 	return r0, err
 }
@@ -128,6 +135,13 @@ func (r *DeviceRepository) SaveTries(ctx context.Context, id uuid.UUID, t store.
 	start := time.Now()
 	err := r.next.SaveTries(ctx, id, t)
 	r.c.observe("device", "SaveTries", start, err)
+	return err
+}
+
+func (r *DeviceRepository) SignOutOthers(ctx context.Context, memberID uuid.UUID, keep uuid.UUID, at time.Time) error {
+	start := time.Now()
+	err := r.next.SignOutOthers(ctx, memberID, keep, at)
+	r.c.observe("device", "SignOutOthers", start, err)
 	return err
 }
 

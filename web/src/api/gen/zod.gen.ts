@@ -1002,6 +1002,11 @@ export const zRevokeAgentTokenResponse = z.void();
  */
 export const zListDevicesResponse = zDevices;
 
+/**
+ * The other devices are signed out and forgotten. The session cookie and the devices cookie are set to the new values.
+ */
+export const zSignOutOtherDevicesResponse = z.void();
+
 export const zRemoveDevicePath = z.object({
     deviceId: z.uuid()
 });

@@ -529,6 +529,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/sign-out-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out everywhere else
+         * @description Signs the member out of every device but the one making the request, and forgets them: all the member's sessions end, every other device is marked removed and its marker erased (so signing in there works as on a new device), and this device gets a new session and a new marker, so that nothing it held before still works. The new session keeps the start of the one it replaces: it still ends at most 90 days after the sign-in it came from. A window on any ended session receives session.ended, and the member's screens read their devices again; both are sent once the answer has been written. The password, the member's agent tokens and the sign-in counters are untouched. It asks for nothing but the session: no password, no body. Like every operation that sets the session cookie, it is refused when the browser says the request comes from another site or origin, and then changes nothing. Limited per member, with the limit of removeDevice.
+         */
+        post: operations["signOutOtherDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{deviceId}": {
         parameters: {
             query?: never;
@@ -1830,7 +1850,7 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. A new or rotated marker is written only by an answer that succeeds, and the cookie is read only by those same operations. A refused request writes no marker and clears none; the only Set-Cookie for the devices cookie it can carry is the renewal of a session it also presented (about once an hour of use), which sends back the same value, with its 90 days counted from then, so that the browser never forgets a device the server still remembers. */
+        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword, signOutOtherDevices) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. A new or rotated marker is written only by an answer that succeeds, and the cookie is read only by those same operations. A refused request writes no marker and clears none; the only Set-Cookie for the devices cookie it can carry is the renewal of a session it also presented (about once an hour of use), which sends back the same value, with its 90 days counted from then, so that the browser never forgets a device the server still remembers. */
         SessionCookie: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
@@ -3118,6 +3138,36 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotSignedIn"];
+        };
+    };
+    signOutOtherDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The other devices are signed out and forgotten. The session cookie and the devices cookie are set to the new values. */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotSignedIn"];
+            /** @description The browser says the request comes from another site or origin (code cross_origin). Nothing is changed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     removeDevice: {

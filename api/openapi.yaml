@@ -1457,6 +1457,49 @@ paths:
                 $ref: "#/components/schemas/Devices"
         "401":
           $ref: "#/components/responses/NotSignedIn"
+  /api/v1/devices/sign-out-others:
+    post:
+      operationId: signOutOtherDevices
+      summary: Sign out everywhere else
+      description: >-
+        Signs the member out of every device but the one making the request,
+        and forgets them: all the member's sessions end, every other device is
+        marked removed and its marker erased (so signing in there works as on a
+        new device), and this device gets a new session and a new marker, so
+        that nothing it held before still works. The new session keeps the
+        start of the one it replaces: it still ends at most 90 days after
+        the sign-in it came from. A window on any ended session receives
+        session.ended, and the member's screens read their devices again; both
+        are sent once the answer has been written. The password, the member's
+        agent tokens and the sign-in counters are untouched. It asks for
+        nothing but the session: no password, no body. Like every operation that
+        sets the session cookie, it is refused when the browser says the request
+        comes from another site or origin, and then changes nothing. Limited per
+        member, with the limit of removeDevice.
+      tags: [session]
+      x-mcp: false
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: >-
+            The other devices are signed out and forgotten. The session cookie
+            and the devices cookie are set to the new values.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SessionCookie"
+        "401":
+          $ref: "#/components/responses/NotSignedIn"
+        "403":
+          description: >-
+            The browser says the request comes from another site or origin
+            (code cross_origin). Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/devices/{deviceId}:
     parameters:
       - $ref: "#/components/parameters/DeviceId"
@@ -2178,7 +2221,7 @@ components:
         plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no
         Domain.
         An answer that starts a session (signIn, confirmHousehold,
-        acceptInvite, resetPassword) also sets a second cookie, the devices
+        acceptInvite, resetPassword, signOutOtherDevices) also sets a second cookie, the devices
         cookie (__Host-homeganizr_devices; homeganizr_devices without Secure
         in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90
         days, holding up to five markers of remembered devices. A new or

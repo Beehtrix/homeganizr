@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 )
 
@@ -52,6 +53,20 @@ func (r *SessionRepository) End(ctx context.Context, tokenHash []byte) (bool, er
 	return r0, err
 }
 
+func (r *SessionRepository) EndAllOf(ctx context.Context, memberID uuid.UUID) ([]store.EndedSession, error) {
+	start := time.Now()
+	r0, err := r.next.EndAllOf(ctx, memberID)
+	r.log.Observe(ctx, "session", "EndAllOf", start, err)
+	return r0, err
+}
+
+func (r *SessionRepository) Find(ctx context.Context, tokenHash []byte) (store.Session, error) {
+	start := time.Now()
+	r0, err := r.next.Find(ctx, tokenHash)
+	r.log.Observe(ctx, "session", "Find", start, err)
+	return r0, err
+}
+
 func (r *SessionRepository) Get(ctx context.Context, tokenHash []byte) (store.Session, error) {
 	start := time.Now()
 	r0, err := r.next.Get(ctx, tokenHash)
@@ -59,9 +74,9 @@ func (r *SessionRepository) Get(ctx context.Context, tokenHash []byte) (store.Se
 	return r0, err
 }
 
-func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt time.Time, expiresAt time.Time) error {
+func (r *SessionRepository) Touch(ctx context.Context, tokenHash []byte, lastUsedAt time.Time, expiresAt time.Time, maxLife time.Duration) error {
 	start := time.Now()
-	err := r.next.Touch(ctx, tokenHash, lastUsedAt, expiresAt)
+	err := r.next.Touch(ctx, tokenHash, lastUsedAt, expiresAt, maxLife)
 	r.log.Observe(ctx, "session", "Touch", start, err)
 	return err
 }
