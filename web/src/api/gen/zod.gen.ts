@@ -72,6 +72,13 @@ export const zWsAgentTokensChanged = z.object({
 });
 
 /**
+ * Sent to every connection of one member when their devices changed (one signed in, signed out, was removed or was forgotten), the one that caused it included. A signal only, carrying nothing: the browser reads them again with listDevices.
+ */
+export const zWsDevicesChanged = z.object({
+    type: z.enum(['devices.changed'])
+});
+
+/**
  * Done on this day.
  */
 export const zOneOffOnDay = z.object({
@@ -352,7 +359,8 @@ export const zWsMessage = z.discriminatedUnion('type', [
     z.extend(zWsInvitesChanged, { type: z.literal('invites.changed') }),
     z.extend(zWsHouseholdChanged, { type: z.literal('household.changed') }),
     z.extend(zWsAgentSettingsChanged, { type: z.literal('agent_settings.changed') }),
-    z.extend(zWsAgentTokensChanged, { type: z.literal('agent_tokens.changed') })
+    z.extend(zWsAgentTokensChanged, { type: z.literal('agent_tokens.changed') }),
+    z.extend(zWsDevicesChanged, { type: z.literal('devices.changed') })
 ]);
 
 /**
@@ -697,6 +705,46 @@ export const zAgentToken = z.object({
  */
 export const zAgentTokens = z.array(zAgentToken).check(z.maxLength(100));
 
+/**
+ * The family of browser a device runs, worked out by the server from the browser's own description and kept as one of these words ("other" when it cannot tell, or for a device that was already signed in when devices were introduced). The app writes the words.
+ */
+export const zBrowserFamily = z.enum([
+    'firefox',
+    'chrome',
+    'safari',
+    'edge',
+    'other'
+]);
+
+/**
+ * The family of system a device runs, as for BrowserFamily.
+ */
+export const zSystemFamily = z.enum([
+    'windows',
+    'mac',
+    'linux',
+    'android',
+    'ios',
+    'other'
+]);
+
+/**
+ * A device remembered for the signed-in member. Nothing about wrong tries, counts or waits is here, nor any network address.
+ */
+export const zDevice = z.object({
+    id: z.uuid(),
+    browser: zBrowserFamily,
+    system: zSystemFamily,
+    current: z.boolean(),
+    signed_in: z.boolean(),
+    last_used_at: z.iso.datetime()
+});
+
+/**
+ * The member's devices: this one first, then the others, the most recently used first. At most 10.
+ */
+export const zDevices = z.array(zDevice).check(z.maxLength(10));
+
 export const zCreateAgentTokenRequest = z.object({
     name: zAgentTokenName,
     access: zAgentAccess,
@@ -748,6 +796,11 @@ export const zInviteId = z.uuid();
  * The id of one of the member's access tokens, as listAgentTokens gives it.
  */
 export const zAgentTokenId = z.uuid();
+
+/**
+ * The id of one of the member's devices, as listDevices gives it.
+ */
+export const zDeviceId = z.uuid();
 
 /**
  * The service is healthy.
@@ -943,6 +996,20 @@ export const zRevokeAgentTokenPath = z.object({
  * The token is revoked.
  */
 export const zRevokeAgentTokenResponse = z.void();
+
+/**
+ * The member's devices.
+ */
+export const zListDevicesResponse = zDevices;
+
+export const zRemoveDevicePath = z.object({
+    deviceId: z.uuid()
+});
+
+/**
+ * The device is removed.
+ */
+export const zRemoveDeviceResponse = z.void();
 
 /**
  * The household's day and the three lists, each in order.

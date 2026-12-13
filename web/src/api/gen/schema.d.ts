@@ -509,6 +509,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the member's devices
+         * @description Returns the signed-in member's own devices: the browsers that have signed in for them and are remembered, at most 10. This device comes first, then the others, the most recently used first. Nobody sees another member's devices, the owner included. A device is described by a browser family and a system family, never by anything else about it, and nothing here says how many wrong tries it saw or whether it is waiting.
+         */
+        get: operations["listDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of one of the member's devices, as listDevices gives it. */
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a device
+         * @description Forgets one of the signed-in member's devices other than the one making the request: its session ends at once (its open windows receive session.ended) and it is no longer remembered, so signing in there again works as on a new device. Every connection of the member receives a devices.changed message. Limited per member.
+         */
+        delete: operations["removeDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/now": {
         parameters: {
             query?: never;
@@ -730,7 +773,7 @@ export interface components {
             version: string;
         };
         /** @description A message the server pushes over the live connection (openLive), told apart by its type. The browser never sends one. */
-        WSMessage: components["schemas"]["WSHello"] | components["schemas"]["WSMeUpdated"] | components["schemas"]["WSSessionEnded"] | components["schemas"]["WSRoomsChanged"] | components["schemas"]["WSTasksChanged"] | components["schemas"]["WSMembersChanged"] | components["schemas"]["WSInvitesChanged"] | components["schemas"]["WSHouseholdChanged"] | components["schemas"]["WSAgentSettingsChanged"] | components["schemas"]["WSAgentTokensChanged"];
+        WSMessage: components["schemas"]["WSHello"] | components["schemas"]["WSMeUpdated"] | components["schemas"]["WSSessionEnded"] | components["schemas"]["WSRoomsChanged"] | components["schemas"]["WSTasksChanged"] | components["schemas"]["WSMembersChanged"] | components["schemas"]["WSInvitesChanged"] | components["schemas"]["WSHouseholdChanged"] | components["schemas"]["WSAgentSettingsChanged"] | components["schemas"]["WSAgentTokensChanged"] | components["schemas"]["WSDevicesChanged"];
         /** @description Sent to the connection that just opened, as its first message. Carries the server's version, so the app can tell whether a new version is out. */
         WSHello: {
             /**
@@ -816,6 +859,14 @@ export interface components {
              * @enum {string}
              */
             type: "agent_tokens.changed";
+        };
+        /** @description Sent to every connection of one member when their devices changed (one signed in, signed out, was removed or was forgotten), the one that caused it included. A signal only, carrying nothing: the browser reads them again with listDevices. */
+        WSDevicesChanged: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "devices.changed";
         };
         /** @description When a task happens. Exactly one kind: once, repeating a set time after it was last done, or fixed to the calendar. */
         Schedule: components["schemas"]["OneOffSchedule"] | components["schemas"]["AfterCompletionInput"] | components["schemas"]["CalendarSchedule"];
@@ -1519,6 +1570,34 @@ export interface components {
         };
         /** @description The member's tokens: active ones first, the newest first, then revoked or expired ones for 30 days after they ended, the most recently ended first. At most 100. */
         AgentTokens: components["schemas"]["AgentToken"][];
+        /**
+         * @description The family of browser a device runs, worked out by the server from the browser's own description and kept as one of these words ("other" when it cannot tell, or for a device that was already signed in when devices were introduced). The app writes the words.
+         * @enum {string}
+         */
+        BrowserFamily: "firefox" | "chrome" | "safari" | "edge" | "other";
+        /**
+         * @description The family of system a device runs, as for BrowserFamily.
+         * @enum {string}
+         */
+        SystemFamily: "windows" | "mac" | "linux" | "android" | "ios" | "other";
+        /** @description A device remembered for the signed-in member. Nothing about wrong tries, counts or waits is here, nor any network address. */
+        Device: {
+            /** Format: uuid */
+            id: string;
+            browser: components["schemas"]["BrowserFamily"];
+            system: components["schemas"]["SystemFamily"];
+            /** @description Whether this is the device making the request. */
+            current: boolean;
+            /** @description Whether the device has a session that is still on. */
+            signed_in: boolean;
+            /**
+             * Format: date-time
+             * @description When the device was last used (signed in, or used while signed in), to within about an hour.
+             */
+            last_used_at: string;
+        };
+        /** @description The member's devices: this one first, then the others, the most recently used first. At most 10. */
+        Devices: components["schemas"]["Device"][];
         CreateAgentTokenRequest: {
             name: components["schemas"]["AgentTokenName"];
             access: components["schemas"]["AgentAccess"];
@@ -1746,10 +1825,12 @@ export interface components {
         InviteId: string;
         /** @description The id of one of the member's access tokens, as listAgentTokens gives it. */
         AgentTokenId: string;
+        /** @description The id of one of the member's devices, as listDevices gives it. */
+        DeviceId: string;
     };
     requestBodies: never;
     headers: {
-        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. */
+        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. It is set only by an answer that succeeds, never by a refusal, and read only by those same operations. */
         SessionCookie: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
@@ -3008,6 +3089,77 @@ export interface operations {
             401: components["responses"]["NotSignedIn"];
             /** @description The member has no such token (code agent_token_not_found). A token of another member gets the same answer. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member's devices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Devices"];
+                };
+            };
+            401: components["responses"]["NotSignedIn"];
+        };
+    };
+    removeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of one of the member's devices, as listDevices gives it. */
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request does not match the contract (code invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["NotSignedIn"];
+            /** @description The member has no such device (code device_not_found). A device of another member, or of another household, gets the same answer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The device is the one making the request (code current_device): a member leaves it by signing out. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
