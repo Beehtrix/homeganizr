@@ -76,15 +76,16 @@ type deviceGrant struct {
 // Lock order, the one every place that ends devices and sessions together
 // follows (the sweep, a reset, a member's removal, removing a device, this):
 // the member's row, then the member's devices (by id when several), then their
-// sessions. The member's two locks do not conflict (this one holds it FOR NO
-// KEY UPDATE, removing a device FOR KEY SHARE), so only that order keeps this
-// and a removal of the same device from waiting for each other. The devices
-// that give way are locked before their sessions are ended, and so is the
-// device that is renewed. See 00021_devices.sql, "Lock order".
+// sessions. A sign-in, removing a device and signing out everywhere else all
+// hold the member's row FOR NO KEY UPDATE, so they take turns there. The devices that give
+// way are locked before their sessions are ended, and so is the device that is
+// renewed. See 00021_devices.sql, "Lock order" (its note that removing a device
+// holds the member FOR KEY SHARE is out of date: it holds it exclusively).
 //
 // With known (a device of this member that the sign-in matched), the device
 // is renewed: a new marker in its row, its label as of this request, its
-// count of wrong tries cleared, and its previous session replaced. Without
+// count of wrong tries cleared only when the caller says so (clearTries, see
+// startSessionBorn), and its previous session replaced. Without
 // it, a device is made. Either way the member ends with at most MaxDevices
 // current devices, this one among them: the others used longest ago go, with
 // their sessions, as many as it takes, never the device signing in (a member
@@ -638,6 +639,11 @@ func (s *DeviceService) SignOutOthers(ctx context.Context) (SignedOutOthers, err
 				return err
 			}
 		}
+		// Takes every device of the member, the asking one included, FOR UPDATE
+		// before any session is deleted below (sign_out_other_devices): the
+		// password check holds that device and then waits on this session, so
+		// the device must be taken first. The rotation in startSessionBorn finds
+		// its row already held.
 		if err := a.Devices.SignOutOthers(ctx, id.MemberID, keep, now); errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn
 		} else if err != nil {
