@@ -119,6 +119,7 @@
           <span class="px t-yellow">Add a member</span>
           <label class="field"><span class="field__label">Name</span><input class="input" name="name" autocomplete="off" required></label>
           <label class="field"><span class="field__label">Email</span><input class="input" type="email" name="email" autocomplete="off" required><span class="field__hint">They will get an email with a link to join.</span></label>
+          <label class="field"><span class="field__label">Your password</span><input class="input" type="password" name="password" autocomplete="current-password" required><span class="field__hint">Asked again because this opens a new way into your household.</span></label>
           <div style="padding:0 var(--depth) var(--depth) 0"><button class="btn btn--primary" type="submit">Add member</button></div>
         </form>
       </section>
@@ -297,6 +298,7 @@
             </div>
           </fieldset>
           <div class="hkeys"><button class="btn btn--quiet btn--sm" type="button">Choose tools</button><span class="field__hint">8 tools chosen</span></div>
+          <label class="field"><span class="field__label">Your password</span><input class="input" type="password" name="password" autocomplete="current-password" required><span class="field__hint">Asked again because this opens a new way into your household.</span></label>
           <div style="padding:0 var(--depth) var(--depth) 0"><button class="btn btn--primary" type="submit">Create token</button></div>
         </form>
       </section>
@@ -311,7 +313,7 @@
         </ul>
         <p class="dim" style="margin-top:16px">A device you don't use for 90 days leaves this list on its own.</p>
         <div class="hkeys" style="margin-top:12px"><button class="btn btn--quiet btn--sm" type="button" id="others-key">Sign out everywhere else</button></div>
-        <p class="dim" id="others-done" hidden>Signed out everywhere else.</p>
+        <p class="dim" id="others-done" style="margin-top:8px" hidden>Signed out everywhere else.</p>
       </section>
     </div>
 
