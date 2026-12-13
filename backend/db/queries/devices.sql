@@ -73,6 +73,22 @@ SELECT marker_hash FROM devices
 WHERE household_id = @household_id AND marker_hash = ANY(sqlc.arg(hashes)::bytea[])
   AND removed_at IS NULL AND last_used_at > @after;
 
+-- name: LockOwnDevice :one
+-- Household transaction: a current device of the household, locked until the
+-- transaction ends, so that tries at the member's password from it are
+-- counted one after the other, as FindDeviceForSignIn does for a sign-in.
+SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
+       failures, level, blocked_until, last_failure_at, counting_since
+FROM devices
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+FOR UPDATE;
+
+-- name: SaveOwnDeviceTries :execrows
+-- Household transaction: the count of wrong tries of a device of the household.
+UPDATE devices
+SET failures = $3, level = $4, blocked_until = $5, last_failure_at = $6, counting_since = $7
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL;
+
 -- name: AdoptSessionDevice :one
 -- Household transaction: gives a session that has no device one, through the
 -- owner's function. False when it has one already or is gone.

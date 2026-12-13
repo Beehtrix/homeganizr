@@ -427,6 +427,57 @@ func (q *Queries) LockDevices(ctx context.Context, arg LockDevicesParams) ([]uui
 	return items, nil
 }
 
+const lockOwnDevice = `-- name: LockOwnDevice :one
+SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
+       failures, level, blocked_until, last_failure_at, counting_since
+FROM devices
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+FOR UPDATE
+`
+
+type LockOwnDeviceParams struct {
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
+}
+
+type LockOwnDeviceRow struct {
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	MarkerHash    []byte
+	Browser       string
+	System        string
+	LastUsedAt    time.Time
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+}
+
+// Household transaction: a current device of the household, locked until the
+// transaction ends, so that tries at the member's password from it are
+// counted one after the other, as FindDeviceForSignIn does for a sign-in.
+func (q *Queries) LockOwnDevice(ctx context.Context, arg LockOwnDeviceParams) (LockOwnDeviceRow, error) {
+	row := q.db.QueryRow(ctx, lockOwnDevice, arg.HouseholdID, arg.ID)
+	var i LockOwnDeviceRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdID,
+		&i.MemberID,
+		&i.MarkerHash,
+		&i.Browser,
+		&i.System,
+		&i.LastUsedAt,
+		&i.Failures,
+		&i.Level,
+		&i.BlockedUntil,
+		&i.LastFailureAt,
+		&i.CountingSince,
+	)
+	return i, err
+}
+
 const lockPresentedDevice = `-- name: LockPresentedDevice :one
 SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
        failures, level, blocked_until, last_failure_at, counting_since
@@ -555,6 +606,39 @@ type SaveDeviceTriesParams struct {
 // wrong tries, which is all that transaction may change.
 func (q *Queries) SaveDeviceTries(ctx context.Context, arg SaveDeviceTriesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, saveDeviceTries,
+		arg.ID,
+		arg.Failures,
+		arg.Level,
+		arg.BlockedUntil,
+		arg.LastFailureAt,
+		arg.CountingSince,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveOwnDeviceTries = `-- name: SaveOwnDeviceTries :execrows
+UPDATE devices
+SET failures = $3, level = $4, blocked_until = $5, last_failure_at = $6, counting_since = $7
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL
+`
+
+type SaveOwnDeviceTriesParams struct {
+	HouseholdID   uuid.UUID
+	ID            uuid.UUID
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+}
+
+// Household transaction: the count of wrong tries of a device of the household.
+func (q *Queries) SaveOwnDeviceTries(ctx context.Context, arg SaveOwnDeviceTriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveOwnDeviceTries,
+		arg.HouseholdID,
 		arg.ID,
 		arg.Failures,
 		arg.Level,

@@ -3,18 +3,19 @@
 -- "Signing out everywhere else" and "How long a session lasts, and how many").
 --
 -- 1. A session ends at most 90 days after it started (sessions.created_at,
---    which nothing updates), whatever its use. The application enforces it
---    where it writes (the session's creation and renewal never set expires_at
---    past it) and where it reads (a session older than that is refused and
---    deleted); this migration gives it what it needs to do so in SQL:
---    - the right to read created_at, which 00003 did not grant;
---    - the sweep, which also takes a session past its absolute end, as it
---      takes an expired one, so that a row 00021 or earlier left with a far
---      expires_at goes at the next sweep instead of waiting for its next use.
+--    which nothing updates), whatever its use. The length is the application's
+--    alone (service.SessionMaxLife), and SQL never writes it as a literal: it
+--    is passed in wherever a statement needs it (the renewal's clamp, the
+--    devices' "signed in", the check that ends a request). The application
+--    enforces it where it writes (a session's creation and renewal never set
+--    expires_at past it) and where it reads (a session older than that is
+--    refused and deleted); this migration gives it what it needs to do so:
+--    the right to read created_at, which 00003 did not grant. The sweep is
+--    not changed: a row 00021 or earlier left with a far expires_at is
+--    refused and deleted at its next use, and ends by its expires_at within
+--    30 days anyway; the sweep keeps its scan of the expired rows by index.
 --    No statement rewrites sessions: a row that exists is held to the rule
---    from its next use, or its next sweep. The length is written here as 2160
---    hours, not 90 days: a day is not always 24 hours for timestamptz
---    arithmetic, and the application counts 90 * 24 hours.
+--    from its next use.
 --
 -- 2. sign_out_other_devices() forgets every device of a member but one, in one
 --    statement, as remove_device() forgets one: the rows stay, marked (when,
@@ -63,32 +64,6 @@ $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION public.sign_out_other_devices(uuid, uuid, uuid, timestamptz) FROM PUBLIC;
 
--- The sweep takes a session past its absolute end as it takes an expired one.
-DROP POLICY sessions_sweep_lock ON public.sessions;
-CREATE POLICY sessions_sweep_lock ON public.sessions FOR UPDATE
-    TO CURRENT_USER
-    USING (expires_at <= pg_catalog.statement_timestamp() OR created_at <= pg_catalog.statement_timestamp() - interval '2160 hours')
-    WITH CHECK (false);
-
--- +goose StatementBegin
-CREATE OR REPLACE FUNCTION public.sweep_expired_sessions() RETURNS bigint
-    LANGUAGE sql
-    SECURITY DEFINER
-    SET search_path = pg_catalog, pg_temp
-AS $$
-    WITH due AS (
-        SELECT s.token_hash FROM public.sessions AS s
-        WHERE s.expires_at <= pg_catalog.now() OR s.created_at <= pg_catalog.now() - interval '2160 hours'
-        ORDER BY s.token_hash
-        FOR UPDATE SKIP LOCKED
-    ), gone AS (
-        DELETE FROM public.sessions AS d USING due WHERE d.token_hash = due.token_hash
-        RETURNING 1
-    )
-    SELECT pg_catalog.count(*) FROM gone
-$$;
--- +goose StatementEnd
-
 -- +goose StatementBegin
 DO $$
 DECLARE
@@ -113,7 +88,7 @@ $$;
 SET LOCAL search_path TO DEFAULT;
 
 -- +goose Down
--- Takes back the rights, drops the function and puts 00017's sweep back.
+-- Takes back the rights and drops the function.
 SET LOCAL search_path = pg_catalog, pg_temp;
 
 -- +goose StatementBegin
@@ -130,28 +105,5 @@ $$;
 -- +goose StatementEnd
 
 DROP FUNCTION public.sign_out_other_devices(uuid, uuid, uuid, timestamptz);
-
-DROP POLICY sessions_sweep_lock ON public.sessions;
-CREATE POLICY sessions_sweep_lock ON public.sessions FOR UPDATE
-    TO CURRENT_USER USING (expires_at <= pg_catalog.statement_timestamp()) WITH CHECK (false);
-
--- +goose StatementBegin
-CREATE OR REPLACE FUNCTION public.sweep_expired_sessions() RETURNS bigint
-    LANGUAGE sql
-    SECURITY DEFINER
-    SET search_path = pg_catalog, pg_temp
-AS $$
-    WITH due AS (
-        SELECT s.token_hash FROM public.sessions AS s
-        WHERE s.expires_at <= pg_catalog.now()
-        ORDER BY s.token_hash
-        FOR UPDATE SKIP LOCKED
-    ), gone AS (
-        DELETE FROM public.sessions AS d USING due WHERE d.token_hash = due.token_hash
-        RETURNING 1
-    )
-    SELECT pg_catalog.count(*) FROM gone
-$$;
--- +goose StatementEnd
 
 SET LOCAL search_path TO DEFAULT;

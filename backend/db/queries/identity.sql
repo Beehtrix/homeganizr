@@ -54,6 +54,30 @@ SELECT token_hash, member_id, household_id, device_id, created_at, last_used_at,
 FROM sessions
 WHERE household_id = $1 AND token_hash = $2;
 
+-- name: CheckSessionLive :one
+-- Household transaction, the last statement of a request's work: says whether
+-- the session the request was identified with is still on at now (not ended
+-- by its use, nor by its age: born_after is now less the absolute length,
+-- which the caller owns), and whether this transaction has written anything
+-- (it then holds an id), which tells the caller whether a plain look is
+-- enough or the row must be held until commit.
+SELECT EXISTS (
+           SELECT 1 FROM sessions
+           WHERE household_id = @household_id AND token_hash = @token_hash
+             AND expires_at > @now AND created_at > @born_after
+       ) AS live,
+       (txid_current_if_assigned() IS NOT NULL)::boolean AS wrote;
+
+-- name: HoldSessionLive :one
+-- Household transaction, the last statement of a request's work that wrote: the
+-- session row, held FOR KEY SHARE until commit, which a deletion of the row
+-- conflicts with and the renewal's update does not. No row when it is gone
+-- or past either end: the work is then rolled back.
+SELECT token_hash FROM sessions
+WHERE household_id = @household_id AND token_hash = @token_hash
+  AND expires_at > @now AND created_at > @born_after
+FOR KEY SHARE;
+
 -- name: DeleteSessionsOfMember :many
 -- Household transaction: every session of the member ends, whether it has a
 -- device or not, and says which.

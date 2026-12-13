@@ -12,6 +12,45 @@ import (
 	"github.com/google/uuid"
 )
 
+const checkSessionLive = `-- name: CheckSessionLive :one
+SELECT EXISTS (
+           SELECT 1 FROM sessions
+           WHERE household_id = $1 AND token_hash = $2
+             AND expires_at > $3 AND created_at > $4
+       ) AS live,
+       (txid_current_if_assigned() IS NOT NULL)::boolean AS wrote
+`
+
+type CheckSessionLiveParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+	Now         time.Time
+	BornAfter   time.Time
+}
+
+type CheckSessionLiveRow struct {
+	Live  bool
+	Wrote bool
+}
+
+// Household transaction, the last statement of a request's work: says whether
+// the session the request was identified with is still on at now (not ended
+// by its use, nor by its age: born_after is now less the absolute length,
+// which the caller owns), and whether this transaction has written anything
+// (it then holds an id), which tells the caller whether a plain look is
+// enough or the row must be held until commit.
+func (q *Queries) CheckSessionLive(ctx context.Context, arg CheckSessionLiveParams) (CheckSessionLiveRow, error) {
+	row := q.db.QueryRow(ctx, checkSessionLive,
+		arg.HouseholdID,
+		arg.TokenHash,
+		arg.Now,
+		arg.BornAfter,
+	)
+	var i CheckSessionLiveRow
+	err := row.Scan(&i.Live, &i.Wrote)
+	return i, err
+}
+
 const countRateLimitsByNamespace = `-- name: CountRateLimitsByNamespace :many
 SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace
 `
@@ -703,6 +742,36 @@ func (q *Queries) HoldCredentialVerifier(ctx context.Context, arg HoldCredential
 	var held bool
 	err := row.Scan(&held)
 	return held, err
+}
+
+const holdSessionLive = `-- name: HoldSessionLive :one
+SELECT token_hash FROM sessions
+WHERE household_id = $1 AND token_hash = $2
+  AND expires_at > $3 AND created_at > $4
+FOR KEY SHARE
+`
+
+type HoldSessionLiveParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+	Now         time.Time
+	BornAfter   time.Time
+}
+
+// Household transaction, the last statement of a request's work that wrote: the
+// session row, held FOR KEY SHARE until commit, which a deletion of the row
+// conflicts with and the renewal's update does not. No row when it is gone
+// or past either end: the work is then rolled back.
+func (q *Queries) HoldSessionLive(ctx context.Context, arg HoldSessionLiveParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, holdSessionLive,
+		arg.HouseholdID,
+		arg.TokenHash,
+		arg.Now,
+		arg.BornAfter,
+	)
+	var token_hash []byte
+	err := row.Scan(&token_hash)
+	return token_hash, err
 }
 
 const peekRateLimits = `-- name: PeekRateLimits :many
