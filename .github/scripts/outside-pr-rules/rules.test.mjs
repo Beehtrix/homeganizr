@@ -284,7 +284,7 @@ test("numbers: the colour exemption covers the hash sign of a colour only, not a
   assert.equal(css("--x: owner/page#123;").total, 1);
   assert.equal(css("--x: page #123;").total, 0); // a space: `#123` is a colour
   assert.equal(css("--x: GH-123;").total, 1);
-  assert.equal(css("--x: /issues/123;").total, 0 + css("--x: /issues/123;").total); // the URL form is its own candidate
+  assert.equal(css("--x: /issues/123;").total, 1); // the URL form is its own candidate
   assert.equal(css("--x: a/issues/123 #abc;").total, 1);
   assert.equal(css("--x: GH-123 #abc;").total, 1);
 });
