@@ -38,7 +38,7 @@ function Note({ id, problem }: { id: string; problem: Problem }) {
 /**
  * "Add a member": a name, an email and the owner's own password, asked again. What is typed belongs to this form, not to the lists, so a list that changes
  * under it loses nothing. The password is held in this form's state alone (never in a cache, the address or storage) and is
- * emptied once the invite is on its way to a person. While the invite is on its way the fields are read-only and the key says it is busy (it
+ * emptied when the invite has been sent or the password refused. While the invite is on its way the fields are read-only and the key says it is busy (it
  * keeps focus), and a second press sends nothing: the guard is a ref, set when the request goes and cleared when it
  * settles.
  */

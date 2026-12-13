@@ -8,9 +8,10 @@ import {
 } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { ensureOk, serverError } from "../api/request";
-import { ServerMessage } from "../api/serverMessage";
+import { isExpectedRefusal, ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { memberKey } from "../lib/queryKeys";
+import { reportError } from "../lib/report-error";
 import { inSession } from "../session/queries";
 
 export type HouseholdMember = components["schemas"]["HouseholdMember"];
@@ -134,7 +135,9 @@ const reconcile = (queryClient: QueryClient) => () => {
 /**
  * Invites a person. Throws a ServerMessage with the contract's code when the server refuses. Not a `useMutation`: the
  * library keeps a mutation's variables in its cache for a while, and these hold the owner's password, which must live
- * nowhere but in the form that typed it. The lists are read again when it settles, whatever the outcome.
+ * nowhere but in the form that typed it. The lists are read again when it settles, whatever the outcome. As the query
+ * client does for a mutation, an unexpected failure (not a 4xx the server made on purpose) is reported once, as the error
+ * alone: never the body, which holds the password.
  */
 export function useAddInvite() {
   const queryClient = useQueryClient();
@@ -142,6 +145,9 @@ export function useAddInvite() {
     const here = inSession(queryClient);
     try {
       return ensureOk(await api.POST("/api/v1/invites", { body }));
+    } catch (error) {
+      if (!isExpectedRefusal(error)) reportError(error, "invite");
+      throw error;
     } finally {
       here(reconcile(queryClient));
     }

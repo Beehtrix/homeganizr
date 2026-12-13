@@ -6,6 +6,13 @@ import userEvent from "@testing-library/user-event";
 import type { components } from "../../api/gen/schema";
 import { FakeWebSocket } from "../../test/fakeWebSocket";
 import { json, mockSession, notSignedIn, renderApp, sam, type Me } from "../../test/server";
+import { reportError } from "../../lib/report-error";
+
+vi.mock("../../lib/report-error", async (original) => ({
+  ...(await original<typeof import("../../lib/report-error")>()),
+  reportError: vi.fn(),
+}));
+beforeEach(() => vi.mocked(reportError).mockClear());
 
 type Member = components["schemas"]["ListedMember"];
 type Invite = components["schemas"]["Invite"];
@@ -316,6 +323,79 @@ describe("the password, asked again", () => {
     expect(caches).not.toContain("not it");
     expect(window.location.href).not.toContain(password);
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(password);
+  });
+
+  test("an unexpected failure is reported once, as the error alone; a refusal the server meant is not reported", async () => {
+    let answers = 0;
+    const { user } = await open(
+      {},
+      { "POST /api/v1/invites": () => (++answers === 1 ? refusal(500, "internal") : wrong()) },
+    );
+    await fill(user, "Kim", "kim@example.com");
+    await user.click(addKey());
+    expect(await within(panel()).findByText("That did not work. Try again in a moment.")).toBeVisible();
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [error, context] = vi.mocked(reportError).mock.calls[0]!;
+    expect(context).toBe("invite");
+    expect(JSON.stringify([error, context, String(error)])).not.toContain(password);
+    await user.type(passwordField(), password);
+    await user.click(addKey());
+    expect(await within(panel()).findByText(note)).toBeVisible();
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  test("the lists are read again after a refused invite as well as after one that went through", async () => {
+    const { user } = await open({}, { "POST /api/v1/invites": () => refusal(409, "already_invited") });
+    expect(count("GET /api/v1/members")).toBe(1);
+    expect(count("GET /api/v1/invites")).toBe(1);
+    await fill(user, "Kim", "kim@example.com");
+    await user.click(addKey());
+    await within(panel()).findByText(/already/i);
+    await waitFor(() => expect(count("GET /api/v1/members")).toBe(2));
+    expect(count("GET /api/v1/invites")).toBe(2);
+  });
+
+  test("an answer that arrives after the browser signed in as someone else reads nothing again for them", async () => {
+    const bea: Me = {
+      ...sam,
+      member: { ...sam.member, id: "0198a000-0000-7000-8000-0000000000b1", name: "Bea", email: "bea@example.com" },
+    };
+    const wait = held(() => json(201, kim));
+    let current: Me | null = sam;
+    const { user } = await open(
+      {},
+      {
+        "GET /api/v1/me": () => (current ? json(200, current) : notSignedIn()),
+        "POST /api/v1/invites": wait.handler,
+        "DELETE /api/v1/session": () => {
+          current = null;
+          return noContent();
+        },
+        "POST /api/v1/session": () => {
+          current = bea;
+          return json(200, bea);
+        },
+      },
+    );
+    await fill(user, "Kim", "kim@example.com");
+    await user.click(addKey());
+    await waitFor(() => expect(count("POST /api/v1/invites")).toBe(1));
+    await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+    await screen.findByRole("heading", { level: 1, name: "Welcome home" });
+    await user.type(screen.getByLabelText("Email"), "bea@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { level: 1, name: "Now" });
+    await user.click(screen.getAllByRole("link", { name: "House" })[0]!);
+    await within(await screen.findByRole("region", { name: "Members" })).findByText("Noor");
+    await waitFor(() => expect(count("GET /api/v1/invites")).toBeGreaterThanOrEqual(2));
+    const members = count("GET /api/v1/members");
+    const invites = count("GET /api/v1/invites");
+    wait.release();
+    await act(async () => {});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(count("GET /api/v1/members")).toBe(members);
+    expect(count("GET /api/v1/invites")).toBe(invites);
   });
 
   test("Send again sends no password, and the form does not ask for one", async () => {
