@@ -107,8 +107,9 @@ WHERE key IN (
 -- name: HitRateLimit :one
 -- Counts one hit in the key's fixed window, starting a new window when the
 -- current one is over, and returns the window and its count; inserted says
--- whether this statement created the row.
-INSERT INTO rate_limits (key, window_start, hits) VALUES (sqlc.arg(key), sqlc.arg(now), 1)
+-- whether this statement created the row, which belongs to the namespace
+-- given (an existing row keeps its own).
+INSERT INTO rate_limits (key, namespace, window_start, hits) VALUES (sqlc.arg(key), sqlc.arg(namespace), sqlc.arg(now), 1)
 ON CONFLICT (key) DO UPDATE SET
     window_start = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN sqlc.arg(now) ELSE rate_limits.window_start END,
     hits = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN 1 ELSE LEAST(rate_limits.hits, 1000000) + 1 END
@@ -129,8 +130,9 @@ RETURNING window_start, hits;
 UPDATE rate_limits SET hits = hits - 1
 WHERE key = sqlc.arg(key) AND window_start = sqlc.arg(window_start) AND hits > 0;
 
--- name: CountRateLimits :one
-SELECT count(*) FROM rate_limits;
+-- name: CountRateLimitsByNamespace :many
+-- How many counters each namespace holds, in one pass over the table.
+SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace;
 
 -- name: DeleteStaleRateLimits :execrows
 -- A counter whose window started before before counts nothing any more. At

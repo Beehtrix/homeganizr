@@ -12,15 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
-const countRateLimits = `-- name: CountRateLimits :one
-SELECT count(*) FROM rate_limits
+const countRateLimitsByNamespace = `-- name: CountRateLimitsByNamespace :many
+SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace
 `
 
-func (q *Queries) CountRateLimits(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countRateLimits)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountRateLimitsByNamespaceRow struct {
+	Namespace string
+	Rows      int64
+}
+
+// How many counters each namespace holds, in one pass over the table.
+func (q *Queries) CountRateLimitsByNamespace(ctx context.Context) ([]CountRateLimitsByNamespaceRow, error) {
+	rows, err := q.db.Query(ctx, countRateLimitsByNamespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRateLimitsByNamespaceRow
+	for rows.Next() {
+		var i CountRateLimitsByNamespaceRow
+		if err := rows.Scan(&i.Namespace, &i.Rows); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countThrottles = `-- name: CountThrottles :one
@@ -390,15 +409,16 @@ func (q *Queries) HitExistingRateLimit(ctx context.Context, arg HitExistingRateL
 }
 
 const hitRateLimit = `-- name: HitRateLimit :one
-INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)
+INSERT INTO rate_limits (key, namespace, window_start, hits) VALUES ($1, $2, $3, 1)
 ON CONFLICT (key) DO UPDATE SET
-    window_start = CASE WHEN rate_limits.window_start <= $3 THEN $2 ELSE rate_limits.window_start END,
-    hits = CASE WHEN rate_limits.window_start <= $3 THEN 1 ELSE LEAST(rate_limits.hits, 1000000) + 1 END
+    window_start = CASE WHEN rate_limits.window_start <= $4 THEN $3 ELSE rate_limits.window_start END,
+    hits = CASE WHEN rate_limits.window_start <= $4 THEN 1 ELSE LEAST(rate_limits.hits, 1000000) + 1 END
 RETURNING window_start, hits, (xmax = 0)::boolean AS inserted
 `
 
 type HitRateLimitParams struct {
 	Key        []byte
+	Namespace  string
 	Now        time.Time
 	WindowOver time.Time
 }
@@ -411,9 +431,15 @@ type HitRateLimitRow struct {
 
 // Counts one hit in the key's fixed window, starting a new window when the
 // current one is over, and returns the window and its count; inserted says
-// whether this statement created the row.
+// whether this statement created the row, which belongs to the namespace
+// given (an existing row keeps its own).
 func (q *Queries) HitRateLimit(ctx context.Context, arg HitRateLimitParams) (HitRateLimitRow, error) {
-	row := q.db.QueryRow(ctx, hitRateLimit, arg.Key, arg.Now, arg.WindowOver)
+	row := q.db.QueryRow(ctx, hitRateLimit,
+		arg.Key,
+		arg.Namespace,
+		arg.Now,
+		arg.WindowOver,
+	)
 	var i HitRateLimitRow
 	err := row.Scan(&i.WindowStart, &i.Hits, &i.Inserted)
 	return i, err
