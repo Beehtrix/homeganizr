@@ -16,8 +16,8 @@ test("House shows the effective format and examples, and pressing a key twice sa
     screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent)
-      .slice(-3),
-  ).toEqual(["Language", "Time format", "Agents"]);
+      .slice(-4),
+  ).toEqual(["Language", "Time format", "Agents", "Devices"]);
   expect(within(panel).getByText("8:00 PM")).toBeVisible();
   expect(within(panel).getByText("20:00")).toBeVisible();
   expect(formatKey(12)).toBeChecked();

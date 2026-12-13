@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { components } from "../api/gen/schema";
 import { applyAgentSettingsChanged, applyAgentTokensChanged } from "../agents/queries";
+import { applyDevicesChanged } from "../devices/queries";
 import { applyInvitesChanged, applyMembersChanged } from "../members/queries";
 import { applyRoomsChanged } from "../rooms/queries";
 import { applyHouseholdChanged, applyMeUpdated, endSession } from "../session/queries";
@@ -46,6 +47,8 @@ export function applyMessage(queryClient: QueryClient, message: WSMessage, conne
       return applyAgentSettingsChanged(queryClient);
     case "agent_tokens.changed":
       return applyAgentTokensChanged(queryClient);
+    case "devices.changed":
+      return applyDevicesChanged(queryClient);
     case "session.ended":
       connection.stop();
       return endSession(queryClient);

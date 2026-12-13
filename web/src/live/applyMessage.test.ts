@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { agentKeys } from "../agents/queries";
+import { deviceKeys } from "../devices/queries";
 import { memberKey } from "../lib/queryKeys";
 import { sam, type Me } from "../test/server";
 import { memberKeys } from "../members/queries";
@@ -160,6 +161,19 @@ test("agent_tokens.changed marks the member's tokens out of date and leaves the 
   expect(client.getQueryData(agentKeys.tokens)).toEqual([]);
   expect(client.getQueryState(agentKeys.tokens)?.isInvalidated).toBe(true);
   expect(client.getQueryState(agentKeys.settings)?.isInvalidated).toBe(false);
+});
+
+test("devices.changed marks the member's devices out of date and leaves the tokens alone, again and again", () => {
+  const { client, connection } = setup();
+  client.setQueryData(deviceKeys.list, []);
+  client.setQueryData(agentKeys.tokens, []);
+  const message = { type: "devices.changed" } as WSMessage;
+  applyMessage(client, message, connection);
+  applyMessage(client, message, connection);
+  expect(client.getQueryData(deviceKeys.list)).toEqual([]);
+  expect(client.getQueryState(deviceKeys.list)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(agentKeys.tokens)?.isInvalidated).toBe(false);
+  expect(connection.stop).not.toHaveBeenCalled();
 });
 
 test("household.changed carries nothing: it marks `me`, which holds the household, out of date and writes nothing, again and again", () => {

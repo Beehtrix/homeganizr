@@ -122,6 +122,7 @@ test("the panel is the second, before Household and Language", async () => {
     "Language",
     "Time format",
     "Agents",
+    "Devices",
   ]);
 });
 

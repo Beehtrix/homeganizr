@@ -898,5 +898,44 @@
     "keepKey": "Keep {{zone}}",
     "changed": "Time zone changed to {{zone}}.",
     "noteFailed": "That could not be saved. Try again in a moment."
+  },
+  "devices": {
+    "title": "Devices",
+    "loading": "Loading your devices…",
+    "loadFailed": "Your devices could not be loaded.",
+    "retry": "Try again",
+    "thisDevice": "This device",
+    "signedIn": "Signed in",
+    "notSignedIn": "Not signed in",
+    "lastUsed": "Last used {{date}}",
+    "ninety": "A device you don't use for 90 days leaves this list on its own.",
+    "browser": {
+      "firefox": "Firefox",
+      "chrome": "Chrome",
+      "safari": "Safari",
+      "edge": "Edge"
+    },
+    "system": {
+      "windows": "Windows",
+      "mac": "Mac",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iOS"
+    },
+    "name": {
+      "unknown": "A browser",
+      "browserOnly": "{{browser}}",
+      "systemOnly": "A browser on {{system}}",
+      "both": "{{browser}} on {{system}}"
+    },
+    "removeKey": "Remove",
+    "removeName": "Remove {{name}}",
+    "removeBar": "Remove device",
+    "removeTitle": "Remove {{name}}?",
+    "removeText": "It is signed out now and no longer remembered. Signing in there again works as on a new device.",
+    "keepKey": "Keep it",
+    "removeConfirmKey": "Remove device",
+    "removedSaid": "{{name}} removed.",
+    "noteFailed": "That did not work. Try again in a moment."
   }
 }

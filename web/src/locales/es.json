@@ -923,5 +923,44 @@
     "keepKey": "Conservar {{zone}}",
     "changed": "Zona horaria cambiada a {{zone}}.",
     "noteFailed": "No se pudo guardar. Inténtalo de nuevo en un momento."
+  },
+  "devices": {
+    "title": "Dispositivos",
+    "loading": "Cargando tus dispositivos…",
+    "loadFailed": "No se pudieron cargar tus dispositivos.",
+    "retry": "Reintentar",
+    "thisDevice": "Este dispositivo",
+    "signedIn": "Sesión iniciada",
+    "notSignedIn": "Sin sesión",
+    "lastUsed": "Último uso: {{date}}",
+    "ninety": "Un dispositivo que no usas durante 90 días sale solo de esta lista.",
+    "browser": {
+      "firefox": "Firefox",
+      "chrome": "Chrome",
+      "safari": "Safari",
+      "edge": "Edge"
+    },
+    "system": {
+      "windows": "Windows",
+      "mac": "Mac",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iOS"
+    },
+    "name": {
+      "unknown": "Un navegador",
+      "browserOnly": "{{browser}}",
+      "systemOnly": "Un navegador en {{system}}",
+      "both": "{{browser}} en {{system}}"
+    },
+    "removeKey": "Quitar",
+    "removeName": "Quitar {{name}}",
+    "removeBar": "Quitar dispositivo",
+    "removeTitle": "¿Quitar {{name}}?",
+    "removeText": "Se cierra la sesión en ese dispositivo y deja de recordarse. Si vuelves a iniciar sesión allí, será como en un dispositivo nuevo.",
+    "keepKey": "Conservarlo",
+    "removeConfirmKey": "Quitar dispositivo",
+    "removedSaid": "Dispositivo quitado: {{name}}.",
+    "noteFailed": "No funcionó. Inténtalo de nuevo en un momento."
   }
 }
