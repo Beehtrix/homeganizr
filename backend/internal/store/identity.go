@@ -202,7 +202,9 @@ type RateLimitRepository interface {
 	// and waits for none.
 	// It runs under the same short statement timeout as the throttles'.
 	Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error)
-	// DeleteStale removes at most limit counters whose window started before
-	// before, passing over any a transaction holds locked.
-	DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error)
+	// DeleteStale removes at most limit counters whose window is over: those
+	// that know their end (HitRateLimit sets it) when it is not after now,
+	// those that do not when their window started before before, passing
+	// over any a transaction holds locked.
+	DeleteStale(ctx context.Context, before, now time.Time, limit int) (int64, error)
 }

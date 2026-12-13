@@ -40,6 +40,8 @@ const (
 	codeInviteNotFound        = "invite_not_found"
 	codeAlreadyInvited        = "already_invited"
 	codeHouseholdFull         = "household_full"
+	codeInviteDailyLimit      = "invite_daily_limit"
+	codeInviteMailPaused      = "invite_mail_paused"
 	codeInviteLinkUnusable    = "invite_link_unusable"
 	codeInviteAlreadySignedIn = "invite_already_signed_in"
 )
@@ -116,7 +118,7 @@ func (h *Handler) CreateInvite(ctx context.Context, req gen.CreateInviteRequestO
 	case errors.Is(err, service.ErrHouseholdFull):
 		return gen.CreateInvite409JSONResponse(refuse(ctx, refusal{status: http.StatusConflict, code: codeHouseholdFull, id: i18n.ErrorHouseholdFull})), nil
 	case errors.As(err, &tooMany):
-		return gen.CreateInvite429JSONResponse{TooManyRequestsOrAttemptsJSONResponse: tooManyAttempts(ctx, tooMany)}, nil
+		return gen.CreateInvite429JSONResponse{InviteMailLimitedOrAttemptsJSONResponse: inviteMailTooManyOrAttempts(ctx, tooMany)}, nil
 	case errors.Is(err, service.ErrInviteUnavailable), errors.Is(err, service.ErrMembersBusy):
 		return gen.CreateInvite503JSONResponse{InviteUnavailableJSONResponse: inviteUnavailable(ctx, err)}, nil
 	}
@@ -134,7 +136,7 @@ func (h *Handler) ResendInvite(ctx context.Context, req gen.ResendInviteRequestO
 	case errors.Is(err, service.ErrInviteNotFound):
 		return gen.ResendInvite404JSONResponse{InviteNotFoundJSONResponse: inviteNotFound(ctx)}, nil
 	case errors.As(err, &tooMany):
-		return gen.ResendInvite429JSONResponse{TooManyRequestsJSONResponse: confirmationTooMany(ctx, tooMany)}, nil
+		return gen.ResendInvite429JSONResponse{InviteMailLimitedJSONResponse: inviteMailTooMany(ctx, tooMany)}, nil
 	case errors.Is(err, service.ErrInviteUnavailable):
 		return gen.ResendInvite503JSONResponse{InviteUnavailableJSONResponse: inviteUnavailable(ctx, err)}, nil
 	}

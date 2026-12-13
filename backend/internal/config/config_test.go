@@ -61,6 +61,9 @@ func TestDefaultsAreSane(t *testing.T) {
 	t.Setenv("HOMEGANIZR_DATABASE_URL", "postgres://env")
 	cfg, err := config.Load(newFlags(t))
 	require.NoError(t, err)
+	assert.Equal(t, 20, cfg.Invites.HouseholdMailLimit)
+	assert.Equal(t, 30, cfg.Invites.HouseholdDailyMailLimit, "the household's day")
+	assert.Equal(t, 100, cfg.Invites.DeploymentMailLimit, "the whole deployment's hour")
 	assert.Equal(t, "127.0.0.1:9090", cfg.Metrics.Addr)
 	assert.Equal(t, 5*time.Second, cfg.HTTP.ReadHeaderTimeout)
 	assert.Equal(t, 30*time.Second, cfg.HTTP.ReadTimeout)
@@ -108,6 +111,18 @@ func TestMetricsAndHTTPSettingsFromEnvironment(t *testing.T) {
 	assert.EqualValues(t, 2048, cfg.HTTP.MaxBodyBytes)
 }
 
+// The two invite mail limits come from the environment.
+func TestInviteMailLimitsComeFromTheEnvironment(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("HOMEGANIZR_DATABASE_URL", "postgres://env")
+	t.Setenv("HOMEGANIZR_INVITES_HOUSEHOLD_DAILY_MAIL_LIMIT", "7")
+	t.Setenv("HOMEGANIZR_INVITES_DEPLOYMENT_MAIL_LIMIT", "9")
+	cfg, err := config.Load(newFlags(t))
+	require.NoError(t, err)
+	assert.Equal(t, 7, cfg.Invites.HouseholdDailyMailLimit)
+	assert.Equal(t, 9, cfg.Invites.DeploymentMailLimit)
+}
+
 func TestNonPositiveLimitsAreRejected(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("HOMEGANIZR_DATABASE_URL", "postgres://env")
@@ -138,6 +153,8 @@ func TestOutOfBoundsLimitsAreRejected(t *testing.T) {
 		"negative email limit":      {[]string{"--sign-in.email-limit", "-1"}, "sign-in.email-limit must be positive"},
 		"no network limit":          {[]string{"--sign-in.network-limit", "0"}, "sign-in.network-limit must be positive"},
 		"no counter rows":           {[]string{"--counters.max-rows", "0"}, "counters.max-rows must be positive"},
+		"no daily invite mail":      {[]string{"--invites.household-daily-mail-limit", "0"}, "invites.household-daily-mail-limit must be positive"},
+		"no deployment invite mail": {[]string{"--invites.deployment-mail-limit", "-1"}, "invites.deployment-mail-limit must be positive"},
 		"no hashing at all":         {[]string{"--passwords.max-concurrent", "0"}, "passwords.max-concurrent must be positive"},
 		"live pings too often":      {[]string{"--live.ping-interval", "10ms"}, "live.ping-interval must be at least one second"},
 		"live checks too often":     {[]string{"--live.session-check-interval", "10ms"}, "live.session-check-interval must be at least one second"},

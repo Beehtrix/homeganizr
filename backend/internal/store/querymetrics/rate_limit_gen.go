@@ -32,9 +32,9 @@ func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]
 	return r0, err
 }
 
-func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error) {
+func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, now time.Time, limit int) (int64, error) {
 	start := time.Now()
-	r0, err := r.next.DeleteStale(ctx, before, limit)
+	r0, err := r.next.DeleteStale(ctx, before, now, limit)
 	r.c.observe("rate_limit", "DeleteStale", start, err)
 	return r0, err
 }

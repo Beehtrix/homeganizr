@@ -53,7 +53,10 @@ func appConfig(httpCfg config.HTTPConfig) config.Config {
 		Preview:    config.PreviewConfig{RatePerMinute: 600, Burst: 100},
 		Rooms:      config.RoomsConfig{WriteRatePerMinute: 6000, WriteBurst: 1000},
 		Tasks:      config.TasksConfig{WriteRatePerMinute: 6000, WriteBurst: 1000, UndoWindow: service.DefaultUndoWindow, RollForwardInterval: time.Minute},
-		Invites:    config.InvitesConfig{Lifetime: 7 * 24 * time.Hour, HouseholdMailLimit: 20},
+		Invites: config.InvitesConfig{
+			Lifetime: 7 * 24 * time.Hour, HouseholdMailLimit: 20,
+			HouseholdDailyMailLimit: service.DefaultHouseholdDailyMailLimit, DeploymentMailLimit: service.DefaultDeploymentMailLimit,
+		},
 		PasswordResets: config.PasswordResetsConfig{
 			Lifetime: service.DefaultPasswordResetLifetime, RequestLimit: service.DefaultPasswordResetRequestLimit,
 			RequestNetworkLimit: service.DefaultPasswordResetRequestNetworkLimit, RecipientLimit: service.DefaultPasswordResetRecipientLimit,

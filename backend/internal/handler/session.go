@@ -188,3 +188,16 @@ func tooManyAttempts(ctx context.Context, e *service.TooManyError) gen.TooManyRe
 		Headers: gen.TooManyRequestsOrAttemptsResponseHeaders{RetryAfter: retryAfter(e.RetryAfter)},
 	}
 }
+
+// inviteMailTooManyOrAttempts is tooManyAttempts for the invite form: the
+// device's wrong passwords, or one of the invite message limits.
+func inviteMailTooManyOrAttempts(ctx context.Context, e *service.TooManyError) gen.InviteMailLimitedOrAttemptsJSONResponse {
+	r := inviteMailRefusal(e)
+	if e.Limit == service.LimitSignIn {
+		r = refusal{status: http.StatusTooManyRequests, code: codeTooManyAttempts, id: i18n.ErrorTooManyAttempts}
+	}
+	return gen.InviteMailLimitedOrAttemptsJSONResponse{
+		Body:    refuse(ctx, r),
+		Headers: gen.InviteMailLimitedOrAttemptsResponseHeaders{RetryAfter: retryAfter(e.RetryAfter)},
+	}
+}

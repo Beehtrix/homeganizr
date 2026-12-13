@@ -452,7 +452,7 @@ func TestRateLimitRepository(t *testing.T) {
 			require.NoError(t, limits.GiveBack(ctx, missing, start), "never below zero (the table refuses it)")
 		}
 
-		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), 100)
+		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), at.Add(3*time.Hour), 100)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), gone)
 		return nil
@@ -466,7 +466,7 @@ func TestRateLimitRepository(t *testing.T) {
 			_, err := limits.Hit(ctx, k, "agent_tokens", false, at, time.Hour)
 			require.NoError(t, err)
 		}
-		n, err := limits.DeleteStale(ctx, at.Add(time.Second), 2)
+		n, err := limits.DeleteStale(ctx, at.Add(time.Second), at.Add(2*time.Hour), 2)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), n)
 		return nil
@@ -546,11 +546,43 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	var n int64
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		var err error
-		n, err = limits.DeleteStale(ctx, at.Add(-time.Hour), 100)
+		n, err = limits.DeleteStale(ctx, at.Add(-time.Hour), at, 100)
 		return err
 	}), "the sweep finishes while the creation holds its row")
 	close(swept)
 	assert.Equal(t, int64(1), n, "the held row is passed over, the other deleted")
 	require.NoError(t, <-creation)
 	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+}
+
+// The sweep deletes a counter at the end of its own window, so a counter
+// with a window of a day lives the day while one of an hour goes after its
+// hour; a counter without an end goes by the start of its window.
+func TestTheRateLimitSweepUsesEachCountersOwnEnd(t *testing.T) {
+	d := newTenancyDB(t)
+	limits := NewRateLimitRepository()
+	key := func(n byte) []byte { k := make([]byte, 32); k[0] = n; return k }
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		_, err := limits.Hit(ctx, key(1), "invites", true, at, 24*time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(2), "invites", true, at, time.Hour)
+		return err
+	}))
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, key(3), at)
+	require.NoError(t, err)
+
+	sweep := func(now time.Time) int64 {
+		var n int64
+		require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+			var err error
+			n, err = limits.DeleteStale(ctx, now.Add(-time.Hour), now, 100)
+			return err
+		}))
+		return n
+	}
+	assert.Equal(t, int64(0), sweep(at.Add(30*time.Minute)), "nothing is over yet")
+	assert.Equal(t, int64(2), sweep(at.Add(2*time.Hour)), "the hour's counter and the one without an end go, and the day's stays")
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+	assert.Equal(t, int64(0), sweep(at.Add(23*time.Hour)), "the day's counter lives its whole window")
+	assert.Equal(t, int64(1), sweep(at.Add(25*time.Hour)), "and goes when it is over")
 }

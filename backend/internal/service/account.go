@@ -1087,7 +1087,7 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 		var n int64
 		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
 			var err error
-			n, err = s.RateLimits.DeleteStale(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow, passwordResetWindow)), sweepBatch)
+			n, err = s.RateLimits.DeleteStale(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow, passwordResetWindow)), now, sweepBatch)
 			return err
 		})
 		if err != nil {

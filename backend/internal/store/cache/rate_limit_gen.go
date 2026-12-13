@@ -19,8 +19,8 @@ func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]
 
 // DeleteStale passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error) {
-	return r.next.DeleteStale(ctx, before, limit)
+func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, now time.Time, limit int) (int64, error) {
+	return r.next.DeleteStale(ctx, before, now, limit)
 }
 
 // Evict passes the call to the next layer. Write it by hand in a sibling

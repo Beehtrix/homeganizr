@@ -858,6 +858,12 @@ other = "Cette adresse est déjà invitée. Utilise Renvoyer sur l'invitation en
 ["error.household_full.limit"]
 other = "Un foyer compte au plus cinq personnes, invitations en attente comprises."
 
+["error.invite_daily_limit.today"]
+other = "Plus aucune invitation ne peut être envoyée depuis ce foyer aujourd'hui. Réessaie demain."
+
+["error.invite_mail_paused.hour"]
+other = "Les e-mails d'invitation sont en pause pour un moment. Réessaie dans une heure."
+
 ["error.invite.delivery_unavailable"]
 other = "Impossible d'envoyer l'invitation pour le moment. Rien n'a changé. Attends un peu, puis réessaie."
 

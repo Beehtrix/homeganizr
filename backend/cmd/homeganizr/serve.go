@@ -449,6 +449,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 	confirmations := service.NewConfirmations(ctx, accounts, w.confirmationSender, w.publicOrigin)
 	membership := service.NewMembershipService(accounts, confirmations, invites, tasks, householdTx, hub, service.MembershipConfig{
 		InviteLifetime: cfg.Invites.Lifetime, HouseholdMailLimit: cfg.Invites.HouseholdMailLimit,
+		HouseholdDailyMailLimit: cfg.Invites.HouseholdDailyMailLimit, DeploymentMailLimit: cfg.Invites.DeploymentMailLimit,
 	})
 	resets := service.NewPasswordResetService(accounts, confirmations, passwordResets, householdTx, service.PasswordResetConfig{
 		Lifetime: cfg.PasswordResets.Lifetime, RequestLimit: cfg.PasswordResets.RequestLimit,

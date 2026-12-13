@@ -60,8 +60,9 @@ import (
 //     members (one email row each) as the ceiling. In rate_limits only live
 //     windows are held: a flow needs as many live protected rows as the
 //     ceiling, which is the households with an invite hour row, or the live
-//     links being used, within one window (an hour at most), not those of
-//     past hours.
+//     links being used, within one window (an hour at most, except a
+//     household's invite day counter, which lives 24 hours from its first
+//     message), not those of past hours.
 //  3. So that: (a) at the ceiling a sign-in from a new address, or for a new
 //     email, is answered normally; (b) the wrong passwords accepted for one
 //     member's email never exceed what sign-in.email-limit and its pauses
@@ -113,7 +114,9 @@ import (
 // 200 MB and a rate_limits with every flow full about 1.4 GB. A self-hosted
 // household writes a handful of rows a day, and a deployment of a hundred
 // thousand households, each mistyping a password a few times a day, keeps far
-// fewer than a million rows within the hour a row lives.
+// fewer than a million rows within the hour a row lives (a household's invite
+// day counter lives 24 hours: one row for each household that sent an invite
+// message in the last day).
 const DefaultMaxCounterRows = 1_000_000
 
 // ceilingRecount is how often the tables are counted again.
@@ -151,6 +154,10 @@ type counterCeiling struct {
 	// sweptAt is when the last sweep started (sweptOnce: there was one).
 	sweptAt   time.Time
 	sweptOnce bool
+	// pausedAt is when the deployment's invite mail limit last refused a
+	// message and was logged (pausedOnce: it was).
+	pausedAt   time.Time
+	pausedOnce bool
 }
 
 type tableRows struct {
@@ -273,6 +280,25 @@ func (c *counterCeiling) refused(ctx context.Context, table, namespace string, n
 			attrs = append(attrs, slog.String(keyNamespace, namespace))
 		}
 		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: no room could be made, requests that need a new row are refused", attrs...)
+	}
+}
+
+// mailPaused logs, at most once per interval, that the deployment's hourly
+// limit on invite mail refused a message, so that the operator sees mail is
+// paused. It carries the limit and nothing about a household, an email or a
+// request.
+func (c *counterCeiling) mailPaused(ctx context.Context, now time.Time, limit int) {
+	c.mu.Lock()
+	warn := !c.pausedOnce || now.Sub(c.pausedAt) >= c.interval
+	if warn {
+		c.pausedAt, c.pausedOnce = now, true
+	}
+	c.mu.Unlock()
+	if warn {
+		// Logged without the request's ids: the line is about the deployment,
+		// and a household or a request it could be traced to would say who
+		// was refused.
+		observability.FromContext(ctx).LogAttrs(observability.WithoutRequest(ctx), slog.LevelWarn, "invite mail paused: the deployment's hourly limit is reached", slog.Int(keyLimit, limit))
 	}
 }
 

@@ -860,6 +860,12 @@ other = "Esta dirección ya tiene una invitación. Usa Reenviar en la invitació
 ["error.household_full.limit"]
 other = "Un hogar tiene como máximo cinco personas, contando las invitaciones pendientes."
 
+["error.invite_daily_limit.today"]
+other = "Hoy no se pueden enviar más invitaciones desde este hogar. Inténtalo de nuevo mañana."
+
+["error.invite_mail_paused.hour"]
+other = "Los correos de invitación están en pausa por un rato. Inténtalo de nuevo en una hora."
+
 ["error.invite.delivery_unavailable"]
 other = "Ahora mismo no podemos enviar la invitación. No ha cambiado nada. Espera un poco e inténtalo de nuevo."
 
