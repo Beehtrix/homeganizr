@@ -19,6 +19,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/homeganizr/homeganizr/backend/internal/auth"
+	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/events"
 	"github.com/homeganizr/homeganizr/backend/internal/i18n"
 	"github.com/homeganizr/homeganizr/backend/internal/lookup"
@@ -168,6 +169,9 @@ type AccountDeps struct {
 	ConfirmationTx       ConfirmationTransactor
 	// PasswordResets is swept with the rest; nil sweeps none.
 	PasswordResets store.PasswordResetRepository
+	// Devices remembers the browsers that signed in (devices.go); nil
+	// remembers none, and a session then belongs to no device.
+	Devices store.DeviceRepository
 	// HouseholdTx scopes household work to the context's tenant; IdentityTx
 	// runs the lookups made before a household is known.
 	HouseholdTx Transactor
@@ -319,7 +323,10 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 	if err != nil {
 		return SignedIn{}, fmt.Errorf("member id: %w", err)
 	}
-	var me Me
+	var (
+		me    Me
+		grant deviceGrant
+	)
 	err = s.ConfirmationTx.DoConfirmation(tenant.With(ctx, householdID), hash, func(ctx context.Context) error {
 		if err := s.PendingConfirmations.Claim(ctx, hash); err != nil {
 			return err
@@ -337,9 +344,7 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 		if err := s.Credentials.Create(ctx, store.Credential{MemberID: memberID, Email: details.Email, PasswordHash: details.PasswordHash}, now); err != nil {
 			return err
 		}
-		if err := s.Sessions.Create(ctx, store.Session{
-			TokenHash: tokenHash, MemberID: memberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
-		}); err != nil {
+		if grant, err = s.startSession(ctx, memberID, tokenHash, now, nil); err != nil {
 			return err
 		}
 		me = Me{Member: m, Email: details.Email, Household: h}
@@ -348,6 +353,7 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 	if err != nil {
 		return SignedIn{}, err
 	}
+	s.sessionStarted(ctx, householdID, memberID, grant)
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "household created",
 		slog.String(observability.KeyHouseholdID, householdID.String()), slog.String(observability.KeyMemberID, memberID.String()))
 	return SignedIn{Me: me, Token: token}, nil
@@ -369,6 +375,16 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 	email = NormalizeEmail(email)
 	now := s.now()
 	unusable := strings.ContainsFunc(email, unusableInEmail)
+	// A browser that presents the marker of a device of this email's member
+	// signs in on the remembered path, which touches none of the counters
+	// below (devices.go). Any other request, whatever it presents, is an
+	// ordinary one, with the same statements for an email with an account as
+	// for one without.
+	if !unusable && len(device.From(ctx).Markers) > 0 {
+		if out, handled, err := s.signInRemembered(ctx, email, password, now); handled {
+			return out, err
+		}
+	}
 	// Always in this order, widest first, here and below, so two tries
 	// cannot wait for each other's locks.
 	var keys []throttleKeyed
@@ -519,12 +535,18 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		return SignedIn{}, err
 	}
 	ctx = auth.With(ctx, auth.Identity{MemberID: cred.MemberID, HouseholdID: cred.HouseholdID, SessionKey: tokenHash})
-	var me Me
+	var (
+		me    Me
+		grant deviceGrant
+	)
 	err = s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
 		// The member may have been removed since their credentials were
 		// read: their credentials are gone with them, so the try is refused
-		// as for a wrong password, and no session names them.
-		if err := s.Members.Hold(ctx, cred.MemberID); errors.Is(err, store.ErrNotFound) {
+		// as for a wrong password, and no session names them. The row is
+		// held to take turns with the member's other sign-ins, which count
+		// their devices (startSession), and before the credential, as a
+		// reset takes them.
+		if err := s.holdForSession(ctx, cred.MemberID); errors.Is(err, store.ErrNotFound) {
 			return ErrInvalidCredentials
 		} else if err != nil {
 			return err
@@ -539,12 +561,10 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		} else if err != nil {
 			return err
 		}
-		if err := s.Sessions.Create(ctx, store.Session{
-			TokenHash: tokenHash, MemberID: cred.MemberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
-		}); err != nil {
+		var err error
+		if grant, err = s.startSession(ctx, cred.MemberID, tokenHash, now, nil); err != nil {
 			return err
 		}
-		var err error
 		me, err = s.load(ctx, cred.MemberID, nil)
 		return err
 	})
@@ -561,6 +581,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 	// The session is committed: the sign-in has succeeded, whatever becomes
 	// of giving the try back.
 	s.settleRight(ctx, cred, keys, before, after, now)
+	s.sessionStarted(ctx, cred.HouseholdID, cred.MemberID, grant)
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "member signed in",
 		slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()))
 	return SignedIn{Me: me, Token: token}, nil
@@ -578,6 +599,16 @@ func (s *AccountService) settleRight(ctx context.Context, cred store.Credential,
 			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
 			observability.Err(err))
 	}
+}
+
+// holdForSession holds the row of a member who is about to get a session: in
+// the exclusive way when devices are remembered, so that the count of their
+// devices is exact, the plain one otherwise.
+func (s *AccountService) holdForSession(ctx context.Context, memberID uuid.UUID) error {
+	if s.Devices == nil {
+		return s.Members.Hold(ctx, memberID)
+	}
+	return s.Members.HoldExclusive(ctx, memberID)
 }
 
 // settleTimeout bounds giving back a right password's try, which runs
@@ -750,6 +781,10 @@ func (s *AccountService) SignOut(ctx context.Context) error {
 	// Even when the session was already gone: a connection still open on it
 	// ends now rather than at its next check.
 	s.publish(ctx, events.ToSession(id.HouseholdID, id.MemberID, id.SessionKey), events.Message{Type: events.TypeSessionEnded})
+	// The device stays, signed out: the member's other windows read their devices again.
+	if deleted && s.Devices != nil {
+		s.publish(ctx, events.ToMember(id.HouseholdID, id.MemberID), events.Message{Type: events.TypeDevicesChanged})
+	}
 	return nil
 }
 
@@ -838,6 +873,10 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 		}
 		id.Language = m.Language
 		id.TimeFormat = m.TimeFormat
+		if renewed && s.Devices != nil {
+			// The device's last use follows the session's (about once an hour).
+			return s.Devices.TouchSession(ctx, tokenHash, now)
+		}
 		return nil
 	})
 	if errors.Is(err, store.ErrNotFound) {
@@ -951,14 +990,14 @@ func (s *AccountService) load(ctx context.Context, memberID uuid.UUID, member *s
 
 // SweepResult is what one sweep deleted.
 type SweepResult struct {
-	Sessions, Throttles, RateLimits, Confirmations, PasswordResets int64
+	Sessions, Throttles, RateLimits, Confirmations, PasswordResets, Devices int64
 }
 
 // sweepBatch is how many stale counters one sweep transaction deletes.
 const sweepBatch = 1000
 
 // Sweep deletes expired sessions, household confirmations and password
-// reset links, and the counters that no longer count
+// reset links, the devices unused for DeviceLifetime, and the counters that no longer count
 // anything: a throttle untouched for ForgetAfter and not paused (its next
 // wrong try would start from zero anyway), a household-creation window that
 // is over. Each kind is deleted in its own transactions, the counters in
@@ -1042,6 +1081,21 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 			break
 		}
 	}
+	for s.Devices != nil {
+		var n int64
+		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+			var err error
+			n, err = s.Devices.DeleteStale(ctx)
+			return err
+		})
+		if err != nil {
+			return SweepResult{}, err
+		}
+		r.Devices += n
+		if n < sweepBatch {
+			break
+		}
+	}
 	return r, nil
 }
 
@@ -1081,12 +1135,12 @@ func (w Sweeper) sweepOnce(ctx context.Context) {
 		log.LogAttrs(ctx, slog.LevelError, "sweeping expired sessions and counters failed", observability.Err(err))
 	default:
 		level := slog.LevelDebug
-		if r.Sessions+r.Throttles+r.RateLimits+r.Confirmations+r.PasswordResets > 0 {
+		if r.Sessions+r.Throttles+r.RateLimits+r.Confirmations+r.PasswordResets+r.Devices > 0 {
 			level = slog.LevelInfo
 		}
 		log.LogAttrs(ctx, level, "expired sessions and counters swept",
 			slog.Int64(keySweptSessions, r.Sessions), slog.Int64(keySweptThrottles, r.Throttles), slog.Int64(keySweptRateLimits, r.RateLimits),
-			slog.Int64(keySweptConfirmations, r.Confirmations), slog.Int64(keySweptResets, r.PasswordResets))
+			slog.Int64(keySweptConfirmations, r.Confirmations), slog.Int64(keySweptResets, r.PasswordResets), slog.Int64(keySweptDevices, r.Devices))
 	}
 }
 

@@ -173,6 +173,8 @@ func EncodeLive(m events.Message) ([]byte, error) {
 		err = msg.FromWSAgentSettingsChanged(gen.WSAgentSettingsChanged{Type: gen.AgentSettingsChanged})
 	case events.TypeAgentTokensChanged:
 		err = msg.FromWSAgentTokensChanged(gen.WSAgentTokensChanged{Type: gen.AgentTokensChanged})
+	case events.TypeDevicesChanged:
+		err = msg.FromWSDevicesChanged(gen.WSDevicesChanged{Type: gen.DevicesChanged})
 	case events.TypeSessionEnded:
 		err = msg.FromWSSessionEnded(gen.WSSessionEnded{Type: gen.SessionEnded})
 	default:

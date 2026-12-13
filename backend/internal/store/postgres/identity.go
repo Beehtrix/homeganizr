@@ -95,8 +95,12 @@ func (r *SessionRepository) Create(ctx context.Context, s store.Session) error {
 	if err != nil {
 		return err
 	}
+	var device *uuid.UUID
+	if s.DeviceID != uuid.Nil {
+		device = &s.DeviceID
+	}
 	return q.CreateSession(ctx, gen.CreateSessionParams{
-		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: household, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt,
+		TokenHash: s.TokenHash, MemberID: s.MemberID, HouseholdID: household, DeviceID: device, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt,
 	})
 }
 

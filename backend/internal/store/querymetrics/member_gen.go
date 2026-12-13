@@ -54,6 +54,13 @@ func (r *MemberRepository) Hold(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+func (r *MemberRepository) HoldExclusive(ctx context.Context, id uuid.UUID) error {
+	start := time.Now()
+	err := r.next.HoldExclusive(ctx, id)
+	r.c.observe("member", "HoldExclusive", start, err)
+	return err
+}
+
 func (r *MemberRepository) List(ctx context.Context) ([]store.Member, error) {
 	start := time.Now()
 	r0, err := r.next.List(ctx)

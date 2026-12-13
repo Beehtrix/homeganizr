@@ -1,0 +1,461 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/homeganizr/homeganizr/backend/internal/auth"
+	"github.com/homeganizr/homeganizr/backend/internal/device"
+	"github.com/homeganizr/homeganizr/backend/internal/events"
+	"github.com/homeganizr/homeganizr/backend/internal/lookup"
+	"github.com/homeganizr/homeganizr/backend/internal/observability"
+	"github.com/homeganizr/homeganizr/backend/internal/store"
+)
+
+// Remembered devices (docs/product.md, "Devices"; docs/tenancy.md,
+// "Remembered devices"). A device that has signed in holds a marker; a
+// sign-in that presents the marker of one of the typed email's member's
+// devices is counted on the device and not on the counters a stranger can
+// spend (signInRemembered). Every operation that starts a session also
+// makes or renews a device for the member (startSession).
+const (
+	// DeviceLifetime is how long a device stays remembered without being
+	// used. The database's sweep deletes the devices past it (00021); until
+	// then a device past it is neither matched, listed nor counted.
+	DeviceLifetime = 90 * 24 * time.Hour
+	// MaxDevices is how many current devices one member has: an eleventh
+	// takes the place of the one used longest ago.
+	MaxDevices = 10
+)
+
+// The limit on a member removing devices, kept in each instance's memory like
+// the other writes of a member, far above what a hand does.
+const (
+	DeviceWriteRatePerMinute = 60
+	DeviceWriteBurst         = 20
+)
+
+// LimitDeviceWrites is the TooManyError.Limit of a member removing devices
+// too fast.
+const LimitDeviceWrites = "device_writes"
+
+// Why a request about a device is refused.
+var (
+	// ErrDeviceNotFound: the member has no such device. Another member's
+	// device, another household's and an unknown id all get it.
+	ErrDeviceNotFound = errors.New("the member has no such device")
+	// ErrCurrentDevice: the device is the one making the request.
+	ErrCurrentDevice = errors.New("the device is the one making the request")
+)
+
+// keySweptDevices is the log key of how many devices a sweep deleted.
+const keySweptDevices = "swept_devices"
+
+// deviceGrant is what starting a session gave the browser.
+type deviceGrant struct {
+	deviceID uuid.UUID
+	// markers is what the browser's devices cookie holds from now on.
+	markers []string
+	// ended are the sessions of the devices that gave way, or of the device's
+	// previous sign-in.
+	ended []store.EndedSession
+}
+
+// startSession makes or renews the device of a new session and creates the
+// session, in the household transaction of ctx. The caller holds the
+// member's row for the count to be exact (Members.HoldExclusive), or the
+// member is new in this transaction.
+//
+// With known (a device of this member that the sign-in matched), the device
+// is renewed: a new marker in its row, its label as of this request, its
+// count of wrong tries cleared, and its previous session replaced. Without
+// it, a device is made; at MaxDevices current ones the used longest ago go,
+// with their sessions, so that a member never has more than MaxDevices.
+// replaced is the presented marker that known had.
+func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now time.Time, known *store.Device) (deviceGrant, error) {
+	req := device.From(ctx)
+	session := store.Session{
+		TokenHash: sessionHash, MemberID: memberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
+	}
+	if s.Devices == nil {
+		// Nothing is remembered (a service built without the repository).
+		return deviceGrant{}, s.Sessions.Create(ctx, session)
+	}
+	marker, markerHash, err := device.NewMarker()
+	if err != nil {
+		return deviceGrant{}, err
+	}
+	browser, system := device.Classify(req.UserAgent)
+	var grant deviceGrant
+	replaced := ""
+	if known != nil {
+		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now); err != nil {
+			return deviceGrant{}, err
+		}
+		if grant.ended, err = s.Devices.EndSessions(ctx, []uuid.UUID{known.ID}); err != nil {
+			return deviceGrant{}, err
+		}
+		grant.deviceID = known.ID
+		for _, m := range req.Markers {
+			if h, ok := device.Hash(m); ok && string(h) == string(known.MarkerHash) {
+				replaced = m
+			}
+		}
+	} else {
+		current, err := s.Devices.Current(ctx, memberID, now.Add(-DeviceLifetime))
+		if err != nil {
+			return deviceGrant{}, err
+		}
+		if over := len(current) - MaxDevices + 1; over > 0 {
+			ids := make([]uuid.UUID, over)
+			for i := range ids {
+				ids[i] = current[i].ID
+			}
+			if grant.ended, err = s.Devices.EndSessions(ctx, ids); err != nil {
+				return deviceGrant{}, err
+			}
+			if err := s.Devices.Delete(ctx, ids); err != nil {
+				return deviceGrant{}, err
+			}
+		}
+		if grant.deviceID, err = uuid.NewV7(); err != nil {
+			return deviceGrant{}, err
+		}
+		if err := s.Devices.Create(ctx, store.NewDevice{
+			ID: grant.deviceID, MemberID: memberID, MarkerHash: markerHash, Browser: browser, System: system, At: now,
+		}); err != nil {
+			return deviceGrant{}, err
+		}
+	}
+	session.DeviceID = grant.deviceID
+	if err := s.Sessions.Create(ctx, session); err != nil {
+		return deviceGrant{}, err
+	}
+	grant.markers = device.Next(req.Markers, replaced, marker)
+	return grant, nil
+}
+
+// sessionStarted tells what a committed session start changed: the windows of
+// the sessions that gave way go to sign-in, and the member's screens read
+// their devices again, and the answer sets the devices cookie.
+func (s *AccountService) sessionStarted(ctx context.Context, householdID, memberID uuid.UUID, grant deviceGrant) {
+	if s.Devices == nil {
+		return
+	}
+	device.Set(ctx, grant.markers)
+	for _, e := range grant.ended {
+		s.publish(ctx, events.ToSession(householdID, e.MemberID, e.TokenHash), events.Message{Type: events.TypeSessionEnded})
+	}
+	s.publish(ctx, events.ToMember(householdID, memberID), events.Message{Type: events.TypeDevicesChanged})
+}
+
+// deviceRule is the ladder of a device's wrong tries: that of the email and
+// address pair (5 wrong tries, then pauses of 1, 2, 4, 8 and 15 minutes).
+var deviceRule = throttleRule{threshold: PairThreshold}
+
+// signInRemembered is the sign-in of a browser that presents device markers,
+// when one of them is a current device of the member who has the typed email
+// (docs/tenancy.md, "Remembered devices"). handled is false when none is: the
+// request is then an ordinary one, and nothing has been written. The lookup
+// joins on the typed email, so it finds a row or nothing, whether the email
+// has an account or not: a marker is no way to ask.
+//
+// It reads and writes no row of the sign-in counters. The device's own count
+// is kept on its row: a try is counted before the password is hashed, under
+// the row's lock, so tries sent together cannot exceed the ladder, and a try
+// during a pause is refused without being checked. Hashing is admitted
+// outside the caps on addresses and on the waiting room (Passwords.
+// AdmitRemembered). On success the device's count is cleared in the
+// transaction that renews it.
+func (s *AccountService) signInRemembered(ctx context.Context, email, password string, now time.Time) (out SignedIn, handled bool, err error) {
+	if s.Devices == nil {
+		return SignedIn{}, false, nil
+	}
+	hashes := device.Hashes(device.From(ctx).Markers)
+	if len(hashes) == 0 {
+		return SignedIn{}, false, nil
+	}
+	var (
+		dev           store.Device
+		cred          store.Credential
+		found         bool
+		retry         time.Duration
+		before, after store.Throttle
+	)
+	err = s.IdentityTx.Do(lookup.WithDeviceMarkers(lookup.WithEmail(ctx, email), hashes), func(ctx context.Context) error {
+		found = false // a retried transaction starts afresh
+		d, err := s.Devices.FindForSignIn(ctx, email, now.Add(-DeviceLifetime))
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		c, err := s.Credentials.FindByEmail(ctx, email)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		if wait := pausedFor(d.Tries, now); wait > 0 {
+			retry = wait
+			return errPaused
+		}
+		t := countTry(d.Tries, now, deviceRule)
+		if wait := pausedFor(t, now); wait > 0 {
+			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in tries paused",
+				slog.String(keyLimit, throttleDevice), slog.String(observability.KeyDeviceID, d.ID.String()), observability.Millis(keyPauseMS, wait))
+		}
+		if err := s.Devices.SaveTries(ctx, d.ID, t); err != nil {
+			return err
+		}
+		dev, cred, before, after = d, c, d.Tries, t
+		return nil
+	})
+	switch {
+	case errors.Is(err, errPaused):
+		return SignedIn{}, true, &TooManyError{Limit: LimitSignIn, RetryAfter: retry}
+	case err != nil:
+		return SignedIn{}, true, err
+	case !found:
+		return SignedIn{}, false, nil
+	}
+
+	// One try in flight per device on this instance, and no other cap of the
+	// hashing queue; it still waits for its turn to hash. A try the queue
+	// refuses never reaches the password check: it is given back.
+	release, err := s.Passwords.AdmitRemembered(dev.ID.String())
+	if err != nil {
+		if n := s.hashingWarn.note(hashingDevice, s.now()); n > 0 {
+			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "password hashing refused: a remembered device already has a try",
+				slog.String(keyLimit, hashingDevice), slog.Int(keyRefused, n))
+		}
+		if gerr := s.settleDevice(ctx, hashes, dev.ID, before, after, now, false); gerr != nil {
+			return SignedIn{}, true, gerr
+		}
+		return SignedIn{}, true, &TooManyError{Limit: LimitSignIn, RetryAfter: hashingRetryAfter}
+	}
+	ok, err := s.Passwords.Verify(ctx, password, cred.PasswordHash)
+	release()
+	if err != nil {
+		return SignedIn{}, true, err
+	}
+	if !ok {
+		return SignedIn{}, true, ErrInvalidCredentials
+	}
+
+	token, tokenHash, err := newSessionToken()
+	if err != nil {
+		return SignedIn{}, true, err
+	}
+	ctx = auth.With(ctx, auth.Identity{MemberID: cred.MemberID, HouseholdID: cred.HouseholdID, SessionKey: tokenHash})
+	var (
+		me    Me
+		grant deviceGrant
+	)
+	err = s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
+		// As an ordinary sign-in: refused as for a wrong password when the
+		// member was removed, or the password changed, since it was checked.
+		if err := s.Members.HoldExclusive(ctx, cred.MemberID); errors.Is(err, store.ErrNotFound) {
+			return ErrInvalidCredentials
+		} else if err != nil {
+			return err
+		}
+		if err := s.Credentials.HoldVerifier(ctx, cred.MemberID, cred.PasswordHash); errors.Is(err, store.ErrNotFound) {
+			return ErrInvalidCredentials
+		} else if err != nil {
+			return err
+		}
+		grant, err = s.startSession(ctx, cred.MemberID, tokenHash, now, &dev)
+		if errors.Is(err, store.ErrNotFound) {
+			// The device was removed or forgotten since: a reset or a removal.
+			return ErrInvalidCredentials
+		}
+		if err != nil {
+			return err
+		}
+		me, err = s.load(ctx, cred.MemberID, nil)
+		return err
+	})
+	if err != nil {
+		// As for the pair: refused here as for a wrong password, the try stays
+		// counted; any other failure says nothing against the password, and
+		// the device's count starts again.
+		if !errors.Is(err, ErrInvalidCredentials) {
+			s.settleDeviceRight(ctx, cred, hashes, dev.ID, before, after, now)
+		}
+		return SignedIn{}, true, err
+	}
+	s.sessionStarted(ctx, cred.HouseholdID, cred.MemberID, grant)
+	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "member signed in",
+		slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
+		slog.String(observability.KeyDeviceID, grant.deviceID.String()))
+	return SignedIn{Me: me, Token: token}, true, nil
+}
+
+// throttleDevice names the device's count in the log (sign-in tries paused).
+const throttleDevice = "device"
+
+// hashingDevice names the bound of the hashing queue a remembered device
+// meets (log only).
+const hashingDevice = "hashing_per_device"
+
+// settleDeviceRight starts the device's count again after a try whose
+// password was right but whose sign-in failed for another reason, and logs
+// the failure at Warn (the try then stays counted) without failing anything.
+func (s *AccountService) settleDeviceRight(ctx context.Context, cred store.Credential, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	if err := s.settleDevice(ctx, hashes, id, before, after, now, true); err != nil {
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back",
+			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
+			slog.String(observability.KeyDeviceID, id.String()), observability.Err(err))
+	}
+}
+
+// settleDevice gives back a try counted on a device: the count starts again
+// when the password was right, and the try alone is taken back when it never
+// reached the password check. A device that is gone, or whose marker has been
+// replaced since, has nothing to give back.
+func (s *AccountService) settleDevice(ctx context.Context, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time, right bool) error {
+	return s.IdentityTx.Do(lookup.WithDeviceMarkers(ctx, hashes), func(ctx context.Context) error {
+		d, err := s.Devices.LockPresented(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		t := giveBack(d.Tries, before, after)
+		if right {
+			t = forgetTries(d.Tries)
+		}
+		err = s.Devices.SaveTries(ctx, id, t)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	})
+}
+
+// DeviceService lists a member's devices and lets them remove one.
+type DeviceService struct {
+	accounts *AccountService
+	limiter  *MemberLimiter
+}
+
+// NewDeviceService returns the service. limiter limits a member's removals;
+// nil for none.
+func NewDeviceService(accounts *AccountService, limiter *MemberLimiter) *DeviceService {
+	return &DeviceService{accounts: accounts, limiter: limiter}
+}
+
+// DeviceView is a device as its member sees it. Nothing about tries or
+// pauses.
+type DeviceView struct {
+	ID              uuid.UUID
+	Browser, System string
+	Current         bool
+	SignedIn        bool
+	LastUsedAt      time.Time
+}
+
+// List returns the signed-in member's own devices: this one first, then the
+// others, the most recently used first, at most MaxDevices. Nobody sees
+// another member's devices.
+func (s *DeviceService) List(ctx context.Context) ([]DeviceView, error) {
+	id, ok := auth.From(ctx)
+	if !ok {
+		return nil, errNotSignedIn
+	}
+	a := s.accounts
+	now := a.now()
+	var (
+		rows    []store.DeviceListing
+		current uuid.UUID
+	)
+	err := a.HouseholdTx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if current, err = a.Devices.OfSession(ctx, id.SessionKey); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		rows, err = a.Devices.ListForMember(ctx, id.MemberID, now, now.Add(-DeviceLifetime))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DeviceView, 0, len(rows))
+	for _, r := range rows {
+		v := DeviceView{ID: r.ID, Browser: r.Browser, System: r.System, SignedIn: r.SignedIn, LastUsedAt: r.LastUsedAt, Current: r.ID == current && current != uuid.Nil}
+		if v.Current {
+			out = append([]DeviceView{v}, out...)
+		} else {
+			out = append(out, v)
+		}
+	}
+	if len(out) > MaxDevices {
+		out = out[:MaxDevices]
+	}
+	return out, nil
+}
+
+// Remove forgets one of the signed-in member's devices other than the one
+// making the request: the row stays, marked, with the hash of its marker
+// erased, and its session ends (ErrCurrentDevice for this device,
+// ErrDeviceNotFound for another member's, another household's or an unknown
+// id). The windows open on that session go to sign-in, and every screen of the
+// member reads their devices again.
+func (s *DeviceService) Remove(ctx context.Context, deviceID uuid.UUID) error {
+	id, ok := auth.From(ctx)
+	if !ok {
+		return errNotSignedIn
+	}
+	if s.limiter != nil {
+		if ok, retry := s.limiter.Allow(id.MemberID); !ok {
+			return &TooManyError{Limit: LimitDeviceWrites, RetryAfter: retry}
+		}
+	}
+	a := s.accounts
+	now := a.now()
+	var ended []store.EndedSession
+	err := a.HouseholdTx.Do(ctx, func(ctx context.Context) error {
+		// The member's row first, as every write naming the acting member
+		// (docs/tenancy.md): a removal under way is waited for.
+		if err := a.Members.Hold(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
+			return auth.ErrNotSignedIn
+		} else if err != nil {
+			return err
+		}
+		current, err := a.Devices.OfSession(ctx, id.SessionKey)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil && current == deviceID {
+			return ErrCurrentDevice
+		}
+		if err := a.Devices.Remove(ctx, id.MemberID, deviceID, id.MemberID, now, now.Add(-DeviceLifetime)); errors.Is(err, store.ErrNotFound) {
+			return ErrDeviceNotFound
+		} else if err != nil {
+			return err
+		}
+		ended, err = a.Devices.EndSessions(ctx, []uuid.UUID{deviceID})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "device removed",
+		slog.String(observability.KeyMemberID, id.MemberID.String()), slog.String(observability.KeyDeviceID, deviceID.String()))
+	for _, e := range ended {
+		a.publish(ctx, events.ToSession(id.HouseholdID, e.MemberID, e.TokenHash), events.Message{Type: events.TypeSessionEnded})
+	}
+	a.publish(ctx, events.ToMember(id.HouseholdID, id.MemberID), events.Message{Type: events.TypeDevicesChanged})
+	return nil
+}

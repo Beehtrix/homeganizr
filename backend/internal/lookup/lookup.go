@@ -1,6 +1,7 @@
 // Package lookup carries the email, session token hash, household
 // confirmation, invite or password reset token hash, or access token hash a request presents
-// before a household is known.
+// before a household is known (and, for a sign-in, the hashes of the device
+// markers its browser carries).
 // The identity transactor scopes each lookup to those values.
 package lookup
 
@@ -20,6 +21,10 @@ type Presented struct {
 	AgentTokenHash []byte
 	// PasswordResetHash is the SHA-256 of a password reset link's token.
 	PasswordResetHash []byte
+	// DeviceHashes are the SHA-256 hashes of the device markers a sign-in
+	// presents (at most five), which let it see the devices with those hashes
+	// and nothing else.
+	DeviceHashes [][]byte
 }
 
 type presentedKey struct{}
@@ -63,6 +68,14 @@ func WithAgentToken(ctx context.Context, tokenHash []byte) context.Context {
 func WithPasswordReset(ctx context.Context, tokenHash []byte) context.Context {
 	p := From(ctx)
 	p.PasswordResetHash = tokenHash
+	return context.WithValue(ctx, presentedKey{}, p)
+}
+
+// WithDeviceMarkers returns ctx presenting the hashes of the device markers a
+// request carries alongside any existing proof.
+func WithDeviceMarkers(ctx context.Context, hashes [][]byte) context.Context {
+	p := From(ctx)
+	p.DeviceHashes = hashes
 	return context.WithValue(ctx, presentedKey{}, p)
 }
 

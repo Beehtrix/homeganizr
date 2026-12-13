@@ -260,6 +260,17 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
+// deviceCookie is the cookie that remembers the browser's devices, which the
+// response sets, or nil.
+func deviceCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() { //nolint:bodyclose // a recorder's body needs no closing
+		if c.Name == api.DevicesCookieName || c.Name == api.InsecureDevicesCookieName {
+			return c
+		}
+	}
+	return nil
+}
+
 // rows counts the rows of a table, as the migration role, which sees them
 // all.
 func (s appStack) rows(t *testing.T, table string) int {

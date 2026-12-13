@@ -229,8 +229,9 @@ func TestHouseholdConfirmationPreservesAnExistingSession(t *testing.T) {
 	rec = s.call(t, http.MethodPost, confirmHouseholdPath, body, "Cookie", cookieHeader(cookie))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	assert.Equal(t, "New household", decodeMe(t, rec).Member.Name)
-	require.Len(t, rec.Header().Values("Set-Cookie"), 1)
+	require.Len(t, rec.Header().Values("Set-Cookie"), 2, "the session and the device")
 	require.NotNil(t, sessionCookie(rec))
+	require.NotNil(t, deviceCookie(rec))
 	assert.Zero(t, s.rows(t, "pending_household_confirmations"))
 }
 

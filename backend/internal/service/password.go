@@ -57,6 +57,9 @@ const (
 var (
 	ErrHashingQueueFull  = errors.New("too many requests are waiting to hash a password")
 	ErrHashingClientBusy = errors.New("this network address already has as many requests hashing or waiting as it may")
+	// ErrHashingDeviceBusy: a remembered device already has a try hashing or
+	// waiting on this instance.
+	ErrHashingDeviceBusy = errors.New("this remembered device already has a request hashing or waiting")
 )
 
 const (
@@ -84,6 +87,8 @@ type Passwords struct {
 	mu       sync.Mutex
 	admitted int
 	byClient map[string]int
+	// remembered holds the remembered devices that have a try in flight.
+	remembered map[string]struct{}
 	// dummy is a hash of a random password, verified when the email is
 	// unknown so that the answer takes as long as for a wrong password.
 	dummy string
@@ -94,7 +99,7 @@ func NewPasswords(ctx context.Context, cfg PasswordConfig) (*Passwords, error) {
 	if cfg.MaxConcurrent < 1 {
 		return nil, errors.New("passwords: at least one hash must be allowed at a time")
 	}
-	p := &Passwords{cfg: cfg, slots: make(chan struct{}, cfg.MaxConcurrent), byClient: map[string]int{}}
+	p := &Passwords{cfg: cfg, slots: make(chan struct{}, cfg.MaxConcurrent), byClient: map[string]int{}, remembered: map[string]struct{}{}}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return nil, fmt.Errorf("passwords: %w", err)
@@ -133,6 +138,31 @@ func (p *Passwords) Admit(client string) (release func(), err error) {
 			if p.byClient[client]--; p.byClient[client] <= 0 {
 				delete(p.byClient, client)
 			}
+		})
+	}, nil
+}
+
+// AdmitRemembered is Admit for a try from a remembered device (docs/tenancy.md,
+// "Remembered devices"). It is not subject to MaxPerClient or MaxWaiting: a
+// crowd at the member's own address, or filling the waiting room, cannot have
+// it refused, and it takes no place from them. It still waits for one of the
+// MaxConcurrent hashes when it hashes, and one device has at most one try
+// admitted at a time on this instance (ErrHashingDeviceBusy otherwise, at
+// once). device is the device's id. release gives the place back; call it
+// once, when the try is done.
+func (p *Passwords) AdmitRemembered(device string) (release func(), err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, busy := p.remembered[device]; busy {
+		return nil, ErrHashingDeviceBusy
+	}
+	p.remembered[device] = struct{}{}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			delete(p.remembered, device)
 		})
 	}, nil
 }

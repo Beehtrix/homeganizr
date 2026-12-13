@@ -322,6 +322,12 @@ const (
 	MailExistingAccountLink    MessageID = "mail.existing_account.link"
 )
 
+// Devices.
+const (
+	ErrorDeviceNotFound MessageID = "error.device_not_found.missing"
+	ErrorCurrentDevice  MessageID = "error.current_device.this"
+)
+
 // Members and invites.
 const (
 	ErrorNotHouseholdOwner    MessageID = "error.not_household_owner.refused"

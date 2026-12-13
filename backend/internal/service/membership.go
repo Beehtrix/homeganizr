@@ -614,8 +614,11 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		return SignedIn{}, fmt.Errorf("member id: %w", err)
 	}
 	now := a.now()
-	var me Me
-	var owner uuid.UUID
+	var (
+		me    Me
+		owner uuid.UUID
+		grant deviceGrant
+	)
 	err = s.redeemTx.DoInviteRedemption(tenant.With(ctx, invite.HouseholdID), func(ctx context.Context) error {
 		if err := a.Members.Lock(ctx); errors.Is(err, store.ErrMembersBusy) {
 			return ErrMembersBusy
@@ -652,9 +655,7 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		} else if err != nil {
 			return err
 		}
-		if err := a.Sessions.Create(ctx, store.Session{
-			TokenHash: sessionHash, MemberID: memberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
-		}); err != nil {
+		if grant, err = a.startSession(ctx, memberID, sessionHash, now, nil); err != nil {
 			return err
 		}
 		h, err := a.Households.Get(ctx)
@@ -672,6 +673,7 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		slog.String(observability.KeyInviteID, invite.ID.String()))
 	a.publish(ctx, events.ToHousehold(invite.HouseholdID), events.Message{Type: events.TypeMembersChanged})
 	a.publish(ctx, events.ToMember(invite.HouseholdID, owner), events.Message{Type: events.TypeInvitesChanged})
+	a.sessionStarted(ctx, invite.HouseholdID, memberID, grant)
 	return SignedIn{Me: me, Token: sessionToken}, nil
 }
 

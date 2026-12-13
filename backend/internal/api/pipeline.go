@@ -34,6 +34,9 @@ type PipelineConfig struct {
 	// Carriers read the proof a request carries, in order: the first that
 	// finds one decides.
 	Carriers []Carrier
+	// Devices reads and writes the devices cookie of the operations that
+	// start a session; nil for none (nothing is remembered).
+	Devices *DeviceCookie
 }
 
 // Mount is what a generated package needs to register its operations in the

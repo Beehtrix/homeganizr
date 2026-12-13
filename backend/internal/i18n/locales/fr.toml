@@ -831,6 +831,12 @@ other = "Connexion"
 ["error.not_household_owner.refused"]
 other = "Seule la personne qui a créé le foyer peut faire ça."
 
+["error.device_not_found.missing"]
+other = "Cet appareil n'est plus dans ta liste."
+
+["error.current_device.this"]
+other = "C'est l'appareil que tu utilises. Déconnecte-toi plutôt."
+
 ["error.member_not_found.missing"]
 other = "Cette personne ne fait plus partie de ton foyer."
 

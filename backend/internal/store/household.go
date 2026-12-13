@@ -161,6 +161,12 @@ type MemberRepository interface {
 	// household. It takes the lock a foreign key check takes, so it waits
 	// for nothing else. A change to tasks takes it after the task's row.
 	Hold(ctx context.Context, id uuid.UUID) error
+	// HoldExclusive is Hold for a write that needs a count of the member's own
+	// rows to be exact (their devices): it takes the stronger lock a password
+	// reset takes (FOR NO KEY UPDATE), so two such writes for one member take
+	// turns. A removal still waits for it, and the foreign-key checks of other
+	// writes do not.
+	HoldExclusive(ctx context.Context, id uuid.UUID) error
 	// Delete retires the member and their credentials, ends their sessions
 	// and tokens, and leaves their tasks to nobody. The occurrences they acted on name
 	// nobody. It first holds the rows of the tasks given to them, then the

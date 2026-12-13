@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/homeganizr/homeganizr/backend/internal/auth"
+	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
 )
 
@@ -150,3 +151,101 @@ func (c *SessionCookie) cookie(value string, maxAge int) *http.Cookie {
 		SameSite: http.SameSiteLaxMode,
 	}
 }
+
+// The names of the devices cookie (docs/tenancy.md, "Remembered devices"),
+// chosen by the Secure setting for the same reason as the session cookie's.
+const (
+	DevicesCookieName         = "__Host-homeganizr_devices"
+	InsecureDevicesCookieName = "homeganizr_devices"
+)
+
+// DevicesCookieLifetime is how long the browser keeps the devices cookie: as
+// long as a device is remembered without being used.
+const DevicesCookieLifetime = 90 * 24 * time.Hour
+
+// DeviceCookie reads and writes the devices cookie: up to five markers, one
+// per member who signed in in this browser, which let a sign-in tell a device
+// it knows from a new one. HttpOnly, SameSite=Strict, Path=/, without Domain,
+// and Secure unless turned off for plain-HTTP development, where only the
+// name that matches the setting is read.
+//
+// It is read by the operations that start a session only (the pipeline gives
+// them what it carries, device.Request), and written by those operations when
+// they succeed, never by a refusal. It is a proof of nothing: a marker never
+// signs anybody in.
+type DeviceCookie struct {
+	secure bool
+	name   string
+}
+
+// NewDeviceCookie returns the carrier. secure sets the cookie's Secure
+// attribute.
+func NewDeviceCookie(secure bool) *DeviceCookie {
+	name := DevicesCookieName
+	if !secure {
+		name = InsecureDevicesCookieName
+	}
+	return &DeviceCookie{secure: secure, name: name}
+}
+
+// Name is the cookie's name, which depends on the Secure setting.
+func (c *DeviceCookie) Name() string { return c.name }
+
+// Request is what r says about its browser: the markers its devices cookie
+// carries (none when it is malformed, too long or holds more than five) and
+// its User-Agent.
+func (c *DeviceCookie) Request(r *http.Request) device.Request {
+	req := device.Request{UserAgent: r.Header.Get("User-Agent")}
+	if ck, err := r.Cookie(c.name); err == nil {
+		if markers, ok := device.Parse(ck.Value); ok {
+			req.Markers = markers
+		}
+	}
+	return req
+}
+
+// Issue is the Set-Cookie value that hands markers to the browser.
+func (c *DeviceCookie) Issue(markers []string) string {
+	return (&http.Cookie{
+		Name:     c.name,
+		Value:    device.Format(markers),
+		Path:     "/",
+		MaxAge:   int(DevicesCookieLifetime / time.Second),
+		HttpOnly: true,
+		Secure:   c.secure,
+		SameSite: http.SameSiteStrictMode,
+	}).String()
+}
+
+// deviceCookieWriter adds the devices cookie to an answer that is a success,
+// as the operation asked (device.Set), at the moment the answer's headers are
+// written. An operation that is refused asks for nothing, and an answer that
+// is not a success never carries it, whatever was asked.
+type deviceCookieWriter struct {
+	http.ResponseWriter
+	cookie  *DeviceCookie
+	pending *device.Cookie
+	wrote   bool
+}
+
+func (w *deviceCookieWriter) WriteHeader(status int) {
+	if !w.wrote {
+		w.wrote = true
+		if status >= 200 && status < 300 {
+			if markers, ok := w.pending.Pending(); ok {
+				w.Header().Add("Set-Cookie", w.cookie.Issue(markers))
+			}
+		}
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *deviceCookieWriter) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (w *deviceCookieWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

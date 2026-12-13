@@ -116,3 +116,13 @@ type PasswordResetRepository struct {
 func NewPasswordResetRepository(next store.PasswordResetRepository) *PasswordResetRepository {
 	return &PasswordResetRepository{next: next}
 }
+
+// DeviceRepository wraps a store.DeviceRepository. Not cached: a removed or
+// replaced marker must stop working at once, on every instance.
+type DeviceRepository struct {
+	next store.DeviceRepository
+}
+
+func NewDeviceRepository(next store.DeviceRepository) *DeviceRepository {
+	return &DeviceRepository{next: next}
+}

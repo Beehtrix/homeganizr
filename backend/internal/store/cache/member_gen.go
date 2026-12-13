@@ -36,6 +36,12 @@ func (r *MemberRepository) Hold(ctx context.Context, id uuid.UUID) error {
 	return r.next.Hold(ctx, id)
 }
 
+// HoldExclusive passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *MemberRepository) HoldExclusive(ctx context.Context, id uuid.UUID) error {
+	return r.next.HoldExclusive(ctx, id)
+}
+
 // List passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *MemberRepository) List(ctx context.Context) ([]store.Member, error) {

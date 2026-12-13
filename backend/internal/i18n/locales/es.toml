@@ -833,6 +833,12 @@ other = "Iniciar sesión"
 ["error.not_household_owner.refused"]
 other = "Solo la persona que creó el hogar puede hacer eso."
 
+["error.device_not_found.missing"]
+other = "Ese dispositivo ya no está en tu lista."
+
+["error.current_device.this"]
+other = "Es el dispositivo que estás usando. Cierra sesión en su lugar."
+
 ["error.member_not_found.missing"]
 other = "Esa persona ya no está en tu hogar."
 

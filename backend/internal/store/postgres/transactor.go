@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -149,13 +150,24 @@ func (t *IdentityTransactor) Do(ctx context.Context, fn func(ctx context.Context
 	return run(ctx, t.db, uuid.Nil, lookup.From(ctx).ConfirmationHash, readCommitted, fn)
 }
 
+// hexList writes hashes in hex, separated by commas, the form the devices'
+// policies read them in.
+func hexList(hashes [][]byte) string {
+	parts := make([]string, len(hashes))
+	for i, h := range hashes {
+		parts[i] = hex.EncodeToString(h)
+	}
+	return strings.Join(parts, ",")
+}
+
 // setPresented sets, for the current transaction only, the email, the
-// session token hash, the invite token hash, the access token hash and the
-// password reset token hash (in hex) the identity tables', the invites', the
-// access tokens' and the password resets' policies compare with.
+// session token hash, the invite token hash, the access token hash, the
+// password reset token hash and the device marker hashes (in hex) the
+// identity tables', the invites', the access tokens', the password resets' and
+// the devices' policies compare with.
 const setPresented = "SELECT set_config('app.sign_in_email', $1, true), set_config('app.session_token_hash', $2, true), " +
 	"set_config('app.invite_token_hash', $3, true), set_config('app.agent_token_hash', $4, true), " +
-	"set_config('app.password_reset_token_hash', $5, true)"
+	"set_config('app.password_reset_token_hash', $5, true), set_config('app.device_marker_hashes', $6, true)"
 
 type txKey struct{}
 
@@ -217,9 +229,9 @@ func run(ctx context.Context, db Beginner, household uuid.UUID, confirmationHash
 			return fmt.Errorf("set the transaction's household: %w", err)
 		}
 	} else if p := lookup.From(ctx); p.Email != "" || p.SessionHash != nil || p.InviteHash != nil || p.AgentTokenHash != nil ||
-		p.PasswordResetHash != nil {
+		p.PasswordResetHash != nil || len(p.DeviceHashes) > 0 {
 		if _, err := tx.Exec(ctx, setPresented, p.Email, hex.EncodeToString(p.SessionHash), hex.EncodeToString(p.InviteHash),
-			hex.EncodeToString(p.AgentTokenHash), hex.EncodeToString(p.PasswordResetHash)); err != nil {
+			hex.EncodeToString(p.AgentTokenHash), hex.EncodeToString(p.PasswordResetHash), hexList(p.DeviceHashes)); err != nil {
 			return fmt.Errorf("set what the transaction presents: %w", err)
 		}
 	}

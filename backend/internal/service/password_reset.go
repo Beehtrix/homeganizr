@@ -379,7 +379,10 @@ func (s *PasswordResetService) Reset(ctx context.Context, token, password string
 		return SignedIn{}, err
 	}
 	now := a.now()
-	var me Me
+	var (
+		me    Me
+		grant deviceGrant
+	)
 	err = s.resetTx.DoPasswordReset(tenant.With(ctx, reset.HouseholdID), func(ctx context.Context) error {
 		// Holds the member's row before the link's, then ends every
 		// session; a removal racing this waits, or makes it refuse here.
@@ -388,12 +391,12 @@ func (s *PasswordResetService) Reset(ctx context.Context, token, password string
 		} else if err != nil {
 			return err
 		}
-		if err := a.Sessions.Create(ctx, store.Session{
-			TokenHash: sessionHash, MemberID: reset.MemberID, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(SessionLifetime),
-		}); err != nil {
+		// Every device of the member was forgotten with their sessions: the
+		// browser that used the link is remembered afresh.
+		var err error
+		if grant, err = a.startSession(ctx, reset.MemberID, sessionHash, now, nil); err != nil {
 			return err
 		}
-		var err error
 		me, err = a.load(ctx, reset.MemberID, nil)
 		return err
 	})
@@ -406,5 +409,6 @@ func (s *PasswordResetService) Reset(ctx context.Context, token, password string
 	// sign-in now rather than at their next check. The new session has no
 	// connection yet: this browser has not had its answer.
 	a.publish(ctx, events.ToMember(reset.HouseholdID, reset.MemberID), events.Message{Type: events.TypeSessionEnded})
+	a.sessionStarted(ctx, reset.HouseholdID, reset.MemberID, grant)
 	return SignedIn{Me: me, Token: sessionToken}, nil
 }

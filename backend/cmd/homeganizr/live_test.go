@@ -299,7 +299,14 @@ func TestLiveMeUpdatedReachesTheMemberOnly(t *testing.T) {
 		assert.NotEmpty(t, l.Str(observability.KeyHouseholdID))
 		assert.NotEmpty(t, l.Str(observability.KeyMemberID))
 	}
-	published := s.logs.Find("live event published")
+	// The sign-ins before it each published that devices changed, to nobody
+	// connected yet; this test is about the me.updated messages.
+	var published []logtest.Line
+	for _, e := range s.logs.Find("live event published") {
+		if e.Str("message_type") == "me.updated" {
+			published = append(published, e)
+		}
+	}
 	require.Len(t, published, 2)
 	assert.Equal(t, "DEBUG", published[0].Level)
 	assert.Equal(t, "member", published[0].Str("audience"))
@@ -338,6 +345,9 @@ func TestLiveSignOutEndsOnlyThatSession(t *testing.T) {
 	}
 
 	// The phone's connection is still open: it receives the next change.
+	// Signing out left the device in the member's list, signed out: the
+	// windows of the member's other sessions read their devices again.
+	assert.Equal(t, "devices.changed", kept.next(t).typ)
 	require.Equal(t, http.StatusOK, s.call(t, http.MethodPatch, "/api/v1/me", `{"language":"fr"}`, "Cookie", cookieHeader(adaPhone)).Code)
 	assert.Equal(t, "me.updated", kept.next(t).typ)
 
