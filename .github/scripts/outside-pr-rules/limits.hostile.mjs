@@ -14,7 +14,8 @@ import {
   isContinuationLine,
   parseFixesLine,
   protectedGroup,
-  withoutColours,
+  colourRanges,
+  numberCandidates,
 } from "./rules.mjs";
 
 const MAX_MS = 250;
@@ -45,7 +46,8 @@ function main() {
     timed(`findNumbers many lines ${label}`, () => findNumbers([withCounts({ filename: "web/a.css", status: "added", changes: 1, patch: `@@ -1 +1 @@\n${text.match(/.{1,40}/gs)?.map((l) => `+${l.replace(/\n/g, " ")}`).join("\n")}` })]));
     timed(`isContinuationLine ${label}`, () => isContinuationLine(text));
     // the patterns without the line limit: they are linear on their own, the limit is a second guard
-    for (const filename of ["a.css", "a.ts"]) timed(`withoutColours without a limit ${filename} ${label}`, () => withoutColours(filename, text, null, Infinity));
+    for (const filename of ["a.css", "a.ts"]) timed(`colourRanges without a limit ${filename} ${label}`, () => colourRanges(filename, text, null, Infinity));
+    timed(`numberCandidates ${label}`, () => numberCandidates(text));
     timed(`parseFixesLine ${label}`, () => parseFixesLine(text));
     timed(`parseFixesLine last line ${label}`, () => parseFixesLine(`Intro\n\n${text.replace(/\n/g, " ")}`));
     timed(`checkAgentStatement ${label}`, () => checkAgentStatement(text));

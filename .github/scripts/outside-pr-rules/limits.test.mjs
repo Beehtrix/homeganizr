@@ -18,7 +18,7 @@ import {
   isLockFile,
   protectedGroup,
   validateFacts,
-  withoutColours,
+  colourRanges,
 } from "./rules.mjs";
 import { withCounts, withCountsAll } from "./testlib.mjs";
 
@@ -47,7 +47,8 @@ test("limits: a line over the limit is an ordinary line, and so is every line af
   const long = `${hex} ${"x".repeat(MAX_SCAN_LINE_CHARS)} #12345`;
   assert.equal(css(long), 1, "a long line keeps the strict check");
   assert.equal(css(`a { color: #123456; } ${"x".repeat(MAX_SCAN_LINE_CHARS - 40)} #12345`), 1, "a short line still sees its number");
-  assert.equal(withoutColours("a.css", "a { color: #123456; }", null, 5), "a { color: #123456; }");
+  assert.deepEqual(colourRanges("a.css", "a { color: #123456; }", null, 5), []);
+  assert.deepEqual(colourRanges("a.css", "a { color: #123456; }"), [[11, 18]]);
   // the total: after the budget is used, a line is not scanned by the colour rule
   const lines = Array.from({ length: Math.ceil(MAX_SCAN_TOTAL_CHARS / 17) + 50 }, () => `a{color:#123456;}`);
   const r = findNumbers([{ filename: "web/a.css", status: "added", changes: 1, patch: `@@ -1 +1 @@\n${lines.map((l) => `+${l}`).join("\n")}` }]);

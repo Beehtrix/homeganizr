@@ -236,26 +236,64 @@ const QUOTED_VALUE_RE = new RegExp(`(?<![\\w-])([\\w-]+)(["']?\\s*[:=]\\s*["'])(
 // A string in a list of strings (`["#111", "#222"]`) and a Tailwind arbitrary value (`bg-[#111]`).
 const LISTED_HEX_RE = new RegExp(`(?<=[\\[,]\\s*["'])${HEX}(?=["']\\s*[,\\]])`, "gi");
 const ARBITRARY_HEX_RE = new RegExp(`(?<=[\\w:-]-\\[)${HEX}(?=\\])`, "gi");
-// budget: { left } the characters the colour rule may still scan in this call; null means no total limit.
-export function withoutColours(filename, text, budget = null, maxLine = MAX_SCAN_LINE_CHARS) {
-  if (text.length > maxLine) return text;
+// The colour rules never change the line. They give the index ranges, on the original line, of the hex colours that they accept
+// in a colour context: a list of [start, end) pairs. A candidate reference counts unless it is exempt, and only a `#<digits>`
+// candidate whose `#` starts one of these ranges can be exempt (see isExempt). Because no text is removed, no two pieces of text
+// can join into a new one (`&#abc#12;`).
+// budget: { left } the characters the colour rule may still scan in this call; null means no total limit. Over a limit the list is empty.
+export function colourRanges(filename, text, budget = null, maxLine = MAX_SCAN_LINE_CHARS) {
+  if (text.length > maxLine) return [];
   if (budget) {
-    if (budget.left < text.length) return text;
+    if (budget.left < text.length) return [];
     budget.left -= text.length;
   }
-  let out = text;
+  const ranges = [];
+  const add = (start, length) => ranges.push([start, start + length]);
   if (STYLE_FILE_RE.test(filename)) {
     // A value with a quote or a url( holds text, not only colours: it keeps the strict check (`content: "see #123"`).
-    out = out.replace(DECLARATION_RE, (m, value) => (/["'`]|url\(/i.test(value) ? m : m.slice(0, m.length - value.length) + value.replace(HEX_G, "")));
-    if (isContinuationLine(text)) out = out.replace(CONTINUED_HEX_RE, "");
+    for (const m of text.matchAll(DECLARATION_RE)) {
+      const value = m[1];
+      if (/["'`]|url\(/i.test(value)) continue;
+      const start = m.index + m[0].length - value.length;
+      for (const h of value.matchAll(HEX_G)) add(start + h.index, h[0].length);
+    }
+    if (isContinuationLine(text)) for (const h of text.matchAll(CONTINUED_HEX_RE)) add(h.index, h[0].length);
   }
   if (QUOTED_COLOUR_FILE_RE.test(filename)) {
-    out = out
-      .replace(QUOTED_VALUE_RE, (m, key, mid) => (COLOUR_KEY_RE.test(key) ? `${key}${mid}` : m))
-      .replace(LISTED_HEX_RE, "")
-      .replace(ARBITRARY_HEX_RE, "");
+    for (const m of text.matchAll(QUOTED_VALUE_RE)) {
+      if (COLOUR_KEY_RE.test(m[1])) {
+        const skip = m[1].length + m[2].length;
+        add(m.index + skip, m[0].length - skip);
+      }
+    }
+    for (const h of text.matchAll(LISTED_HEX_RE)) add(h.index, h[0].length);
+    for (const h of text.matchAll(ARBITRARY_HEX_RE)) add(h.index, h[0].length);
+  }
+  return ranges;
+}
+
+// Every match of the four patterns on the line as it is: { kind, index, text }, where text.slice is the same as
+// line.slice(index, index + text.length). The line is never changed before this scan.
+const NUMBER_SCANNERS = NUMBER_PATTERNS.map(([kind, re]) => [kind, new RegExp(re.source, "gi")]);
+export function numberCandidates(line) {
+  const out = [];
+  for (const [kind, re] of NUMBER_SCANNERS) {
+    for (const m of line.matchAll(re)) out.push({ kind, index: m.index, text: m[0] });
   }
   return out;
+}
+// Only a `#<digits>` candidate (the kind `hash`, not the `&#<digits>` alternative) can be exempt, and only when its `#` is the
+// start of a colour that the colour rules accept. The name forms (`name#12`), `GH-` and the URL forms have no colour exemption.
+const isExempt = (c, starts) => c.kind === "hash" && c.text[0] === "#" && starts.has(c.index);
+// The kind of the first candidate that counts, in the order of NUMBER_PATTERNS, or null.
+export function firstCountedKind(filename, line, budget = null) {
+  const cands = numberCandidates(line);
+  if (cands.length === 0) return null;
+  const starts = new Set(colourRanges(filename, line, budget).map((r) => r[0]));
+  for (const kind of NUMBER_KINDS) {
+    if (cands.some((c) => c.kind === kind && !isExempt(c, starts))) return kind;
+  }
+  return null;
 }
 
 // files: [{ filename, status, patch, changes, sha }]. Returns { hits, total, unread, read, lock, generated, nothing }.
@@ -278,13 +316,10 @@ export function findNumbers(files) {
         continue;
       }
       if (raw.startsWith("+")) {
-        const text = withoutColours(f.filename, raw.slice(1), budget);
-        for (const [kind, re] of NUMBER_PATTERNS) {
-          if (re.test(text)) {
-            total += 1;
-            if (hits.length < MAX_HITS_STORED) hits.push({ path: f.filename, line, kind });
-            break;
-          }
+        const kind = firstCountedKind(f.filename, raw.slice(1), budget);
+        if (kind !== null) {
+          total += 1;
+          if (hits.length < MAX_HITS_STORED) hits.push({ path: f.filename, line, kind });
         }
         line += 1;
       } else if (raw.startsWith("-") || raw.startsWith("\\")) {

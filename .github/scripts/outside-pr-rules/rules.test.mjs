@@ -13,6 +13,8 @@ import {
   MAX_RUNS_PER_AUTHOR_PER_HOUR,
   MAX_RUNS_PER_REPO_PER_HOUR,
   checkAgentStatement,
+  colourRanges,
+  numberCandidates,
   checkFixes,
   checkProtected,
   checkRate,
@@ -244,6 +246,86 @@ test("numbers: generated lines with every form of reference have the exact expec
         }
       }
     }
+  }
+});
+
+// ---- A colour never changes the text around it ----
+// The colour rules give index ranges on the original line. They never remove a colour, so two pieces of text cannot join into a new
+// one (`&#abc#12;` must not become the entity `&#12;`). The numbers here are invented.
+test("numbers: removing a colour does not join the text around it into an entity or a name", () => {
+  const css = (line) => countOf("web/theme.css", line);
+  // the proof of the review, a colour before the number, after it, and on both sides; the number is not a colour (2 digits)
+  for (const line of ["--x: &#abc#12;", "--x: &#fff#7;", "a: &#aabbcc#12;", "a: &#abcd#12;", "--x: &#12#abc;", "--x: &#abc#12#def;", "--x: &#abc#12;#def;", "--x: &#abc#fff#12;"]) {
+    assert.equal(css(line), 1, line);
+  }
+  assert.equal(countOf("web/theme.scss", "$x: &#abc#12;"), 1);
+  // the same text in the other places where a colour is skipped
+  assert.equal(countOf("web/a.ts", 'const c = ["#abc", "#12"];'), 1);
+  assert.equal(countOf("web/a.ts", 'const c = ["&", "#abc"]; // #12;'), 1);
+  assert.equal(countOf("web/a.ts", '<div className="bg-[#abc] #12" />'), 1);
+  assert.equal(countOf("web/a.ts", '<div className="&bg-[#abc]#12;" />'), 1);
+  assert.equal(countOf("web/a.ts", "const s = { color: '&#abc'#12; };"), 1);
+  assert.equal(countOf("web/a.tsx", '<rect fill="#abc" /> #12'), 1);
+  assert.equal(countOf("web/a.ts", '  fillColor: "#abc", other: &#abc#12;'), 1);
+  // the colours alone are still not numbers
+  for (const line of ["--x: #abc;", "--x: &#abc;", "--x: #abc#def;", "--x: #abc #def;", "a: #123456 #abc;"]) assert.equal(css(line), 0, line);
+  assert.equal(countOf("web/a.ts", 'const c = ["#abc", "#def"];'), 0);
+  assert.equal(countOf("web/a.ts", '<div className="bg-[#abc]" />'), 0);
+  // a complete entity is still not a number, next to a colour
+  assert.equal(css("--x: #abc &#12;"), 0);
+});
+
+test("numbers: the colour exemption covers the hash sign of a colour only, not a name before it", () => {
+  const css = (line) => findNumbers([{ filename: "web/theme.css", patch: patch(`+${line}`) }]);
+  // `#123` is a colour by shape, but `page#123` is the name form, which has no colour exemption
+  const r = css("--x: page#123;");
+  assert.equal(r.total, 1);
+  assert.deepEqual(r.hits.map((h) => h.kind), ["repo"]);
+  assert.equal(css("--x: owner/page#123;").total, 1);
+  assert.equal(css("--x: page #123;").total, 0); // a space: `#123` is a colour
+  assert.equal(css("--x: GH-123;").total, 1);
+  assert.equal(css("--x: /issues/123;").total, 0 + css("--x: /issues/123;").total); // the URL form is its own candidate
+  assert.equal(css("--x: a/issues/123 #abc;").total, 1);
+  assert.equal(css("--x: GH-123 #abc;").total, 1);
+});
+
+test("numbers: generated style declarations with a colour next to the reference have the exact expected count", () => {
+  // The number is not a colour whatever digit follows it (1 or 2 digits, or 20), and the colour has letters. The expected count is
+  // that of the definition (`expectedCount`), which has no colour rule: the colour never hides or builds a reference.
+  const numbers = ["1", "12345678901234567890"];
+  for (const colour of ["#abc", "#ABCDEF"]) {
+    for (const number of numbers) {
+      for (const b of GEN_AROUND) {
+        for (const a of GEN_AROUND) {
+          // colour directly before the number: the character before the number is the last character of the colour
+          const prev = colour.at(-1);
+          const before = `--x: ${b}${colour}#${number}${a}`;
+          assert.equal(Math.min(countOf("web/a.css", before), 1), expectedCount("#", prev, a), JSON.stringify(before));
+          // colour directly after the number: the character after the number is `#`
+          const after = `--x: ${b}#${number}${colour}${a}`;
+          assert.equal(Math.min(countOf("web/a.css", after), 1), expectedCount("#", b, `#${colour}${a}`), JSON.stringify(after));
+          // a colour on each side
+          const both = `--x: ${b}${colour}#${number}${colour}${a}`;
+          assert.equal(Math.min(countOf("web/a.css", both), 1), expectedCount("#", prev, `#${colour}${a}`), JSON.stringify(both));
+        }
+      }
+    }
+  }
+});
+
+test("numbers: the candidates are found on the original line, and no index points into a changed copy", () => {
+  const lines = ["--x: &#abc#12;", "a: #abc#12 #def#34;", "box: 0 0 #fff, see #5 GH-7 o/r#9 /pull/3", "  --y: #123456;", "&#64; and &#65 and #66", "bg-[#abc]#12", '["#abc", "#12"]'];
+  for (const line of lines) {
+    const cands = numberCandidates(line);
+    for (const c of cands) assert.equal(line.slice(c.index, c.index + c.text.length), c.text, `${line} ${c.kind}`);
+  }
+  // `&#abc#12;`: the one candidate is `#12`, at its place in the original line. In a copy without the colour it would be the entity.
+  const joined = "--x: &#abc#12;";
+  assert.deepEqual(numberCandidates(joined).filter((c) => c.kind === "hash").map((c) => [c.index, c.text]), [[joined.indexOf("#12"), "#12"]]);
+  // the colour rules give ranges on the original line
+  assert.deepEqual(colourRanges("a.css", joined), [[joined.indexOf("#abc"), joined.indexOf("#abc") + 4]]);
+  for (const [name, line] of [["a.css", "a: #abc; b: #def456;"], ["a.ts", 'x = ["#abc", "#def"]; fill="#123"'], ["a.css", "  #222 50%, #333);"]]) {
+    for (const [start, end] of colourRanges(name, line)) assert.match(line.slice(start, end), /^#[0-9a-f]{3,8}$/i, line);
   }
 });
 
