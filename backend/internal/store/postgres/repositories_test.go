@@ -269,7 +269,7 @@ func TestThrottleRepository(t *testing.T) {
 	require.ErrorIs(t, d.inIdentity(t, func(ctx context.Context) error {
 		_, err := throttles.Lock(ctx, key)
 		require.ErrorIs(t, err, store.ErrNotFound)
-		th, created, err := throttles.Create(ctx, key)
+		th, created, err := throttles.Create(ctx, key, false)
 		require.NoError(t, err)
 		assert.True(t, created)
 		assert.Zero(t, th.Failures, "a fresh throttle")
@@ -278,7 +278,7 @@ func TestThrottleRepository(t *testing.T) {
 	assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sign_in_throttles`))
 
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
-		th, created, err := throttles.Create(ctx, key)
+		th, created, err := throttles.Create(ctx, key, false)
 		require.NoError(t, err)
 		assert.True(t, created)
 		assert.Nil(t, th.BlockedUntil)
@@ -286,7 +286,7 @@ func TestThrottleRepository(t *testing.T) {
 		return throttles.Save(ctx, th, at)
 	}))
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
-		_, created, err := throttles.Create(ctx, key)
+		_, created, err := throttles.Create(ctx, key, false)
 		require.NoError(t, err)
 		assert.False(t, created, "it existed: taken, not made")
 
@@ -328,7 +328,7 @@ func TestThrottleRepository(t *testing.T) {
 		for i := range 5 {
 			k := make([]byte, 32)
 			k[0], k[1] = 9, byte(i)
-			th, _, err := throttles.Create(ctx, k)
+			th, _, err := throttles.Create(ctx, k, false)
 			require.NoError(t, err)
 			require.NoError(t, throttles.Save(ctx, th, at))
 		}
@@ -381,7 +381,7 @@ func TestTheSweepPassesOverWhatASignInHolds(t *testing.T) {
 			if !errors.Is(err, store.ErrNotFound) {
 				return fmt.Errorf("lock the next key: %w", err)
 			}
-			_, _, err = throttles.Create(ctx, next)
+			_, _, err = throttles.Create(ctx, next, false)
 			return err
 		})
 	}()
@@ -406,12 +406,12 @@ func TestRateLimitRepository(t *testing.T) {
 
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		for i := 1; i <= 3; i++ {
-			w, err := limits.Hit(ctx, key, "agent_tokens", at.Add(time.Duration(i)*time.Minute), time.Hour)
+			w, err := limits.Hit(ctx, key, "agent_tokens", false, at.Add(time.Duration(i)*time.Minute), time.Hour)
 			require.NoError(t, err)
 			assert.Equal(t, i, w.Hits)
 			assert.True(t, w.Start.Equal(at.Add(time.Minute)), "the window starts at the first hit")
 		}
-		w, err := limits.Hit(ctx, key, "agent_tokens", at.Add(61*time.Minute), time.Hour)
+		w, err := limits.Hit(ctx, key, "agent_tokens", false, at.Add(61*time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 1, w.Hits, "a new window")
 		assert.True(t, w.Start.Equal(at.Add(61*time.Minute)))
@@ -428,7 +428,7 @@ func TestRateLimitRepository(t *testing.T) {
 		missing := make([]byte, 32)
 		_, err = limits.HitExisting(ctx, missing, at, time.Hour)
 		require.ErrorIs(t, err, store.ErrNotFound)
-		w, err = limits.Hit(ctx, missing, "agent_tokens", at, time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", false, at, time.Hour)
 		require.NoError(t, err)
 		assert.True(t, w.Created, "Hit made the row")
 
@@ -436,14 +436,14 @@ func TestRateLimitRepository(t *testing.T) {
 		// never from a later window, nor below zero.
 		start := w.Start
 		require.NoError(t, limits.GiveBack(ctx, missing, start))
-		w, err = limits.Hit(ctx, missing, "agent_tokens", at.Add(time.Minute), time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", false, at.Add(time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 1, w.Hits, "the hit given back no longer counts")
 		require.NoError(t, limits.GiveBack(ctx, missing, start.Add(-time.Hour)))
 		unknown := make([]byte, 32)
 		unknown[0] = 7
 		require.NoError(t, limits.GiveBack(ctx, unknown, start))
-		w, err = limits.Hit(ctx, missing, "agent_tokens", at.Add(2*time.Minute), time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", false, at.Add(2*time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 2, w.Hits, "another window's give-back takes nothing")
 		for range 3 {
@@ -461,7 +461,7 @@ func TestRateLimitRepository(t *testing.T) {
 		for i := range 5 {
 			k := make([]byte, 32)
 			k[0], k[1] = 8, byte(i)
-			_, err := limits.Hit(ctx, k, "agent_tokens", at, time.Hour)
+			_, err := limits.Hit(ctx, k, "agent_tokens", false, at, time.Hour)
 			require.NoError(t, err)
 		}
 		n, err := limits.DeleteStale(ctx, at.Add(time.Second), 2)
@@ -491,13 +491,13 @@ func TestRateLimitNamespaces(t *testing.T) {
 
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		for i := range 3 {
-			_, err := limits.Hit(ctx, key(1, byte(i)), "agent_tokens", at, time.Hour)
+			_, err := limits.Hit(ctx, key(1, byte(i)), "agent_tokens", false, at, time.Hour)
 			require.NoError(t, err)
 		}
-		_, err := limits.Hit(ctx, key(2, 0), "invites", at, time.Hour)
+		_, err := limits.Hit(ctx, key(2, 0), "invites", false, at, time.Hour)
 		require.NoError(t, err)
 		// A row keeps the namespace it was made under, whoever hits it next.
-		_, err = limits.Hit(ctx, key(2, 0), "agent_tokens", at, time.Hour)
+		_, err = limits.Hit(ctx, key(2, 0), "agent_tokens", false, at, time.Hour)
 		require.NoError(t, err)
 		_, err = limits.HitExisting(ctx, key(2, 0), at, time.Hour)
 		require.NoError(t, err)

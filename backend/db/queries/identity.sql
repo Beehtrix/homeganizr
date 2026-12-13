@@ -67,7 +67,7 @@ WHERE key = ANY(sqlc.arg(keys)::bytea[]);
 -- name: FindThrottle :one
 -- Held until the transaction ends, so concurrent tries for one key count
 -- one after the other.
-SELECT key, failures, level, blocked_until, last_failure_at, counting_since
+SELECT key, failures, level, blocked_until, last_failure_at, counting_since, protected
 FROM sign_in_throttles
 WHERE key = $1
 FOR UPDATE;
@@ -78,17 +78,48 @@ FOR UPDATE;
 -- locks it). Either way the row is locked until the transaction ends.
 -- inserted says whether this statement created the row (xmax is 0 for a
 -- row this transaction inserted, set for one it updated).
-INSERT INTO sign_in_throttles (key) VALUES ($1)
+INSERT INTO sign_in_throttles (key, protected) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET failures = sign_in_throttles.failures
-RETURNING key, failures, level, blocked_until, last_failure_at, counting_since, (xmax = 0)::boolean AS inserted;
+RETURNING key, failures, level, blocked_until, last_failure_at, counting_since, protected, (xmax = 0)::boolean AS inserted;
 
 -- name: SaveThrottle :exec
 UPDATE sign_in_throttles
-SET failures = $2, level = $3, blocked_until = $4, last_failure_at = $5, counting_since = $6, updated_at = $7
+SET failures = $2, level = $3, blocked_until = $4, last_failure_at = $5, counting_since = $6, updated_at = $7,
+    protected = $8
 WHERE key = $1;
 
 -- name: CountThrottles :one
-SELECT count(*) FROM sign_in_throttles;
+-- Only the rows that count against the ceiling: a protected row (a member's
+-- email) does not.
+SELECT count(*) FROM sign_in_throttles WHERE NOT protected;
+
+-- name: EvictUnpausedThrottles :execrows
+-- Makes room: deletes at most max_rows unprotected throttles that are not
+-- paused in their current state, the least recently touched first (what
+-- counts nothing any more comes before a live count), never one of keep (the
+-- request's own keys). SKIP LOCKED: it waits for nobody, so it cannot
+-- deadlock with a sign-in, and a row a sign-in holds is passed over.
+DELETE FROM sign_in_throttles
+WHERE key IN (
+    SELECT s.key FROM sign_in_throttles s
+    WHERE NOT s.protected AND s.blocked_until IS NULL AND s.key <> ALL(sqlc.arg(keep)::bytea[])
+    ORDER BY s.updated_at
+    LIMIT sqlc.arg(max_rows)
+    FOR UPDATE SKIP LOCKED
+);
+
+-- name: EvictPausedThrottles :execrows
+-- EvictUnpausedThrottles for the throttles that did pause: a pause that has
+-- lapsed first (blocked_until stays set), then the live ones, the pause that
+-- ends soonest first. Used only when the others were not enough.
+DELETE FROM sign_in_throttles
+WHERE key IN (
+    SELECT s.key FROM sign_in_throttles s
+    WHERE NOT s.protected AND s.blocked_until IS NOT NULL AND s.key <> ALL(sqlc.arg(keep)::bytea[])
+    ORDER BY s.blocked_until
+    LIMIT sqlc.arg(max_rows)
+    FOR UPDATE SKIP LOCKED
+);
 
 -- name: DeleteStaleThrottles :execrows
 -- A throttle untouched since before and not paused at now counts nothing any
@@ -108,18 +139,24 @@ WHERE key IN (
 -- Counts one hit in the key's fixed window, starting a new window when the
 -- current one is over, and returns the window and its count; inserted says
 -- whether this statement created the row, which belongs to the namespace
--- given (an existing row keeps its own).
-INSERT INTO rate_limits (key, namespace, window_start, hits) VALUES (sqlc.arg(key), sqlc.arg(namespace), sqlc.arg(now), 1)
+-- given and is protected or not as given (an existing row keeps its own).
+-- ends_at is when the window ends: set with the row and whenever the window
+-- restarts; a hit within the window leaves it, so it is not an indexed
+-- column that changes.
+INSERT INTO rate_limits (key, namespace, protected, window_start, hits, ends_at)
+VALUES (sqlc.arg(key), sqlc.arg(namespace), sqlc.arg(protected), sqlc.arg(now), 1, sqlc.arg(ends_at))
 ON CONFLICT (key) DO UPDATE SET
     window_start = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN sqlc.arg(now) ELSE rate_limits.window_start END,
-    hits = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN 1 ELSE LEAST(rate_limits.hits, 1000000) + 1 END
+    hits = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN 1 ELSE LEAST(rate_limits.hits, 1000000) + 1 END,
+    ends_at = CASE WHEN rate_limits.window_start <= sqlc.arg(window_over) THEN sqlc.arg(ends_at) ELSE rate_limits.ends_at END
 RETURNING window_start, hits, (xmax = 0)::boolean AS inserted;
 
 -- name: HitExistingRateLimit :one
 -- HitRateLimit for a key that already has a row; no row, no hit.
 UPDATE rate_limits SET
     window_start = CASE WHEN window_start <= sqlc.arg(window_over) THEN sqlc.arg(now) ELSE window_start END,
-    hits = CASE WHEN window_start <= sqlc.arg(window_over) THEN 1 ELSE LEAST(hits, 1000000) + 1 END
+    hits = CASE WHEN window_start <= sqlc.arg(window_over) THEN 1 ELSE LEAST(hits, 1000000) + 1 END,
+    ends_at = CASE WHEN window_start <= sqlc.arg(window_over) THEN sqlc.arg(ends_at) ELSE ends_at END
 WHERE key = sqlc.arg(key)
 RETURNING window_start, hits;
 
@@ -131,8 +168,46 @@ UPDATE rate_limits SET hits = hits - 1
 WHERE key = sqlc.arg(key) AND window_start = sqlc.arg(window_start) AND hits > 0;
 
 -- name: CountRateLimitsByNamespace :many
--- How many counters each namespace holds, in one pass over the table.
-SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace;
+-- How many counters each namespace holds that count against its ceiling (a
+-- protected one does not), in one pass over the table.
+SELECT namespace, count(*) AS rows FROM rate_limits WHERE NOT protected GROUP BY namespace;
+
+-- name: PeekRateLimits :many
+-- The counters among keys that exist, without locking them: what a request
+-- needs to know before it makes room.
+SELECT key, window_start, hits FROM rate_limits WHERE key = ANY(sqlc.arg(keys)::bytea[]);
+
+-- name: EvictOverRateLimits :execrows
+-- Makes room in one flow, first step: deletes at most max_rows unprotected
+-- counters of namespace whose window is already over at now (they count
+-- nothing any more), the one that ended first first, never one of keep (the
+-- request's own keys). A counter without ends_at is never taken. SKIP
+-- LOCKED: it waits for nobody.
+DELETE FROM rate_limits
+WHERE key IN (
+    SELECT r.key FROM rate_limits r
+    WHERE r.namespace = sqlc.arg(namespace) AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at <= sqlc.arg(now)
+        AND r.key <> ALL(sqlc.arg(keep)::bytea[])
+    ORDER BY r.ends_at
+    LIMIT sqlc.arg(max_rows)
+    FOR UPDATE SKIP LOCKED
+);
+
+-- name: EvictLiveRateLimits :execrows
+-- Second step, for what the first did not free: the live counters of
+-- namespace, the one whose window started first first. Not the one that ends
+-- first: a cooldown of a minute that started seconds ago must outlive an
+-- hour's count that started long before it, or whoever fills the flow could
+-- erase it.
+DELETE FROM rate_limits
+WHERE key IN (
+    SELECT r.key FROM rate_limits r
+    WHERE r.namespace = sqlc.arg(namespace) AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at > sqlc.arg(now)
+        AND r.key <> ALL(sqlc.arg(keep)::bytea[])
+    ORDER BY r.window_start
+    LIMIT sqlc.arg(max_rows)
+    FOR UPDATE SKIP LOCKED
+);
 
 -- name: DeleteStaleRateLimits :execrows
 -- A counter whose window started before before counts nothing any more. At

@@ -39,6 +39,13 @@ func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time,
 	return r0, err
 }
 
+func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error) {
+	start := time.Now()
+	r0, err := r.next.Evict(ctx, namespace, keep, now, limit)
+	r.c.observe("rate_limit", "Evict", start, err)
+	return r0, err
+}
+
 func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start time.Time) error {
 	start2 := time.Now()
 	err := r.next.GiveBack(ctx, key, start)
@@ -46,9 +53,9 @@ func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start ti
 	return err
 }
 
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (store.RateWindow, error) {
 	start := time.Now()
-	r0, err := r.next.Hit(ctx, key, namespace, now, window)
+	r0, err := r.next.Hit(ctx, key, namespace, protected, now, window)
 	r.c.observe("rate_limit", "Hit", start, err)
 	return r0, err
 }
@@ -57,5 +64,12 @@ func (r *RateLimitRepository) HitExisting(ctx context.Context, key []byte, now t
 	start := time.Now()
 	r0, err := r.next.HitExisting(ctx, key, now, window)
 	r.c.observe("rate_limit", "HitExisting", start, err)
+	return r0, err
+}
+
+func (r *RateLimitRepository) Peek(ctx context.Context, keys [][]byte) ([]store.KeyedWindow, error) {
+	start := time.Now()
+	r0, err := r.next.Peek(ctx, keys)
+	r.c.observe("rate_limit", "Peek", start, err)
 	return r0, err
 }

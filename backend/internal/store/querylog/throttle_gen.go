@@ -31,9 +31,9 @@ func (r *ThrottleRepository) Count(ctx context.Context) (int64, error) {
 	return r0, err
 }
 
-func (r *ThrottleRepository) Create(ctx context.Context, key []byte) (store.Throttle, bool, error) {
+func (r *ThrottleRepository) Create(ctx context.Context, key []byte, protected bool) (store.Throttle, bool, error) {
 	start := time.Now()
-	r0, r1, err := r.next.Create(ctx, key)
+	r0, r1, err := r.next.Create(ctx, key, protected)
 	r.log.Observe(ctx, "throttle", "Create", start, err)
 	return r0, r1, err
 }
@@ -42,6 +42,13 @@ func (r *ThrottleRepository) DeleteStale(ctx context.Context, before time.Time, 
 	start := time.Now()
 	r0, err := r.next.DeleteStale(ctx, before, now, limit)
 	r.log.Observe(ctx, "throttle", "DeleteStale", start, err)
+	return r0, err
+}
+
+func (r *ThrottleRepository) Evict(ctx context.Context, keep [][]byte, limit int) (int64, error) {
+	start := time.Now()
+	r0, err := r.next.Evict(ctx, keep, limit)
+	r.log.Observe(ctx, "throttle", "Evict", start, err)
 	return r0, err
 }
 
