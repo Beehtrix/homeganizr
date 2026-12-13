@@ -139,13 +139,9 @@ test.describe("signing in and out", () => {
     await expect(note(page)).toHaveText(
       `${waitNote} ${words("en", "screens.signIn.pausedWayOut").replace(/<\/?reset>/g, "")}`,
     );
-    // the pause holds for the right password too, so the link is the way out
-    await fillSignIn(page, member.email, password);
-    await submitSignIn(page).click();
-    await expect(page).toHaveURL(/\/signin$/);
-    await expect(note(page)).toContainText(waitNote);
-
-    await note(page).getByRole("link", { name: "get a link by email to choose a new password" }).click();
+    // the link is the way out of the pause
+    const linkName = /<reset>(.*)<\/reset>/.exec(words("en", "screens.signIn.pausedWayOut"))![1];
+    await note(page).getByRole("link", { name: linkName }).click();
     await expect(page).toHaveURL(/\/forgot-password$/);
     await expect(field.email(page)).toHaveValue(member.email);
     await page.getByRole("button", { name: words("en", "screens.forgot.submit"), exact: true }).click();

@@ -328,7 +328,7 @@
       "startPrompt": "¿Quieres crear tu propio hogar?",
       "startLink": "Crear un hogar nuevo",
       "forgot": "¿Olvidaste tu contraseña?",
-      "pausedWayOut": "O <reset>recibe por correo un enlace para elegir una contraseña nueva</reset>: inicia tu sesión sin esperar."
+      "pausedWayOut": "O <reset>recibe por correo un enlace para elegir una contraseña nueva</reset>: inicia sesión sin esperar."
     },
     "create": {
       "kicker": "Nueva partida",

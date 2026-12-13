@@ -238,7 +238,7 @@ describe("a paused sign-in offers the way out by email", () => {
     expect(screen.getByLabelText("Email")).toHaveValue("sam@example.com");
   });
 
-  test("the note and the link are the same for any email", async () => {
+  test("the screen does not look at the email to decide whether to show the link", async () => {
     const user = userEvent.setup();
     server = mockSession(null, { "POST /api/v1/session": pausedAnswer });
     renderApp("/signin");
@@ -266,7 +266,8 @@ describe("a paused sign-in offers the way out by email", () => {
     await screen.findByLabelText("Email");
     await fillIn(user);
     const link = await screen.findByRole("link", { name: "get a link by email to choose a new password" });
-    link.focus();
+    await user.tab({ shift: true });
+    expect(link).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveValue("sam@example.com");
