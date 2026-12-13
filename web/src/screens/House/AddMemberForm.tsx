@@ -4,12 +4,16 @@ import { Button } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { Label } from "../../components/Type/Type";
 import { inviteRefusalOf, useAddInvite, type InviteRefusal } from "../../members/queries";
+import { PasswordAgain, tooLong, type PasswordProblem } from "./PasswordAgain";
 import { keyboardStillIn } from "./keyboardStillIn";
 import rooms from "./RoomsPanel.module.css";
 import styles from "./MembersPanel.module.css";
 
 /** What a note under a field says. "unavailable" carries the server's own words. */
-type Problem = { reason: Exclude<InviteRefusal, "invite_not_found">; message: string } | null;
+type Problem = {
+  reason: Exclude<InviteRefusal, "invite_not_found" | "wrong_password" | "too_many_attempts">;
+  message: string;
+} | null;
 
 /** The plain note under a field. The wrapper is always in the page, so a reader is listening when it fills. */
 function Note({ id, problem }: { id: string; problem: Problem }) {
@@ -32,8 +36,9 @@ function Note({ id, problem }: { id: string; problem: Problem }) {
 }
 
 /**
- * "Add a member": a name and an email. What is typed belongs to this form, not to the lists, so a list that changes
- * under it loses nothing. While the invite is on its way the fields are read-only and the key says it is busy (it
+ * "Add a member": a name, an email and the owner's own password, asked again. What is typed belongs to this form, not to the lists, so a list that changes
+ * under it loses nothing. The password is held in this form's state alone (never in a cache, the address or storage) and is
+ * emptied once the invite is on its way to a person. While the invite is on its way the fields are read-only and the key says it is busy (it
  * keeps focus), and a second press sends nothing: the guard is a ref, set when the request goes and cleared when it
  * settles.
  */
@@ -50,14 +55,18 @@ export function AddMemberForm({
   const { t } = useTranslation();
   const addInvite = useAddInvite();
   const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [adding, setAdding] = useState(false);
   const [nameProblem, setNameProblem] = useState<Problem>(null);
   const [emailProblem, setEmailProblem] = useState<Problem>(null);
+  const [password, setPassword] = useState("");
+  const [passwordProblem, setPasswordProblem] = useState<PasswordProblem | null>(null);
   const nameNoteId = useId();
   const emailNoteId = useId();
+  const passwordNoteId = useId();
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -72,15 +81,22 @@ export function AddMemberForm({
       emailField.current?.focus();
       return;
     }
+    if (password === "" || tooLong(password)) {
+      setPasswordProblem({ kind: password === "" ? "needed" : "long" });
+      passwordField.current?.focus();
+      return;
+    }
     busy.current = true;
     setAdding(true);
+    setPasswordProblem(null);
     onAdd();
     const form = event.currentTarget;
     const invited = name.trim();
     void (async () => {
       let focus = nameField;
       try {
-        await addInvite({ name: invited, email: email.trim() });
+        await addInvite({ name: invited, email: email.trim(), password });
+        setPassword("");
         setName("");
         setEmail("");
         setNameProblem(null);
@@ -88,12 +104,23 @@ export function AddMemberForm({
         say(t("members.invited", { name: invited }));
       } catch (error) {
         const { reason, message } = inviteRefusalOf(error);
-        const problem: Problem = { reason: reason === "invite_not_found" ? "failed" : reason, message };
-        if (reason === "invalid_name") {
-          setNameProblem(problem);
+        if (reason === "wrong_password" || reason === "too_many_attempts") {
+          // Nothing was sent, and the owner is still signed in. The password goes; the name and the email stay.
+          setPassword("");
+          setPasswordProblem(
+            reason === "wrong_password"
+              ? { kind: "wrong" }
+              : { kind: "server", text: message || t("members.noteFailed") },
+          );
+          focus = passwordField;
         } else {
-          setEmailProblem(problem);
-          focus = emailField;
+          const problem: Problem = { reason: reason === "invite_not_found" ? "failed" : reason, message };
+          if (reason === "invalid_name") {
+            setNameProblem(problem);
+          } else {
+            setEmailProblem(problem);
+            focus = emailField;
+          }
         }
       } finally {
         busy.current = false;
@@ -154,6 +181,18 @@ export function AddMemberForm({
           <Note id={emailNoteId} problem={emailProblem} />
         </div>
       </div>
+      <PasswordAgain
+        ref={passwordField}
+        value={password}
+        busy={adding}
+        problem={passwordProblem}
+        noteId={passwordNoteId}
+        onChange={(value) => {
+          if (busy.current) return;
+          setPassword(value);
+          setPasswordProblem(null);
+        }}
+      />
       <div className={styles.addKey}>
         <Button type="submit" variant="primary" aria-disabled={adding || undefined}>
           {t("members.addKey")}

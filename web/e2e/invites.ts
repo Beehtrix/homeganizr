@@ -108,15 +108,28 @@ export function inviteSubject(language: "en" | "fr" | "es"): string {
 export type ApiInvite = { id: string; name: string; email: string; expires_at: string };
 export type ApiMember = { id: string; name: string; colour: string };
 
+/**
+ * Invites a person, as the signed-in owner of the context. The owner's own password is asked again (every spec member has
+ * `password`). Wrong tries and sends together are counted on the device: when the device is made to wait (two requests at
+ * once from one browser), it waits as long as it is told and tries again.
+ */
 export async function invite(
   request: APIRequestContext,
   name: string,
   email: string,
   headers: Record<string, string> = {},
+  ownerPassword: string = password,
 ) {
-  const response = await request.post("/api/v1/invites", { data: { name, email }, headers });
-  expect(response.status(), await response.text()).toBe(201);
-  return (await response.json()) as ApiInvite;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const response = await request.post("/api/v1/invites", { data: { name, email, password: ownerPassword }, headers });
+    if (response.status() === 429 && ((await response.json()) as { code?: string }).code === "too_many_attempts") {
+      await sleep(Math.min(3_000, Number(response.headers()["retry-after"] ?? 1) * 1_000));
+      continue;
+    }
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json()) as ApiInvite;
+  }
+  throw new Error("the device kept being asked to wait");
 }
 
 export async function waitingInvites(request: APIRequestContext) {
@@ -139,6 +152,8 @@ export const rows = (page: Page, language: "en" | "fr" | "es" = "en") => panel(p
 export const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 export const addName = (page: Page) => panel(page).getByLabel(words("en", "members.nameLabel"), { exact: true });
 export const addEmail = (page: Page) => panel(page).getByLabel(words("en", "members.emailLabel"), { exact: true });
+export const addPassword = (page: Page, language: "en" | "fr" | "es" = "en") =>
+  panel(page, language).getByLabel(words(language, "passwordAgain.label"), { exact: true });
 export const addKey = (page: Page) =>
   panel(page).getByRole("button", { name: words("en", "members.addKey"), exact: true });
 export const removeKey = (page: Page, name: string) =>
@@ -155,6 +170,7 @@ export const panelNote = (page: Page, text: string | RegExp) =>
 export async function addMember(page: Page, name: string, email: string) {
   await addName(page).fill(name);
   await addEmail(page).fill(email);
+  await addPassword(page).fill(password);
   await addKey(page).click();
 }
 

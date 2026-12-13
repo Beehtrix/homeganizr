@@ -125,6 +125,8 @@ test.each([
   expect(result.me?.member.id).toBe(sam.member.id); // never sent to sign-in
   expect(result.askedBeforeAnswer).toBe(false);
   expect(result.checks.every(Boolean)).toBe(true); // whatever it asked, it asked after the new cookie
+  // A `session.ended` is answered by bringing the connection up again, even when a refused request's check was already on its way.
+  if (order.includes("E")) expect(result.sockets).toBeGreaterThan(1);
 });
 
 test.each(permutations<Event>(["E", "X"]).map((order) => [order.join(" ")]))(
@@ -134,3 +136,76 @@ test.each(permutations<Event>(["E", "X"]).map((order) => [order.join(" ")]))(
     expect(result.me).toBeNull();
   },
 );
+
+/** A `me` read made with the old cookie while the key is on its way is refused: that is not "nobody is signed in". */
+test.each(["here", "sibling"] as const)(
+  "a stale read of who is signed in, refused while it is pressed %s, waits and asks again",
+  async (where) => {
+    const server = { cookie: "old" as "old" | "new" };
+    const asked: string[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const request = input as Request;
+      asked.push(`${server.cookie}${request.cache === "no-store" ? " fresh" : ""}`);
+      return server.cookie === "new" ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stopSession = watchSessionEnd(client);
+    const stopSiblings = watchSiblingTabs(client);
+    const sibling = new FakeBroadcastChannel("homeganizr-session-others");
+    server.cookie = "new";
+    await client.fetchQuery(meQuery());
+    server.cookie = "old"; // the server has replaced the session; the browser has not stored the new cookie yet
+    asked.length = 0;
+    let release = () => {};
+    if (where === "here") release = holdSessionEnd(client);
+    else sibling.postMessage({ kind: "started", id: "tab-2" });
+    await settle();
+
+    const read = client.fetchQuery({ ...meQuery(), staleTime: 0 });
+    await settle();
+    expect(client.getQueryData<Me | null>(sessionKeys.me)?.member.id).toBe(sam.member.id); // not turned into nobody
+    expect(asked).toEqual(["old"]); // nothing more is asked before the answer is in
+
+    server.cookie = "new";
+    if (where === "here") release();
+    else sibling.postMessage({ kind: "settled", id: "tab-2" });
+    await read;
+    await settle();
+    expect(client.getQueryData<Me | null>(sessionKeys.me)?.member.id).toBe(sam.member.id);
+    expect(asked.slice(1).every((line) => line.startsWith("new"))).toBe(true);
+
+    stopSiblings();
+    stopSession();
+    fetch.mockRestore();
+  },
+);
+
+/**
+ * The accepted limit. A sibling's "started" can reach this window after `session.ended` (a message between tabs is
+ * delivered later than a socket's). Nothing is held yet then, so the check is made at once, with the old cookie: the
+ * window ends. The hold narrows the race, it does not remove it; this states what is left.
+ */
+test("a sibling's 'started' that arrives after session.ended is too late: the check is made at once", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => json(401, { code: "not_signed_in", message: "Sign in." }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const stopSession = watchSessionEnd(client);
+  const stopSiblings = watchSiblingTabs(client);
+  const sibling = new FakeBroadcastChannel("homeganizr-session-others");
+  client.setQueryData(sessionKeys.me, sam);
+  const connection = openLiveConnection(client, "ws://test/live");
+  const socket = FakeWebSocket.all[FakeWebSocket.all.length - 1]!;
+  socket.open();
+  socket.receive({ type: "hello", version: "dev" });
+  socket.receive({ type: "session.ended" });
+  sibling.postMessage({ kind: "started", id: "tab-2" }); // too late
+  await settle();
+  sibling.postMessage({ kind: "settled", id: "tab-2" });
+  await settle();
+  expect(client.getQueryData<Me | null>(sessionKeys.me)).toBeNull();
+  connection.close();
+  stopSiblings();
+  stopSession();
+  fetch.mockRestore();
+});

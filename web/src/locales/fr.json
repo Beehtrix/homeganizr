@@ -963,10 +963,16 @@
     "removeConfirmKey": "Retirer l'appareil",
     "removedSaid": "Appareil retiré : {{name}}.",
     "noteFailed": "Ça n'a pas marché. Réessaie dans un instant.",
-    "signOutOthersKey": "Déconnecter les autres",
+    "signOutOthersKey": "Déconnecter les autres appareils",
     "signOutOthersTitle": "Déconnecter les autres appareils\u00a0?",
     "signOutOthersText": "Tous les autres appareils sont déconnectés et ne sont plus reconnus. Si tu t'y connectes de nouveau, ça se passera comme sur un nouvel appareil. Cet appareil reste connecté.",
     "signOutOthersKeep": "Les garder",
     "signedOutOthers": "Les autres appareils sont déconnectés."
+  },
+  "passwordAgain": {
+    "label": "Ton mot de passe",
+    "line": "Demandé de nouveau, car cela ouvre un nouvel accès à ton foyer.",
+    "wrong": "Ce mot de passe n'est pas le bon. Vérifie-le et réessaie.",
+    "needed": "Saisis ton mot de passe pour continuer."
   }
 }

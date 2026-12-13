@@ -78,6 +78,8 @@ export type AgentRefusal =
   | "tool_switched_off"
   | "agent_token_not_found"
   | "too_many_requests"
+  | "wrong_password"
+  | "too_many_attempts"
   | "failed";
 
 const refusals: readonly string[] = [
@@ -91,6 +93,8 @@ const refusals: readonly string[] = [
   "tool_switched_off",
   "agent_token_not_found",
   "too_many_requests",
+  "wrong_password",
+  "too_many_attempts",
 ];
 
 /** What a refusal was, and the server's own words for it, which are shown as they are (they are in the member's language). */

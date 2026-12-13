@@ -943,5 +943,11 @@
     "signOutOthersText": "Every other device is signed out now and no longer remembered. Signing in there again works as on a new device. This device stays signed in.",
     "signOutOthersKeep": "Keep them",
     "signedOutOthers": "Signed out everywhere else."
+  },
+  "passwordAgain": {
+    "label": "Your password",
+    "line": "Asked again because this opens a new way into your household.",
+    "wrong": "That password isn't right. Check it and try again.",
+    "needed": "Type your password to go on."
   }
 }

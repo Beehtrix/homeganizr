@@ -398,6 +398,54 @@ describe("sign out everywhere else", () => {
     expect(within(panel()).queryByText("Signed out everywhere else.")).toBeNull();
   });
 
+  test("the key is there while the list is still loading, and works", async () => {
+    const wait = held(() => json(200, [here, firefox]));
+    server = mockSession(sam, { [listPath]: wait.handler, [othersPath]: noContent });
+    renderApp("/house");
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    await within(panel()).findByText("Loading your devices…");
+    expect(key()).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(key());
+    await user.click(confirmKey(await screen.findByRole("dialog")));
+    await waitFor(() => expect(count(othersPath)).toBe(1));
+    act(() => wait.release());
+  });
+
+  test("the key is there when the list could not be read, beside the retry key, and works", async () => {
+    server = mockSession(sam, {
+      [listPath]: () => new Response(null, { status: 500 }),
+      [othersPath]: noContent,
+    });
+    renderApp("/house");
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    await within(panel()).findByRole("button", { name: "Try again" });
+    expect(key()).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(key());
+    await user.click(confirmKey(await screen.findByRole("dialog")));
+    await waitFor(() => expect(count(othersPath)).toBe(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("the success line goes when another device signs in and joins the list", async () => {
+    const { user, state, socket } = await open([here, firefox], (current) => ({
+      [othersPath]: () => {
+        current.devices = [here];
+        return noContent();
+      },
+    }));
+    await user.click(key());
+    await user.click(confirmKey(await screen.findByRole("dialog")));
+    expect(await within(panel()).findByText("Signed out everywhere else.")).toBeVisible();
+    await waitFor(() => expect(within(panel()).queryByText("Firefox on Mac")).toBeNull());
+    expect(within(panel()).getByText("Signed out everywhere else.")).toBeVisible(); // nothing else is signed in: still true
+    state.devices = [here, phone];
+    act(() => socket.receive({ type: "devices.changed" }));
+    expect(await within(panel()).findByText("Safari on iOS")).toBeVisible();
+    expect(within(panel()).queryByText("Signed out everywhere else.")).toBeNull();
+  });
+
   test("it asks first, with the exact words; Keep them sends nothing and focus returns to the key", async () => {
     const { user } = await open();
     await user.click(key());
@@ -596,6 +644,29 @@ describe("sign out everywhere else", () => {
       act(() => focusManager.setFocused(undefined));
     });
 
+    test("this window's own request that never answers holds the check no longer than 10 seconds, and is then given up", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const browser: Browser = { cookie: "old", oldEnded: false };
+      const { user, socket } = await open([here, firefox], {
+        "GET /api/v1/me": () => signedIn(browser),
+        [othersPath]: () => new Promise<Response>(() => undefined), // the server never answers
+      });
+      const checks = meChecks();
+      await user.click(key());
+      const dialog = await screen.findByRole("dialog");
+      await user.click(confirmKey(dialog));
+      await waitFor(() => expect(count(othersPath)).toBe(1));
+      act(() => socket.receive({ type: "session.ended" }));
+      await act(() => vi.advanceTimersByTimeAsync(sessionHoldTimeout - 1000));
+      expect(meChecks()).toBe(checks); // still waiting
+      expect(heading()).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      await waitFor(() => expect(meChecks()).toBeGreaterThan(checks)); // asked after 10 seconds, whatever
+      // The request itself is given up: the dialog says so and the key can be pressed again.
+      expect(await within(dialog).findByText("That did not work. Try again in a moment.")).toBeVisible();
+      expect(confirmKey(dialog)).not.toHaveAttribute("aria-disabled");
+    });
+
     test("a refusal that is not about this key still ends the session at once", async () => {
       const { socket } = await open([here, firefox]);
       server.restore();
@@ -683,6 +754,51 @@ describe("sign out everywhere else", () => {
       signedIn = false;
       act(() => FakeWebSocket.all[0]!.receive({ type: "session.ended" }));
       expect(await screen.findByRole("heading", { level: 1, name: "Welcome home" })).toBeInTheDocument();
+    });
+
+    test("without a BroadcastChannel a sibling is heard through storage events: it holds the check until it settles", async () => {
+      vi.stubGlobal("BroadcastChannel", undefined);
+      const { socket } = await open([here, firefox], {
+        "GET /api/v1/me": () => json(200, sam),
+        [othersPath]: noContent,
+      });
+      const checks = meChecks();
+      const said = (kind: string) =>
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "homeganizr.session-others",
+            newValue: JSON.stringify({ kind, id: "tab-2", at: Date.now(), n: Math.random() }),
+          }),
+        );
+      said("started");
+      await flush();
+      act(() => socket.receive({ type: "session.ended" }));
+      await flush();
+      expect(meChecks()).toBe(checks); // held
+      expect(heading()).toBeInTheDocument();
+      said("settled");
+      await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+      expect(meChecks()).toBe(checks + 1);
+      expect(heading()).toBeInTheDocument();
+    });
+
+    test("without a BroadcastChannel the pressing tab writes its messages to storage and takes them away at once", async () => {
+      vi.stubGlobal("BroadcastChannel", undefined);
+      const written: unknown[] = [];
+      const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation((name, value) => {
+        if (name === "homeganizr.session-others") written.push(JSON.parse(value));
+      });
+      const remove = vi.spyOn(Storage.prototype, "removeItem");
+      const { user } = await open([here, firefox], { [othersPath]: noContent });
+      await user.click(key());
+      await user.click(confirmKey(await screen.findByRole("dialog")));
+      await waitFor(() => expect(written).toHaveLength(2));
+      const [started, settled] = written as { kind: string; id: string }[];
+      expect(started).toMatchObject({ kind: "started" });
+      expect(settled).toMatchObject({ kind: "settled", id: started!.id });
+      expect(remove).toHaveBeenCalledWith("homeganizr.session-others");
+      set.mockRestore();
+      remove.mockRestore();
     });
 
     test("without a BroadcastChannel the key still works, and a window with nothing on its way goes to sign-in at once", async () => {

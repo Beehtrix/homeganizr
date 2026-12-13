@@ -14,10 +14,14 @@ export class FakeBroadcastChannel {
   }
 
   postMessage(data: unknown) {
+    data = structuredClone(data); // what a receiver gets is a copy, as in a browser
     FakeBroadcastChannel.sent.push({ name: this.name, data });
+    const copy = data;
     for (const other of FakeBroadcastChannel.all) {
       if (other === this || other.closed || other.name !== this.name) continue;
-      void Promise.resolve().then(() => other.onmessage?.(new MessageEvent("message", { data })));
+      void Promise.resolve().then(() =>
+        other.onmessage?.(new MessageEvent("message", { data: structuredClone(copy) })),
+      );
     }
   }
 

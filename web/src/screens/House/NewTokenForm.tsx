@@ -9,6 +9,7 @@ import { TextInput } from "../../components/TextInput/TextInput";
 import { Toggle } from "../../components/Toggle/Toggle";
 import { Label } from "../../components/Type/Type";
 import { AgentNote } from "./AgentNote";
+import { PasswordAgain, tooLong, type PasswordProblem } from "./PasswordAgain";
 import styles from "./AgentsPanel.module.css";
 import members from "./MembersPanel.module.css";
 import { useDayLabel } from "./useDayLabel";
@@ -22,7 +23,9 @@ const mcpAddress = () => `${window.location.origin}/mcp`;
 /**
  * "New token", and then, once it exists, the secret shown once. The secret is held in this component's state only:
  * never in the address, in browser storage, in the query cache or in a log. "Done" drops it; so does leaving the screen.
- * What is typed belongs to the form, so lists that change under it lose nothing.
+ * What is typed belongs to the form, so lists that change under it lose nothing. So does the member's password, asked
+ * again: it is held in this component's state alone, never in a cache, the address or storage, and it is emptied the
+ * moment a token is created, so it never sits beside the secret.
  */
 export function NewTokenForm({ settings, say }: { settings: AgentSettings | undefined; say: (text: string) => void }) {
   const { t } = useTranslation();
@@ -34,6 +37,7 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
   const nameField = useRef<HTMLInputElement>(null);
   const onceBlock = useRef<HTMLDivElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const creating = useRef(false);
   /** False once this form has been left (or replaced by another member's): a create still on its way delivers nothing. */
   const here = useRef(true);
@@ -49,6 +53,8 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
   /** The tools the member turned off, by name: so a tool that arrives later is chosen, as the others were. */
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordProblem, setPasswordProblem] = useState<PasswordProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: "name" } | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -88,13 +94,20 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
       setProblem({ text: t("agents.form.noTools") });
       return;
     }
+    if (password === "" || tooLong(password)) {
+      setPasswordProblem({ kind: password === "" ? "needed" : "long" });
+      passwordField.current?.focus();
+      return;
+    }
     creating.current = true;
     setBusy(true);
     setProblem(null);
+    setPasswordProblem(null);
     const typed = name.trim();
     void (async () => {
       try {
         const answer = await create({
+          password,
           name: typed,
           access,
           lifetime_days: Number(days) as 30 | 90 | 365,
@@ -104,6 +117,7 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
         if (!answer || !here.current) return; // the session or the screen changed: the secret is dropped, not shown
         setCreated({ secret: answer.secret, name: answer.token.name, expiresAt: answer.token.expires_at });
         setCopyNote(null);
+        setPassword("");
         setName("");
         setAccess("read");
         setDays("90");
@@ -113,6 +127,17 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
       } catch (error) {
         if (!here.current) return;
         const { reason, message } = agentRefusalOf(error);
+        if (reason === "wrong_password" || reason === "too_many_attempts") {
+          // Nothing was created, and the member is still signed in. The password goes; what else was typed stays.
+          setPassword("");
+          setPasswordProblem(
+            reason === "wrong_password"
+              ? { kind: "wrong" }
+              : { kind: "server", text: message || t("agents.form.noteFailed") },
+          );
+          passwordField.current?.focus();
+          return;
+        }
         setProblem({
           text: message || t("agents.form.noteFailed"),
           field: reason === "invalid_name" ? "name" : undefined,
@@ -296,6 +321,18 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
         </>
       ) : null}
 
+      <PasswordAgain
+        ref={passwordField}
+        value={password}
+        busy={busy}
+        problem={passwordProblem}
+        noteId={`${id}-password-note`}
+        onChange={(value) => {
+          if (creating.current) return;
+          setPassword(value);
+          setPasswordProblem(null);
+        }}
+      />
       <AgentNote id={`${id}-note`} text={problem?.text ?? null} />
       <div className={styles.keyRow}>
         <Button type="submit" variant="primary" aria-disabled={busy || undefined}>

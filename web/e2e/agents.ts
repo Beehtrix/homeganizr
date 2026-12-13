@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { APIRequestContext, Browser, BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { invite, join, waitForInviteMail } from "./invites";
 import { inScratchDatabase } from "./tasks";
-import { expect, newBrowserContext, uniqueEmail, words, type Member } from "./support";
+import { expect, newBrowserContext, password, uniqueEmail, words, type Member } from "./support";
 
 /**
  * Helpers for the specs about agent access: the agent endpoint spoken to as a plain JSON-RPC client, the House
@@ -24,11 +24,19 @@ export type Lifetime = 30 | 90 | 365;
 /** Makes a token through the API, as the signed-in member of the context. Retries when the per-member write limit says wait. */
 export async function makeToken(
   request: APIRequestContext,
-  options: { name?: string; access?: "read" | "read_write"; lifetime?: Lifetime; tools?: string[] } = {},
+  options: {
+    name?: string;
+    access?: "read" | "read_write";
+    lifetime?: Lifetime;
+    tools?: string[];
+    /** The member's own password, asked again: every spec member has `password` from `./support`. */
+    password?: string;
+  } = {},
 ): Promise<Tokens> {
   for (let attempt = 0; attempt < 12; attempt++) {
     const response = await request.post("/api/v1/agent-tokens", {
       data: {
+        password: options.password ?? password,
         name: options.name ?? "Kitchen assistant",
         access: options.access ?? "read_write",
         lifetime_days: options.lifetime ?? 90,
@@ -227,6 +235,7 @@ export function agentsPanel(page: Page, language: Language = "en") {
     tool: (key: string) => page.getByRole("switch", { name: words(language, `agents.tools.${key}`), exact: true }),
     row: (name: string) => root.locator("li[data-row^='token:']").filter({ hasText: name }),
     nameField: root.getByRole("textbox", { name: words(language, "agents.form.nameLabel"), exact: true }),
+    passwordField: root.getByLabel(words(language, "passwordAgain.label"), { exact: true }),
     createKey: root.getByRole("button", { name: words(language, "agents.form.createKey"), exact: true }),
     toolsKey: root.getByRole("button", { name: words(language, "agents.form.chooseTools"), exact: true }),
     tokenField: root.getByRole("textbox", { name: words(language, "agents.once.tokenLabel"), exact: true }),

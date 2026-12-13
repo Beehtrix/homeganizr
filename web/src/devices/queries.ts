@@ -4,7 +4,7 @@ import { ensureOk, serverError } from "../api/request";
 import { ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { invalidateEntries, memberKey } from "../lib/queryKeys";
-import { holdSessionEnd, inSession } from "../session/queries";
+import { holdSessionEnd, inSession, signOutTimeout } from "../session/queries";
 
 export type Device = components["schemas"]["Device"];
 export type BrowserFamily = components["schemas"]["BrowserFamily"];
@@ -72,11 +72,15 @@ export function useSignOutOtherDevices() {
   return async (): Promise<void> => {
     const here = inSession(queryClient);
     const release = holdSessionEnd(queryClient);
+    // A request that never answers is given up on after as long as a sign-out is, so the hold is not kept for ever.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), signOutTimeout);
     try {
-      const res = await api.POST("/api/v1/devices/sign-out-others");
+      const res = await api.POST("/api/v1/devices/sign-out-others", { signal: abort.signal });
       if (res.error !== undefined) throw serverError(res.error, res.response.status);
       if (!res.response.ok) throw new Error(`sign-out everywhere else failed (${res.response.status})`);
     } finally {
+      clearTimeout(timer);
       release();
       here(() => void invalidateEntries(queryClient, { queryKey: deviceKeys.list, exact: true }));
     }

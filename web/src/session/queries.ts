@@ -53,8 +53,15 @@ export const meQuery = () =>
     queryKey: sessionKeys.me,
     queryFn: async ({ signal, client }): Promise<Me | null> => {
       const asked = momentOf(client);
-      const res = await api.GET("/api/v1/me", { signal });
-      const answer = res.response.status === 401 ? null : await ensureOk(res);
+      let res = await api.GET("/api/v1/me", { signal });
+      // A refusal while "sign out everywhere else" is on its way may be only the old cookie: wait for the answer that
+      // brings the new one, then ask again (as `recheck` does), rather than taking it for "nobody is signed in".
+      const state = stateOf(client);
+      if (res.response.status === 401 && holdingEnd(state)) {
+        await untilSettled(state);
+        res = await api.GET("/api/v1/me", { signal, cache: "no-store" });
+      }
+      const answer = res.response.status === 401 ? null : ensureOk(res);
       if (!isCurrent(client, asked)) return client.getQueryData<Me | null>(sessionKeys.me) ?? null;
       const shown = client.getQueryData<Me | null>(sessionKeys.me);
       // Somebody else: the cookie changed hands (another tab signed in). That is a new session, not an update of this one.
@@ -127,6 +134,8 @@ type SessionState = {
   settingCookie: boolean;
   /** A check of the browser's sign-in after `session.ended` is on its way. */
   rechecking: boolean;
+  /** The connection of a `session.ended` that arrived while a check was already on its way: it is brought up when that check ends. */
+  joined: { stop: () => void; reconnect: () => void } | null;
   /** This window's "sign out everywhere else" requests still on their way, and the line to the browser's other tabs. */
   pressing: Set<object>;
   siblings: Map<string, ReturnType<typeof setTimeout>>;
@@ -149,6 +158,7 @@ function stateOf(queryClient: QueryClient): SessionState {
       signingOut: new Set(),
       settingCookie: false,
       rechecking: false,
+      joined: null,
       pressing: new Set(),
       siblings: new Map(),
       line: null,
@@ -292,13 +302,18 @@ export function handleNotSignedIn(queryClient: QueryClient) {
  */
 function recheck(queryClient: QueryClient, connection: { stop: () => void; reconnect: () => void } | null) {
   const state = stateOf(queryClient);
-  if (state.rechecking) return; // one check at a time: a second message adds nothing
+  if (state.rechecking) {
+    state.joined = connection ?? state.joined; // one check at a time; its answer serves this connection too
+    return;
+  }
   state.rechecking = true;
+  state.joined = null;
   const asked = state.epoch;
   void (async () => {
     if (holdingEnd(state)) await untilSettled(state);
     if (state.epoch !== asked) {
       state.rechecking = false;
+      state.joined = null;
       return; // the session changed while waiting (signed out here, signed in again): not this one to end
     }
     let answer: Me | null | undefined; // undefined: no answer
@@ -313,16 +328,18 @@ function recheck(queryClient: QueryClient, connection: { stop: () => void; recon
       clearTimeout(timer);
     }
     state.rechecking = false;
+    const via = connection ?? state.joined;
+    state.joined = null;
     if (state.epoch !== asked) return; // the session changed meanwhile (signed out here, signed in again): not this one to end
     const shown = queryClient.getQueryData<Me | null>(sessionKeys.me);
-    if (answer === undefined) return connection?.reconnect();
+    if (answer === undefined) return via?.reconnect();
     if (answer && shown && answer.member.id === shown.member.id) {
       applyMeUpdated(queryClient, answer);
-      if (connection) return connection.reconnect();
-      // No connection to bring up to date here: what the refused request wanted is read again.
-      return void queryClient.invalidateQueries();
+      if (via) return via.reconnect();
+      // No connection to bring up to date here: what the refused request wanted is read again, reads still on their way with the old cookie cancelled first.
+      return void invalidateEntries(queryClient, {});
     }
-    connection?.stop();
+    via?.stop();
     endSession(queryClient);
   })();
 }

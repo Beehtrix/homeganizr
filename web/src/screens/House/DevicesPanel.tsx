@@ -71,6 +71,13 @@ export function DevicesPanel() {
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
+  // "Signed out everywhere else." says there is no other device: when one appears (it signed in after), the line goes.
+  const others = list ? list.filter((device) => !device.current).length : 0;
+  const [seenOthers, setSeenOthers] = useState(others);
+  if (others !== seenOthers) {
+    setSeenOthers(others);
+    if (others > seenOthers) setResult(null);
+  }
   const recovered = useRecoveredFocus(list !== undefined, section);
   /** The device whose key the keyboard was on (or whose dialog was open), and the keys around it, in order. */
   const rescue = useRef<{ id: string; order: string[] } | null>(null);
@@ -233,24 +240,22 @@ export function DevicesPanel() {
 
         <div className={devicesStyles.foot}>
           {list ? <p className={devicesStyles.note}>{t("devices.ninety")}</p> : null}
-          {list ? (
-            <div className={`${styles.keyRow} ${devicesStyles.keys}`}>
-              <Button
-                size="sm"
-                data-key="sign-out-others"
-                onClick={() => {
-                  setProblem(null);
-                  setNote(null);
-                  setResult(null);
-                  setLeaving(true);
-                }}
-              >
-                {t("devices.signOutOthersKey")}
-              </Button>
-            </div>
-          ) : null}
+          <div className={`${styles.keyRow} ${devicesStyles.keys}`}>
+            <Button
+              size="sm"
+              data-key="sign-out-others"
+              onClick={() => {
+                setProblem(null);
+                setNote(null);
+                setResult(null);
+                setLeaving(true);
+              }}
+            >
+              {t("devices.signOutOthersKey")}
+            </Button>
+          </div>
           <AgentNote text={note} />
-          {result ? <p className={devicesStyles.note}>{result}</p> : null}
+          {result ? <p className={`${devicesStyles.note} ${devicesStyles.result}`}>{result}</p> : null}
         </div>
       </div>
 

@@ -66,6 +66,7 @@ const bodyShapes = {
   "POST /api/v1/invites": {
     name: "string",
     email: "string",
+    password: "string",
   } satisfies Record<keyof Schemas["CreateInviteRequest"], "string">,
   "POST /api/v1/session": {
     email: "string",
@@ -95,6 +96,7 @@ const bodyShapes = {
   } satisfies Record<keyof Schemas["UpdateAgentSettingsRequest"], "boolean" | "strings">,
   "POST /api/v1/agent-tokens": {
     name: "string",
+    password: "string",
     access: ["read", "read_write"] satisfies Schemas["AgentAccess"][],
     tools: "strings",
     lifetime_days: [30, 90, 365] satisfies NonNullable<Schemas["CreateAgentTokenRequest"]["lifetime_days"]>[],
@@ -139,6 +141,11 @@ function bodyProblem(key: string, body: unknown): string | null {
     return `${key}: at least one setting is required`;
   if (key === "POST /api/v1/agent-tokens" && Array.isArray(sent.tools) && sent.tools.length === 0)
     return `${key}: tools needs at least one tool, or none sent`;
+  if (
+    (key === "POST /api/v1/invites" || key === "POST /api/v1/agent-tokens") &&
+    (typeof sent.password !== "string" || [...sent.password].length < 1 || [...sent.password].length > 256)
+  )
+    return `${key}: the password is asked for again, 1 to 256 characters`;
   for (const [name, type] of Object.entries(shape)) {
     const value = sent[name];
     if (value === undefined) {

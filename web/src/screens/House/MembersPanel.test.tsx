@@ -67,10 +67,13 @@ const panel = () => screen.getByRole("region", { name: "Members" });
 const rows = () => within(panel()).getAllByRole("listitem");
 const nameField = () => within(panel()).getByLabelText("Name");
 const emailField = () => within(panel()).getByLabelText("Email");
+const password = "correct horse";
+const passwordField = () => within(panel()).getByLabelText("Your password");
 const addKey = () => within(panel()).getByRole("button", { name: "Add member" });
 const fill = async (user: ReturnType<typeof userEvent.setup>, name: string, email: string) => {
   await user.type(nameField(), name);
   await user.type(emailField(), email);
+  await user.type(passwordField(), password);
 };
 const signal = (socket: FakeWebSocket, type: string) => act(() => socket.receive({ type }));
 const notSam: Me = {
@@ -164,9 +167,10 @@ test("adding a member sends the trimmed name and email, empties the form, puts f
   await fill(user, "  Kim ", " kim@example.com ");
   await user.click(addKey());
   expect(await within(panel()).findByText("kim@example.com")).toBeVisible();
-  expect(server.bodies["POST /api/v1/invites"]).toEqual([{ name: "Kim", email: "kim@example.com" }]);
+  expect(server.bodies["POST /api/v1/invites"]).toEqual([{ name: "Kim", email: "kim@example.com", password }]);
   expect(nameField()).toHaveValue("");
   expect(emailField()).toHaveValue("");
+  expect(passwordField()).toHaveValue("");
   expect(nameField()).toHaveFocus();
   expect(await within(panel()).findByText("Kim invited. An email with a link is on its way.")).toBeInTheDocument();
 });
@@ -211,6 +215,118 @@ test("adding with a field left empty says so without a request", async () => {
   expect(await within(panel()).findByText("That does not look like an email address.")).toBeInTheDocument();
   expect(emailField()).toHaveFocus();
   expect(count("POST /api/v1/invites")).toBe(0);
+});
+
+describe("the password, asked again", () => {
+  const note = "That password isn't right. Check it and try again.";
+  const wrong = () => refusal(422, "wrong_password", note);
+
+  test("the form has a required password field, last before the key, with the line under it", async () => {
+    await open();
+    const field = passwordField();
+    expect(field).toHaveAttribute("type", "password");
+    expect(field).toHaveAttribute("autocomplete", "current-password");
+    expect(field).toHaveAccessibleDescription("Asked again because this opens a new way into your household.");
+    expect(emailField().compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field.compareDocumentPosition(addKey()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("left empty it is asked for at the field with nothing sent; too long it is refused the way the other screens do", async () => {
+    const { user } = await open();
+    await user.type(nameField(), "Kim");
+    await user.type(emailField(), "kim@example.com");
+    await user.click(addKey());
+    expect(await within(panel()).findByText("Type your password to go on.")).toBeVisible();
+    expect(passwordField()).toHaveFocus();
+    expect(passwordField()).toBeInvalid();
+    await user.type(passwordField(), "x".repeat(257));
+    await user.click(addKey());
+    expect(await within(panel()).findByText("That password is too long. Use at most 256 characters.")).toBeVisible();
+    expect(count("POST /api/v1/invites")).toBe(0);
+  });
+
+  test("a wrong password shows the plain note at the field, empties it, focuses it, keeps the rest and adds nothing", async () => {
+    const { user, state, socket } = await open({}, { "POST /api/v1/invites": wrong });
+    await user.type(nameField(), "Kim");
+    await user.type(emailField(), "kim@example.com");
+    await user.type(passwordField(), "not it");
+    await user.click(addKey());
+    expect(await within(panel()).findByText(note)).toBeVisible();
+    expect(passwordField()).toHaveValue("");
+    expect(passwordField()).toHaveFocus();
+    expect(passwordField()).toHaveAccessibleDescription(expect.stringContaining(note));
+    expect(nameField()).toHaveValue("Kim");
+    expect(emailField()).toHaveValue("kim@example.com");
+    expect(state.invites).toEqual([]);
+    expect(within(panel()).queryByText("Kim invited. An email with a link is on its way.")).toBeNull();
+    // Still signed in: the screen stays and the live connection stays.
+    expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
+    expect(socket.closedByApp).toBe(false);
+    await user.type(passwordField(), "p");
+    expect(within(panel()).queryByText(note)).toBeNull();
+  });
+
+  test("a wait answer shows the usual wait note at the field, no count, no way to a forgotten password", async () => {
+    const wait = "Too many tries. Wait a little and try again.";
+    const { user } = await open({}, { "POST /api/v1/invites": () => refusal(429, "too_many_attempts", wait) });
+    await fill(user, "Kim", "kim@example.com");
+    await user.click(addKey());
+    expect(await within(panel()).findByText(wait)).toBeVisible();
+    expect(passwordField()).toHaveFocus();
+    expect(passwordField()).toHaveValue("");
+    expect(nameField()).toHaveValue("Kim");
+    expect(within(panel()).queryByRole("link")).toBeNull();
+    expect(panel().textContent).not.toMatch(/\d+ tries|attempt/i);
+    expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeVisible();
+  });
+
+  test("the right password after a wrong one sends the invite, and the password is emptied and in no cache", async () => {
+    let answers = 0;
+    const { user, client } = await open({}, (state) => ({
+      "POST /api/v1/invites": () => {
+        if (++answers === 1) return wrong();
+        state.invites.push(kim);
+        return json(201, kim);
+      },
+    }));
+    await user.type(nameField(), "Kim");
+    await user.type(emailField(), "kim@example.com");
+    await user.type(passwordField(), "not it");
+    await user.click(addKey());
+    await within(panel()).findByText(note);
+    await user.type(passwordField(), password);
+    await user.click(addKey());
+    expect(await within(panel()).findByText("Kim invited. An email with a link is on its way.")).toBeInTheDocument();
+    expect(passwordField()).toHaveValue("");
+    expect(server.bodies["POST /api/v1/invites"]!.map((body) => (body as { password: string }).password)).toEqual([
+      "not it",
+      password,
+    ]);
+    const caches = JSON.stringify([
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => [query.queryKey, query.state.data, query.state.error]),
+      client
+        .getMutationCache()
+        .getAll()
+        .map((mutation) => [mutation.options.mutationKey, mutation.state]),
+    ]);
+    expect(caches).not.toContain(password);
+    expect(caches).not.toContain("not it");
+    expect(window.location.href).not.toContain(password);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(password);
+  });
+
+  test("Send again sends no password, and the form does not ask for one", async () => {
+    const { user } = await open(
+      { invites: [kim] },
+      { [`POST /api/v1/invites/${kim.id}/resend`]: () => json(200, kim) },
+    );
+    await user.click(within(panel()).getByRole("button", { name: "Send again to Kim" }));
+    await waitFor(() => expect(count(`POST /api/v1/invites/${kim.id}/resend`)).toBe(1));
+    expect(server.bodies[`POST /api/v1/invites/${kim.id}/resend`]).toEqual([undefined]);
+  });
 });
 
 test("one press, one request: a double click on Add member, and Enter twice, send one invite while it is busy", async () => {
