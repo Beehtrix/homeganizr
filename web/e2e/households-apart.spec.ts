@@ -49,7 +49,7 @@ test.describe("two households", () => {
     await fillSignIn(other, ben.email, password);
     await submitSignIn(other).click();
     await expect(other.getByRole("heading", { level: 1, name: "Now" })).toBeVisible();
-    await other.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+    await other.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(other.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     expect((await whoAmI(page)).body!.member.email).toBe(ann.email);
     await otherContext.close();
@@ -61,7 +61,7 @@ test.describe("two households", () => {
   }) => {
     const ann = await createMember(context.request, { name: "Ann" });
     await open(page, "/house", "House");
-    await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
 
     const second = await createMember(page.request, { name: "Ben" });
