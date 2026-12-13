@@ -46,6 +46,7 @@ type hookedDevices struct {
 	afterSaveTries func()
 	afterLock      func()
 	afterCurrent   func()
+	afterLockOwn   func()
 	rotateErr      error
 }
 
@@ -84,6 +85,14 @@ func (h *hookedDevices) SaveTries(ctx context.Context, id uuid.UUID, t store.Thr
 func (h *hookedDevices) LockPresented(ctx context.Context, id uuid.UUID) (store.Device, error) {
 	d, err := h.DeviceRepository.LockPresented(ctx, id)
 	if fn := h.take(&h.afterLock); err == nil && fn != nil {
+		fn()
+	}
+	return d, err
+}
+
+func (h *hookedDevices) LockOwn(ctx context.Context, memberID, id uuid.UUID) (store.Device, error) {
+	d, err := h.DeviceRepository.LockOwn(ctx, memberID, id)
+	if fn := h.take(&h.afterLockOwn); err == nil && fn != nil {
 		fn()
 	}
 	return d, err

@@ -149,7 +149,8 @@ func TestARequestHeldWhileItsSessionEndsChangesNothing(t *testing.T) {
 				// creation of a token does: the two take turns, so a removal
 				// cannot end the session while the creation is held in the
 				// middle of its work. What the check does for the creation is
-				// shown by the other ender and by signing out everywhere else.
+				// shown by the other ender and by signing out everywhere else, and
+				// the turns are asserted by the test below.
 				continue
 			}
 			t.Run(req.name+" while "+endName, func(t *testing.T) {
@@ -172,6 +173,38 @@ func TestARequestHeldWhileItsSessionEndsChangesNothing(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Creating a token holds the member's row from its start to its commit, and
+// removing a device takes it exclusively: a removal asked while a creation is
+// in the middle of its work waits, the token is created, and the removal then
+// ends the session. Were the creation not to hold the row, the removal would
+// end the session in the middle of it.
+func TestARemovalAskedDuringATokenCreationWaitsForIt(t *testing.T) {
+	s, _, laptop, phone, phoneDevice := guardSetup(t, func() appStack { return newAppStack(t, proxiedConfig()) })
+	// The creation's transaction reads the tokens after it took the member's row.
+	release := s.hold(t, `LOCK TABLE agent_tokens IN ACCESS EXCLUSIVE MODE`)
+	var (
+		wg      sync.WaitGroup
+		created *httptest.ResponseRecorder
+		removed *httptest.ResponseRecorder
+	)
+	wg.Go(func() {
+		created = s.asBrowser(t, phone.copyOf(), http.MethodPost, agentTokensPath, withTestPassword(`{"name":"bot","access":"read"}`))
+	})
+	s.waitForALockWait(t, 1)
+	wg.Go(func() {
+		removed = s.asBrowser(t, laptop, http.MethodDelete, "/api/v1/devices/"+phoneDevice.String(), "")
+	})
+	s.waitForALockWait(t, 2) // the removal waits for the creation's hold of the member's row
+	release()
+	wg.Wait()
+
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	require.Equal(t, http.StatusNoContent, removed.Code, removed.Body.String())
+	assert.Equal(t, 1, s.rows(t, "agent_tokens"), "the creation that came first stays")
+	requireRefusal(t, s.asBrowser(t, phone, http.MethodGet, "/api/v1/me", ""), http.StatusUnauthorized, "not_signed_in")
+	assert.Empty(t, s.logs.AtLevel("ERROR"))
 }
 
 // The same, for signing out everywhere else: the request is held by the
@@ -269,6 +302,49 @@ func TestAnInviteHeldWhileTheOwnersSessionEndsStoresAndSendsNothing(t *testing.T
 	noMail(t, s.mailbox)
 }
 
+// The password check holds the asking device's row while it counts a try, and
+// its transaction's final check then takes the session's row. Signing out
+// everywhere else must take that device's row before it deletes any session,
+// as every flow does (member, devices, sessions), or the two wait for each
+// other. The token is created before the sign-out or refused with 401, never
+// a server error and never a wait for the database to break a deadlock.
+func TestCreatingATokenNeverDeadlocksWithSigningOutEverywhereElse(t *testing.T) {
+	for _, from := range []string{"the same session", "another session of the member"} {
+		t.Run(from, func(t *testing.T) {
+			s, hooks, laptop, phone, _ := guardSetup(t, func() appStack { return newAppStack(t, proxiedConfig()) })
+			// The token is asked by the laptop's session, which holds the laptop's device
+			// in the middle of its password check; the sign-out comes from the same
+			// session, or from the phone, which makes the laptop's session end.
+			asker, asked := laptop.copyOf(), laptop
+			if from != "the same session" {
+				asked = phone
+			}
+			held, release := make(chan struct{}), make(chan struct{})
+			hooks.afterLockOwn = func() {
+				close(held)
+				<-release // the device's row is held, the session's is not yet taken
+			}
+			var (
+				wg      sync.WaitGroup
+				created *httptest.ResponseRecorder
+				ended   *httptest.ResponseRecorder
+			)
+			wg.Go(func() {
+				created = s.asBrowser(t, asker, http.MethodPost, agentTokensPath, withTestPassword(`{"name":"bot","access":"read"}`))
+			})
+			<-held
+			wg.Go(func() { ended = s.signOutOthers(t, asked) })
+			s.waitForALockWait(t, 1) // the sign-out waits for the laptop's device
+			close(release)
+			wg.Wait()
+
+			require.Equal(t, http.StatusNoContent, ended.Code, ended.Body.String())
+			assert.Contains(t, []int{http.StatusCreated, http.StatusUnauthorized}, created.Code, created.Body.String())
+			assert.Empty(t, s.logs.AtLevel("ERROR"), "no deadlock was broken by the database")
+		})
+	}
+}
+
 // Every flow that locks or deletes a session meets the check, with no deadlock
 // and no failure of the server, with the race detector on: requests that
 // write, read and create credentials, against signing out, removing a device,
@@ -327,6 +403,9 @@ func TestTheSessionCheckNeverDeadlocksWithTheFlowsThatEndSessions(t *testing.T) 
 			}},
 			{"the phone removes ada's other device, crossing the removal above", func() *httptest.ResponseRecorder {
 				return s.asBrowser(t, phone.copyOf(), http.MethodDelete, "/api/v1/devices/"+adaDevice.String(), "")
+			}},
+			{"ada's phone creates a token, against the sign-out of another session", func() *httptest.ResponseRecorder {
+				return s.asBrowser(t, phone.copyOf(), http.MethodPost, agentTokensPath, withTestPassword(`{"name":"bot","access":"read"}`))
 			}},
 			{"ada signs out everywhere else", func() *httptest.ResponseRecorder { return s.signOutOthers(t, ada.copyOf()) }},
 			{"ada signs in again", func() *httptest.ResponseRecorder {
