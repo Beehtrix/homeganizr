@@ -282,9 +282,9 @@ test("characters are counted as people see them: nine emoji are short, ten are e
 
 test("a name over 80 characters is sent as typed, and the server's note lands at the name field", async () => {
   const user = userEvent.setup();
-  const message = "Your name needs at least one visible character, up to 80.";
+  const message = "Your name can't be longer than 80 characters.";
   await open({
-    [create]: () => (sent().name.length > 80 ? json(422, { code: "invalid_name", message }) : confirmationRequested()),
+    [create]: () => ([...sent().name.trim()].length > 80 ? json(422, { code: "invalid_name", message }) : confirmationRequested()),
   });
   await fill(user, { name: "", password: "" });
   const name = screen.getByLabelText("Your name") as HTMLInputElement;
@@ -302,12 +302,30 @@ test("a name over 80 characters is sent as typed, and the server's note lands at
   expect(name).toHaveAccessibleDescription(message);
 });
 
+test("a name beyond what the contract accepts gets the server's generic note, not a note at the field", async () => {
+  const user = userEvent.setup();
+  const reported = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const message = "That request wasn't valid.";
+  await open({ [create]: () => json(400, { code: "invalid_request", message }) });
+  await fill(user, { name: "" });
+  const name = screen.getByLabelText("Your name");
+  await user.click(name);
+  await user.paste("n".repeat(201));
+  await submit(user);
+  const note = (await screen.findByText(message)).closest('[role="alert"]');
+  expect(note).not.toBeNull();
+  expect(name).not.toHaveAttribute("aria-invalid");
+  expect(name).not.toHaveAccessibleDescription(message);
+  expect(server.bodies[create]).toEqual([expect.objectContaining({ name: "n".repeat(201) })]);
+  expect(reported).not.toHaveBeenCalled();
+});
+
 test("an email over 254 characters is sent as typed, and the server's note lands at the email field", async () => {
   const user = userEvent.setup();
-  const message = "That email doesn't look like an email address.";
+  const message = "That doesn't look like an email address.";
   const email = `${"a".repeat(250)}@example.com`;
   await open({
-    [create]: () => (sent().email.length > 254 ? json(422, { code: "invalid_email", message }) : confirmationRequested()),
+    [create]: () => ([...sent().email.trim()].length > 254 ? json(422, { code: "invalid_email", message }) : confirmationRequested()),
   });
   await fill(user, { email: "", password: "" });
   const field = screen.getByLabelText("Email") as HTMLInputElement;
