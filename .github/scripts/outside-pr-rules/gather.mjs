@@ -83,7 +83,8 @@ export async function readPullRequest(api, repo, number, mode) {
   const headSha = pr.head.sha;
 
   // The two run counts come first. An account that is over the hourly limit, or a repository that is, stops here: nothing else is
-  // read, so editing a description again and again does not use up the API allowance of the repository.
+  // read, so editing a description again and again uses fewer of the API calls of the repository. It does not make the allowance safe:
+  // a limited run still makes about 5 calls, so many edits in one hour can still use it up (the result is then red, never green).
   const since = encodeURIComponent(`>=${new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
   const runsPath = `${base}/actions/workflows/${WORKFLOW_FILE}/runs?created=${since}&per_page=100`;
   const [authorRuns, repoRuns] = await Promise.all([

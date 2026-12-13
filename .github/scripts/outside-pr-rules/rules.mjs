@@ -175,7 +175,8 @@ export function checkAgentStatement(body) {
 // The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, `repo#123`, and the URL of an issue, a pull request or a
 // discussion. The `repo` pattern starts at a slash and reads one run of name characters, so it is linear in the line.
 const NUMBER_PATTERNS = [
-  ["hash", /(^|[^\w&/#-])#\d{1,7}\b/],
+  // Counted wherever it stands, except right after a word character (`page#2` is the `repo` form) or `&` (`&#64;` is an HTML entity).
+  ["hash", /(^|[^\w&])#\d+\b/],
   // A name joined to a number by `#`, with or without an owner (`repo#12`, `owner/repo#12`). The lookbehind makes the match
   // start at the start of a run of name characters, so each run is read once: linear in the line.
   ["repo", /(?<![\w.-])[\w.-]*\w#\d{1,7}\b/],
@@ -382,7 +383,9 @@ export function checkRate(authorRuns, repoRuns) {
 }
 // Runs of the workflow in the last hour that are not skipped (a pull request of the team skips every job).
 export function countRealRuns(listing) {
-  const runs = Array.isArray(listing?.workflow_runs) ? listing.workflow_runs : [];
+  // A wrong answer (null on a 404, no list) must not read as "no runs": that would switch off both limits.
+  if (!Array.isArray(listing?.workflow_runs)) throw new Error("The list of workflow runs has an unexpected shape: could not check");
+  const runs = listing.workflow_runs;
   const total = Number.isInteger(listing?.total_count) ? listing.total_count : runs.length;
   if (total > runs.length) return total; // more than one page: the exact number is not needed, it is over every limit
   return runs.filter((r) => !(r.status === "completed" && r.conclusion === "skipped")).length;

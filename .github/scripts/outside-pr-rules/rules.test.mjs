@@ -151,7 +151,7 @@ test("numbers: each form of reference that GitHub links in text is found in an a
     assert.deepEqual(r.hits.map((h) => h.kind), [kind], name);
   }
   // not a reference
-  for (const line of ["a &#64; entity", "a-#3 thing", "owner/repo without a number", "path/#12"]) {
+  for (const line of ["a &#64; entity", "owner/repo without a number", "see page#2x"]) {
     assert.equal(findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]).total, 0, line);
   }
 });
@@ -164,7 +164,7 @@ test("numbers: not found in clean lines, removed lines, context, locks and gener
     { filename: "web/x.css", patch: patch("+a { color: #123; }") },
     { filename: "web/x.tsx", patch: patch('+<rect fill="#123456" />') },
     { filename: "img.png" },
-    { filename: "a.md", patch: patch("+A &#64; entity and a-#3 thing") },
+    { filename: "a.md", patch: patch("+A &#64; entity here") },
   ];
   assert.equal(findNumbers(clean).total, 0);
 });
@@ -491,7 +491,7 @@ test("hourly count: skipped runs do not count; a longer list than a page is over
   ];
   assert.equal(countRealRuns({ total_count: 3, workflow_runs: runs }), 2);
   assert.equal(countRealRuns({ total_count: 500, workflow_runs: runs }), 500);
-  assert.equal(countRealRuns(null), 0);
+  for (const bad of [null, {}, { total_count: 0 }, { workflow_runs: "x" }]) assert.throws(() => countRealRuns(bad), /could not check$/);
 });
 
 // ---- facts ----
@@ -750,5 +750,11 @@ test("numbers: the three proofs of the review each end counted, or named as not 
   for (const shape of ["#123", "#1234", "#123456", "#12345678"]) assert.equal(total("web/theme.css", `+a { color: ${shape}; }`), 0, shape);
   // the forms with a name
   for (const line of ["+see repo#12", "+o/repo#12", "+x.y-z#9 and more"]) assert.equal(total("docs/a.md", line), 1, line);
-  for (const line of ["+a-#3 thing", "+path/#12", "+&#64;", "+repo # 12", "+repo#abc"]) assert.equal(total("docs/a.md", line), 0, line);
+  for (const line of ["+&#64;", "+&#124;", "+repo # 12", "+repo#abc"]) assert.equal(total("docs/a.md", line), 0, line);
+  // a hash-sign number counts wherever it stands, with any number of digits, except after a word character or `&`
+  for (const line of ["+see fix-#124", "+see issue/#124", "+see ##124", "+see #12345678", "+see #123456789012", "+a-#3 thing", "+path/#12"]) assert.equal(total("docs/a.md", line), 1, line);
+  assert.equal(total("docs/a.md", "+see page#2"), 1); // the name form
+  // hex colours keep their results
+  assert.equal(total("web/theme.css", "+a { color: #123456; }"), 0);
+  assert.equal(total("web/theme.css", "+a { border: 1px solid #12345678; }"), 0);
 });
