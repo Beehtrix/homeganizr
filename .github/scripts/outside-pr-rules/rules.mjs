@@ -24,6 +24,8 @@ export const PATH_MAX_CHARS = 100;
 export const MODEL_OUTPUT_MAX_BYTES = 65536;
 export const COMMENT_MAX_CHARS = 20000;
 
+// The only base branch that is checked. The workflow file of the base branch is the one that runs with the secret.
+export const BASE_BRANCH = "main";
 export const WORKFLOW_FILE = "outside-pr-rules.yml";
 export const MARKER_PREFIX = "<!-- outside-pr-rules:v1 sha=";
 export const MARKER_RE = /^<!-- outside-pr-rules:v1 sha=[0-9a-f]{40} -->$/;
@@ -127,8 +129,20 @@ const NUMBER_PATTERNS = [
   ["gh", /\bGH-\d+\b/i],
   ["url", /\/(?:issues|pull)\/\d+\b/i],
 ];
-const COLOUR_FILE_RE = /\.(css|scss|svg|ts|tsx|html)$/i;
-const COLOUR_WORD_RE = /color|fill|stroke|background|border|shadow|gradient/i;
+// A hex colour is `#` and exactly 3, 4, 6 or 8 hex digits, so `#000` is a colour and `#12` is not. It is skipped only where a
+// colour can stand: the value of a style declaration (`--bg: #000;`, `outline: 1px solid #222;`) in a style file, or a quoted
+// value of a property or an attribute (`color: "#000"`, `fill="#fff"`). A comment or a sentence keeps the strict check.
+const HEX = "#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\\b";
+const STYLE_FILE_RE = /\.(css|scss)$/i;
+const QUOTED_COLOUR_FILE_RE = /\.(css|scss|svg|ts|tsx|html)$/i;
+const DECLARED_HEX_RE = new RegExp(`(?<=(?:^|[{;])\\s*[$@]?[\\w-]+\\s*:[^;{}/*#]*)${HEX}`, "gi");
+const QUOTED_HEX_RE = new RegExp(`(?<=[\\w-]["']?\\s*[:=]\\s*["'])${HEX}(?=["'])`, "gi");
+export function withoutColours(filename, text) {
+  let out = text;
+  if (STYLE_FILE_RE.test(filename)) out = out.replace(DECLARED_HEX_RE, "");
+  if (QUOTED_COLOUR_FILE_RE.test(filename)) out = out.replace(QUOTED_HEX_RE, "");
+  return out;
+}
 
 // files: [{ filename, patch }]. Returns { hits: [{ path, line, kind }], total }.
 export function findNumbers(files) {
@@ -144,10 +158,8 @@ export function findNumbers(files) {
         continue;
       }
       if (raw.startsWith("+")) {
-        const text = raw.slice(1);
-        const colour = COLOUR_FILE_RE.test(f.filename) && COLOUR_WORD_RE.test(text);
+        const text = withoutColours(f.filename, raw.slice(1));
         for (const [kind, re] of NUMBER_PATTERNS) {
-          if (kind === "hash" && colour) continue;
           if (re.test(text)) {
             total += 1;
             if (hits.length < MAX_HITS_STORED) hits.push({ path: f.filename, line, kind });
@@ -166,18 +178,23 @@ export function findNumbers(files) {
 }
 
 // ---- Check 4: protected paths ----
+// Files that steer the tools and the agents of the team: the mise configuration of any directory, `.claude/`, AGENTS.md, CLAUDE.md.
+const MISE_FILE_RE = /^\.?mise(\.[\w-]+)?\.toml$/;
 export function protectedGroup(path, openapiChanged) {
   const p = path.toLowerCase();
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (p.startsWith(".github/")) return "workflow";
+  if (p.startsWith(".claude/") || p.includes("/.claude/") || base === "agents.md" || base === "claude.md") return "agent";
   if (p.startsWith(".githooks/") || p.includes("/scripts/") || p.startsWith("scripts/") || p.endsWith(".sh")) return "script";
   if (["package.json", "package-lock.json", "go.mod", "go.sum", "mise.lock", "skills-lock.json"].includes(base)) return "deps";
-  if (p === "mise.toml" || p === "compose.yaml" || p.startsWith("ops/") || /^dockerfile/.test(base)) return "tooling";
+  if (MISE_FILE_RE.test(base) || /(^|\/)\.mise\//.test(p) || /(^|\/)\.config\/mise\//.test(p)) return "tooling";
+  if (p === "compose.yaml" || p.startsWith("ops/") || /^dockerfile/.test(base)) return "tooling";
   if (isGeneratedFile(p) && !openapiChanged) return "generated";
   return null;
 }
 const GROUP_KEYWORDS = {
   workflow: /\b(workflows?|ci|actions?)\b/i,
+  agent: /\b(agents?|claude|instructions?)\b/i,
   deps: /\b(dependenc\w*|bump|upgrade|lockfile|lock file)\b/i,
   script: /\bscripts?\b/i,
   tooling: /\b(mise|tooling|docker|compose)\b/i,
@@ -234,7 +251,8 @@ export function checkSize(files, changedFiles) {
   const listedAll = changedFiles <= MAX_LISTED_FILES;
   const count = listedAll ? counted.length : changedFiles;
   const tooLarge = !listedAll || unreadable || lines > MAX_CHANGED_LINES || count > MAX_CHANGED_FILES || chars > MAX_DIFF_CHARS;
-  return { lines, files: count, chars, tooLarge };
+  // unread: the list of files is not complete, so no check of the files can say anything about them.
+  return { lines, files: count, chars, tooLarge, unread: !listedAll };
 }
 export function checkRate(authorRuns, repoRuns) {
   return { authorRuns, repoRuns, over: authorRuns > MAX_RUNS_PER_AUTHOR_PER_HOUR || repoRuns > MAX_RUNS_PER_REPO_PER_HOUR };
@@ -248,8 +266,9 @@ export function countRealRuns(listing) {
 }
 
 // ---- Facts: what the last job trusts. Only fixed-shape values; paths are shown after escaping. ----
+const STOPS = ["not_fork", "not_open", "wrong_base"];
 const FIX_CODES = ["ok", "missing", "not_last", "multiple", "other_repo", "no_issue", "closed", "pull_request"];
-const GROUPS = ["workflow", "deps", "script", "tooling", "generated"];
+const GROUPS = ["workflow", "agent", "deps", "script", "tooling", "generated"];
 const KINDS = ["hash", "gh", "url"];
 const isInt = (n, max = 1e9) => Number.isInteger(n) && n >= 0 && n <= max;
 const isHits = (list, kinds) =>
@@ -261,22 +280,22 @@ export function validateFacts(raw) {
   if (!f || typeof f !== "object" || Array.isArray(f) || f.version !== 1) throw new Error("facts: wrong shape");
   if (!isInt(f.number, 9999999) || f.number < 1) throw new Error("facts: number");
   if (f.stop !== undefined) {
-    if (f.stop !== "not_fork" && f.stop !== "not_open") throw new Error("facts: stop");
+    if (!STOPS.includes(f.stop)) throw new Error("facts: stop");
     return { version: 1, stop: f.stop, number: f.number };
   }
   if (!isRepo(f.repo) || !isSha(f.headSha) || !isLogin(f.author)) throw new Error("facts: identity");
   for (const k of ["dryRun", "askModelAnyway", "modelAsked"]) if (typeof f[k] !== "boolean") throw new Error(`facts: ${k}`);
   const s = f.size, r = f.rate, w = f.waiting, x = f.fixes, a = f.agent, n = f.numbers, p = f.protected, t = f.tests;
-  if (!s || !isInt(s.lines) || !isInt(s.files) || !isInt(s.chars) || typeof s.tooLarge !== "boolean") throw new Error("facts: size");
+  if (!s || !isInt(s.lines) || !isInt(s.files) || !isInt(s.chars) || typeof s.tooLarge !== "boolean" || typeof s.unread !== "boolean") throw new Error("facts: size");
   if (!r || !isInt(r.authorRuns) || !isInt(r.repoRuns) || typeof r.over !== "boolean") throw new Error("facts: rate");
   if (!w || !isInt(w.openCount) || typeof w.waits !== "boolean") throw new Error("facts: waiting");
   if (!x || !["pass", "fail"].includes(x.state) || !FIX_CODES.includes(x.code) || !(x.issue === null || isInt(x.issue, 9999999)))
     throw new Error("facts: fixes");
   if (!a || typeof a.found !== "boolean") throw new Error("facts: agent");
   if (!n || !isInt(n.total) || !isHits(n.hits, (h) => isInt(h.line) && KINDS.includes(h.kind))) throw new Error("facts: numbers");
-  if (!p || !["pass", "open", "fail"].includes(p.state) || !isInt(p.total) || !isHits(p.hits, (h) => GROUPS.includes(h.group) && typeof h.issueMatch === "boolean"))
+  if (!p || !["pass", "open", "fail", "unchecked"].includes(p.state) || !isInt(p.total) || !isHits(p.hits, (h) => GROUPS.includes(h.group) && typeof h.issueMatch === "boolean"))
     throw new Error("facts: protected");
-  if (!t || !["pass", "fail", "exempt"].includes(t.state)) throw new Error("facts: tests");
+  if (!t || !["pass", "fail", "exempt", "unchecked"].includes(t.state)) throw new Error("facts: tests");
   return {
     version: 1,
     number: f.number,
@@ -286,7 +305,7 @@ export function validateFacts(raw) {
     dryRun: f.dryRun,
     askModelAnyway: f.askModelAnyway,
     modelAsked: f.modelAsked,
-    size: { lines: s.lines, files: s.files, chars: s.chars, tooLarge: s.tooLarge },
+    size: { lines: s.lines, files: s.files, chars: s.chars, tooLarge: s.tooLarge, unread: s.unread },
     rate: { authorRuns: r.authorRuns, repoRuns: r.repoRuns, over: r.over },
     waiting: { openCount: w.openCount, waits: w.waits },
     fixes: { state: x.state, code: x.code, issue: x.issue },

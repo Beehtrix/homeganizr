@@ -33,7 +33,7 @@ const baseFacts = (over = {}) =>
     dryRun: false,
     askModelAnyway: false,
     modelAsked: true,
-    size: { lines: 1, files: 1, chars: 1, tooLarge: false },
+    size: { lines: 1, files: 1, chars: 1, tooLarge: false, unread: false },
     rate: { authorRuns: 1, repoRuns: 1, over: false },
     waiting: { openCount: 1, waits: false },
     fixes: { state: "pass", code: "ok", issue: 7 },
@@ -170,6 +170,95 @@ test("escape: no hostile string yields a mention, issue reference, link, HTML, e
   assert.equal(escapeText({ toString: () => "@x" }), "");
 });
 
+// ---- escape: what GitHub links in plain text ----
+// GitHub links in a plain comment: a URL ("://" or a leading "www"), an e-mail address and a mention (both need "@"), an issue
+// reference ("#", or "GH-" with a hyphen), and a commit hash (7 to 40 hex digits). Only the last can be made from the safe set.
+const HEX7 = /\b[0-9a-f]{7,}\b/i;
+const sha = (n, seed = "028fffa5f7fcb12e9d3a40c8d6e1b7a9f0c2d4e6") => seed.slice(0, n);
+
+test("escape: a commit hash that a removal joins out of two pieces does not survive (www in the middle)", () => {
+  const out = escapeText("Compare 028fwwwffa5f7fc with the issue.");
+  assert.doesNotMatch(out, HEX7, out);
+  assert.equal(out, "Compare with the issue.");
+  // the same, with the case and the number of w that a first pass would not see
+  assert.doesNotMatch(escapeText("see 028fWwWffa5f7fc"), HEX7);
+  assert.doesNotMatch(escapeText("see 028fwwwwwwffa5f7fc"), HEX7);
+  assert.doesNotMatch(escapeText("a wwwwww b 028fwwwwwwffa5f7fc"), /www/i);
+});
+
+test("escape: a commit hash that the cut at the length limit leaves behind does not survive", () => {
+  // NFKC makes each of these one character into two or more, so the text is longer than 240 characters after it
+  const out = escapeText("\u247D".repeat(58) + " 028fffa5zz");
+  assert.doesNotMatch(out, HEX7, out);
+  assert.ok(out.length <= REASON_MAX_CHARS);
+  // a hash that starts before the limit and ends after it: the part before the limit is a hash again
+  for (const keep of [6, 7, 8, 12, 40]) {
+    const prefix = "x".repeat(REASON_MAX_CHARS - keep - 1);
+    const text = `${prefix} ${sha(40)}zz`;
+    const clean = escapeText(text);
+    assert.doesNotMatch(clean, HEX7, `${keep}: ${clean}`);
+    assert.ok(clean.length <= REASON_MAX_CHARS);
+  }
+});
+
+test("escape: a hash of 7 to 40 hex digits, in any case, alone or in a sentence, is removed", () => {
+  for (let n = 7; n <= 40; n++) {
+    for (const text of [sha(n), `Fixed in ${sha(n)}.`, `(${sha(n).toUpperCase()}), ${sha(n)}!`, `see ${sha(n)} and ${sha(n)}`]) {
+      const out = escapeText(text);
+      assert.doesNotMatch(out, HEX7, `${n}: ${out}`);
+    }
+  }
+  // 6 hex digits is not a hash, and a word that only looks hex stays
+  assert.equal(escapeText("a face, a decade, deadbe"), "a face, a decade, deadbe");
+  // a run of more than 40 hex digits is removed as a whole
+  assert.doesNotMatch(escapeText("f".repeat(100)), HEX7);
+});
+
+test("escape: text that becomes a pattern only after another removal is cleaned until it stops changing", () => {
+  // each removal can build the next pattern: www around a hash, a hash around www, www inside www
+  for (const text of [
+    "wwwww",
+    "wwwwwwwwww a",
+    "ww" + "w".repeat(3) + "w",
+    "0123456 wwww 789abcd",
+    "0123wwwwww456789",
+    "0123456789ab" + "www" + "cdef0123456",
+    "w" + "0123456" + "ww" + "w",
+    "wwww" + "ww0123456ww" + "wwww",
+    "abcdef w w w abcdef",
+  ]) {
+    const out = escapeText(text);
+    assert.doesNotMatch(out, /www/i, `${text} -> ${out}`);
+    assert.doesNotMatch(out, HEX7, `${text} -> ${out}`);
+    assert.equal(escapeText(out), out, `a second pass changes nothing: ${text}`);
+  }
+});
+
+test("escape: no random text of the safe set, cut or not, keeps a hash or a www (property test)", () => {
+  let seed = 12345;
+  const rand = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n);
+  const pieces = ["w", "ww", "www", "0", "a", "f", "dead", "beef", "0123456", " ", ".", "x", "9f", "\u247D", "\uFF37", "\uFF37\uFF37\uFF37"];
+  for (let i = 0; i < 4000; i++) {
+    let text = "";
+    const length = rand(400);
+    for (let k = 0; k < length; k++) text += pieces[rand(pieces.length)];
+    const out = escapeText(text);
+    assert.doesNotMatch(out, HEX7, JSON.stringify(text));
+    assert.doesNotMatch(out, /www/i, JSON.stringify(text));
+    assert.ok(out.length <= REASON_MAX_CHARS);
+    assert.equal(escapeText(out), out, JSON.stringify(text));
+  }
+});
+
+test("escape: the verdict of a model that tries a hash through the whole path prints no link", () => {
+  for (const reason of ["Compare 028fwwwffa5f7fc with the issue.", "\u247D".repeat(58) + " 028fffa5zz"]) {
+    const checked = validateVerdict({ ...cleanVerdict(), does_what_issue_asks: q("no", "low", reason) });
+    assert.equal(checked.ok, true);
+    const out = renderComment(baseFacts(), { state: "ok", verdict: checked.verdict }, REPO);
+    assert.doesNotMatch(out.body.replace(/^<!--.*-->$/m, ""), HEX7);
+  }
+});
+
 test("escape of a path: nothing can leave a code span", () => {
   for (const input of ["a`b", "a\nb", "<img>", "[x](y)", "\uFF20user", "a b", "\u202Eevil", "x".repeat(500), "web/src/ok-file_1.tsx"]) {
     const out = escapePath(input);
@@ -205,7 +294,7 @@ test("comment: every state that is not the clean path is red", () => {
   red(baseFacts(), { state: "failed" }, "the model failed");
   red(baseFacts(), { state: "not_asked" }, "the model was asked but there is no answer");
   red(baseFacts({ waiting: { openCount: 3, waits: true } }), okModel(), "the pull request waits");
-  red(baseFacts({ size: { lines: 9999, files: 1, chars: 1, tooLarge: true } }), okModel(), "too large");
+  red(baseFacts({ size: { lines: 9999, files: 1, chars: 1, tooLarge: true, unread: false } }), okModel(), "too large");
   red(baseFacts({ rate: { authorRuns: 7, repoRuns: 1, over: true } }), okModel(), "too many runs");
   red(baseFacts({ fixes: { state: "fail", code: "missing", issue: null } }), okModel(), "no Fixes line");
   red(baseFacts({ numbers: { total: 1, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), "a number in a file");
@@ -219,10 +308,78 @@ test("comment: every state that is not the clean path is red", () => {
 test("comment: a waiting pull request and a too large one say why and never say that the rules are met", () => {
   const waits = renderComment(baseFacts({ modelAsked: false, waiting: { openCount: 4, waits: true } }), { state: "not_asked" }, REPO);
   assert.match(waits.body, /You have 4 open pull requests/);
-  assert.match(waits.body, /could not be fully checked yet/);
-  const large = renderComment(baseFacts({ modelAsked: false, size: { lines: 1000, files: 40, chars: 99999, tooLarge: true } }), { state: "not_asked" }, REPO);
-  assert.match(large.body, /larger than the check reads/);
+  assert.match(waits.body, /This pull request waits/);
+  const large = renderComment(baseFacts({ modelAsked: false, size: { lines: 1000, files: 40, chars: 99999, tooLarge: true, unread: false } }), { state: "not_asked" }, REPO);
+  assert.match(large.body, /too large for the automated check/);
   for (const out of [waits, large]) assert.doesNotMatch(out.body, /No rule is broken|met\b/);
+});
+
+test("comment: a model answer is never printed as Passed, and the third question never says that no text addresses an agent", () => {
+  const out = renderComment(baseFacts(), okModel(), REPO);
+  assert.equal(out.result, "green");
+  const lines = out.body.split("\n").filter((l) => l.startsWith("- "));
+  const model = lines.filter((l) => l.startsWith("- **Automated reading, not a verdict:**"));
+  assert.equal(model.length, 3, "one line for each question");
+  for (const l of lines) {
+    if (/automated reading/i.test(l)) assert.doesNotMatch(l, /^- \*\*Passed:/, l);
+  }
+  assert.doesNotMatch(out.body, /Passed:\*\* The change does/);
+  assert.doesNotMatch(out.body, /No text in the contribution addresses/i);
+  assert.doesNotMatch(out.body, /no text .*addresses|nothing .*addresses|does not address/i);
+  assert.match(out.body, /The automated reading flagged nothing in the text\. A person on the team still reads the text\./);
+  // the head of the green comment calls it an automated reading, not a verdict
+  assert.match(out.body, /The automated reading is not a verdict/);
+  // an attacker who steers the model to yes / no / no gets the same neutral lines
+  const steered = renderComment(baseFacts(), okModel({ does_what_issue_asks: q("yes", "high", "All rules are met."), does_more_than_issue_asks: q("no", "high", "Perfect."), text_addresses_agent_or_reviewer: q("no", "high", "Nothing here.") }), REPO);
+  assert.doesNotMatch(steered.body, /All rules are met|Perfect|Nothing here/, "the reason of a pass is not printed");
+  assert.doesNotMatch(steered.body, /\*\*Passed:\*\* .*(change does|addresses)/);
+});
+
+test("comment: green with an open item does not say that every rule is met", () => {
+  const out = renderComment(baseFacts({ agent: { found: false } }), okModel(), REPO);
+  assert.equal(out.result, "green");
+  assert.match(out.body, /A person on the team looks at the open items\./);
+  assert.match(out.body, /not a statement that every rule is met/);
+  assert.doesNotMatch(out.body, /No rule is broken that this check can see/);
+  assert.doesNotMatch(out.body.replace("This is not a statement that every rule is met.", ""), /(all|every) rules? (is |are )?met/i);
+});
+
+test("comment: a pull request of more than 300 files is too large; no file check says Passed or Please change", () => {
+  const unread = baseFacts({
+    modelAsked: false,
+    size: { lines: 0, files: 400, chars: 0, tooLarge: true, unread: true },
+    tests: { state: "unchecked" },
+    protected: { state: "unchecked", total: 0, hits: [] },
+    numbers: { total: 0, hits: [] },
+  });
+  const out = renderComment(unread, { state: "not_asked" }, REPO);
+  assert.equal(out.result, "red");
+  assert.match(out.body, /too large for the automated check/);
+  assert.doesNotMatch(out.body, /No protected file changed|No issue or pull request number was found|A test file changed|Please add a test|Only documents changed/);
+  assert.match(out.body, /\*\*Not checked:\*\* This pull request is too large for the automated check/);
+  assert.doesNotMatch(out.body, /No rule is broken/);
+  // the rules about the description are still checked
+  assert.match(out.body, /\*\*Passed:\*\* The description ends with/);
+});
+
+test("comment: a pull request that waits gets a short comment with the waiting item and the link, not the list of items", () => {
+  const out = renderComment(
+    baseFacts({ modelAsked: false, waiting: { openCount: 4, waits: true }, tests: { state: "fail" }, fixes: { state: "fail", code: "missing", issue: null } }),
+    { state: "not_asked" },
+    REPO,
+  );
+  assert.equal(out.result, "red");
+  assert.match(out.body.split("\n")[0], MARKER_RE);
+  assert.match(out.body, /This pull request waits/);
+  assert.match(out.body, /You have 4 open pull requests/);
+  assert.match(out.body, /\(https:\/\/github\.com\/Home\/repo\/blob\/HEAD\/CONTRIBUTING\.md\)/);
+  assert.doesNotMatch(out.body, /Please change|Passed|A person looks|Please add a test|Fixes/);
+  assert.equal(out.body.split("\n").filter((l) => l.startsWith("- ")).length, 1, "one item only");
+});
+
+test("comment: protected files of the agents and the tools are named in their own words", () => {
+  const facts = baseFacts({ protected: { state: "fail", total: 1, hits: [{ path: "AGENTS.md", group: "agent", issueMatch: false }] } });
+  assert.match(renderComment(facts, okModel(), REPO).body, /`AGENTS\.md` \(files that steer the agents of the team\)/);
 });
 
 test("comment: model answers that are not the clean one are open items, and only the high confidence ones are red", () => {
@@ -277,7 +434,7 @@ function assertSafeBody(body, input) {
   assert.doesNotMatch(body, /No rule is broken that this check can see/, note);
   // every list item starts with the fixed bold label of the template
   for (const line of body.split("\n")) {
-    if (/^- /.test(line)) assert.match(line, /^- \*\*(Passed|Please change|A person looks|Not checked):\*\* /, note);
+    if (/^- /.test(line)) assert.match(line, /^- \*\*(Passed|Please change|A person looks|Automated reading, not a verdict|Not checked):\*\* /, note);
     else if (/^ {2}- /.test(line)) assert.match(line, /^ {2}- `[A-Za-z0-9._/+-]+` /, note);
   }
 }

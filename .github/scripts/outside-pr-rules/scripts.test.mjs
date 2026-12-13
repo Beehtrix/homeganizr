@@ -7,15 +7,20 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { extractStructuredOutput } from "./extract.mjs";
 import { readPullRequest } from "./gather.mjs";
+import { makeApi } from "./github.mjs";
 import { isGreen } from "./finish.mjs";
 import { checkBody, isOurComment, post } from "./post.mjs";
 import { evaluate } from "./render.mjs";
+import { analyze } from "./analyze.mjs";
+import { renderComment } from "./comment.mjs";
 import { MARKER_RE, validateFacts } from "./rules.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = "Home/repo";
 const SHA = "d".repeat(40);
+const MODE = { dryRun: true, askAnyway: false };
 
 const facts = (over = {}) => ({
   version: 1,
@@ -26,7 +31,7 @@ const facts = (over = {}) => ({
   dryRun: false,
   askModelAnyway: false,
   modelAsked: true,
-  size: { lines: 1, files: 1, chars: 1, tooLarge: false },
+  size: { lines: 1, files: 1, chars: 1, tooLarge: false, unread: false },
   rate: { authorRuns: 1, repoRuns: 1, over: false },
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
@@ -128,6 +133,21 @@ test("result: no hostile model verdict renders the text of the clean path", () =
   }
 });
 
+test("result: facts of another head commit are red with 'could not check' on a pull request event", () => {
+  const good = JSON.stringify(facts());
+  const out = run({ factsText: good, modelText: modelOutput(), env: { HEAD_SHA: "e".repeat(40) } });
+  assert.equal(out.result, "red");
+  assert.match(out.body, /could not run to the end/);
+  assert.doesNotMatch(out.body, /No rule is broken/);
+  assert.match(out.body.split("\n")[0], new RegExp(`sha=${"e".repeat(40)}`), "the marker names the head of the event");
+  assert.equal(out.post, true);
+  // no head commit in the environment of a pull request event: also red
+  assert.equal(run({ factsText: good, modelText: modelOutput(), env: { HEAD_SHA: "" } }).result, "red");
+  // a manual run has no head commit in its event: the facts are compared with the other settings only
+  const dispatch = run({ factsText: JSON.stringify(facts({ dryRun: true })), modelText: modelOutput(), env: { EVENT_NAME: "workflow_dispatch", INPUT_DRY_RUN: "true", INPUT_ASK_MODEL: "false", HEAD_SHA: "" } });
+  assert.equal(dispatch.result, "green");
+});
+
 test("result: a model answer cannot change a rule that failed before it", () => {
   const failing = JSON.stringify(facts({ modelAsked: false, tests: { state: "fail" } }));
   const out = run({ factsText: failing, modelText: modelOutput() });
@@ -138,7 +158,7 @@ test("result: a model answer cannot change a rule that failed before it", () => 
 });
 
 test("result: a stop (not a fork, not open) is red and posts nothing", () => {
-  for (const stop of ["not_fork", "not_open"]) {
+  for (const stop of ["not_fork", "not_open", "wrong_base"]) {
     const out = run({ factsText: JSON.stringify({ version: 1, stop, number: 5 }), env: { GATHER_RESULT: "failure", EVENT_NAME: "workflow_dispatch", INPUT_DRY_RUN: "false" } });
     assert.equal(out.result, "red");
     assert.equal(out.post, false);
@@ -263,6 +283,17 @@ test("post: updates our comment, ignores a fake one, creates when there is none"
   assert.deepEqual(api.calls, [["POST", `/repos/${REPO}/issues/5/comments`, { body: body() }]]);
 });
 
+test("post: two comments of the check on a pull request: the first is updated, the second is left; comments are read page by page", async () => {
+  const first = { id: 2, user: bot, body: body("e".repeat(40)) };
+  const second = { id: 3, user: bot, body: body("f".repeat(40)) };
+  const api = fakeApi([first, second]);
+  const seen = [];
+  api.paginate = async (p, o) => (seen.push([p, o]), [first, second]);
+  assert.equal(await post(api, REPO, 5, body()), "updated");
+  assert.deepEqual(api.calls, [["PATCH", `/repos/${REPO}/issues/comments/2`, { body: body() }]]);
+  assert.deepEqual(seen, [[`/repos/${REPO}/issues/5/comments`, { maxPages: 10 }]]);
+});
+
 test("post: a body without the marker on its first line, or too long, is never posted", async () => {
   for (const bad of ["Hello", "\n" + body(), "text\n" + body(), body("zz"), body() + "x".repeat(30000), undefined]) {
     const api = fakeApi([]);
@@ -302,15 +333,15 @@ const prData = (over = {}) => ({
   body: "Fixes #7",
   user: { login: "someone" },
   head: { sha: SHA, repo: { full_name: "someone/repo" } },
-  base: { repo: { full_name: REPO } },
+  base: { ref: "main", repo: { full_name: REPO } },
   changed_files: 1,
   ...over,
 });
 
 test("gather: reads only through GET requests of the API, never a checkout", async () => {
   const api = fakeGitHub({ pr: prData(), issue: { state: "open", title: "T", body: "B" }, pulls: [{ number: 5, created_at: "2026-01-01T00:00:00Z", user: { login: "Someone" } }] });
-  const read = await readPullRequest(api, REPO, 5, { dryRun: true, askAnyway: false });
-  assert.equal(read.stop, false);
+  const read = await readPullRequest(api, REPO, 5, MODE);
+  assert.equal(read.stop, null);
   assert.equal(read.input.issue.isPullRequest, false);
   assert.equal(read.input.openPulls.length, 1, "the login is compared without case");
   for (const p of api.asked) assert.match(p, /^\/repos\/Home\/repo\//);
@@ -319,11 +350,11 @@ test("gather: reads only through GET requests of the API, never a checkout", asy
 
 test("gather: the fork check is made from the API answer", async () => {
   const same = fakeGitHub({ pr: prData({ head: { sha: SHA, repo: { full_name: REPO } } }) });
-  assert.equal((await readPullRequest(same, REPO, 5, {})).stop, true);
+  assert.equal((await readPullRequest(same, REPO, 5, {})).stop, "not_fork");
   const closed = fakeGitHub({ pr: prData({ state: "closed" }) });
-  assert.equal((await readPullRequest(closed, REPO, 5, {})).stop, true);
+  assert.equal((await readPullRequest(closed, REPO, 5, {})).stop, "not_open");
   const other = fakeGitHub({ pr: prData({ base: { repo: { full_name: "Other/repo" } } }) });
-  assert.equal((await readPullRequest(other, REPO, 5, {})).stop, true);
+  assert.equal((await readPullRequest(other, REPO, 5, {})).stop, "not_fork");
   assert.equal(same.asked.length, 1, "nothing else is read for a pull request that is not ours to check");
 });
 
@@ -337,6 +368,221 @@ test("gather: an issue number that is a pull request is marked as one", async ()
   const api = fakeGitHub({ pr: prData(), issue: { state: "open", pull_request: { url: "x" } } });
   const read = await readPullRequest(api, REPO, 5, {});
   assert.equal(read.input.issue.isPullRequest, true);
+});
+
+test("gather: a pull request whose base is not main is not checked, on an event or on a manual run", async () => {
+  for (const ref of ["old-branch", "Main", "release/1", "", undefined]) {
+    const api = fakeGitHub({ pr: prData({ base: { ref, repo: { full_name: REPO } } }) });
+    for (const mode of [{ dryRun: false, askAnyway: false }, { dryRun: true, askAnyway: true }]) {
+      assert.equal((await readPullRequest(api, REPO, 5, mode)).stop, "wrong_base", String(ref));
+    }
+    assert.equal(api.asked.length, 2, "nothing else is read for it");
+  }
+  const input = (await readPullRequest(fakeGitHub({ pr: prData() }), REPO, 5, {})).input;
+  assert.equal(input.pr.base.ref, "main");
+});
+
+test("gather: more than 300 files are not read, and no file check says anything about them", async () => {
+  const api = fakeGitHub({ pr: prData({ changed_files: 400, body: "No agent was used.\n\nFixes #7" }), files: [{ filename: "a.go", patch: "+x" }], issue: { state: "open", title: "T", body: "B" } });
+  const read = await readPullRequest(api, REPO, 5, MODE);
+  assert.equal(read.stop, null);
+  assert.deepEqual(read.input.files, [], "the file list is not read for a pull request this large");
+  assert.ok(!api.asked.some((p) => p.includes("/files")));
+  const { facts: f } = analyze(read.input, "0123456789abcdef0123456789abcdef");
+  assert.equal(f.size.unread, true);
+  assert.equal(f.size.tooLarge, true);
+  assert.equal(f.modelAsked, false);
+  assert.equal(f.tests.state, "unchecked", "not 'fail' for files nobody read");
+  assert.equal(f.protected.state, "unchecked");
+  const out = renderComment(f, { state: "not_asked" }, REPO);
+  assert.equal(out.result, "red");
+  assert.match(out.body, /too large for the automated check/);
+  assert.doesNotMatch(out.body, /No protected file changed|A test file changed|Please add a test|No issue or pull request number was found/);
+  // 300 files are the most that are read: that case is read as usual
+  const edge = fakeGitHub({ pr: prData({ changed_files: 300 }), files: [{ filename: "a.go", patch: "+x", changes: 1 }] });
+  assert.ok((await readPullRequest(edge, REPO, 5, {})).input.files.length === 1);
+  assert.ok(edge.asked.some((p) => p.includes("/files")));
+});
+
+test("gather: a missing description is read as 'no Fixes line'", async () => {
+  const read = await readPullRequest(fakeGitHub({ pr: prData({ body: null }) }), REPO, 5, MODE);
+  assert.equal(read.input.issue, null);
+  const { facts: f } = analyze(read.input, "0123456789abcdef0123456789abcdef");
+  assert.deepEqual([f.fixes.state, f.fixes.code], ["fail", "missing"]);
+});
+
+// A GitHub API behind a fake fetch: the real client and the real gather together.
+function fakeFetch(routes, calls = []) {
+  return async (url, init) => {
+    const u = new URL(url);
+    calls.push({ method: init.method, path: u.pathname, search: u.search, headers: init.headers });
+    const hit = routes.find(([re]) => re.test(u.pathname + u.search));
+    const [, status, json] = hit ?? [null, 404, null];
+    return { status, ok: status >= 200 && status < 300, json: async () => json };
+  };
+}
+const githubRoutes = (issueStatus, issueJson = null) => [
+  [/\/pulls\/5$/, 200, prData()],
+  [/\/pulls\/5\/files/, 200, [{ filename: "a_test.go", status: "added", additions: 1, deletions: 0, changes: 1, patch: "@@ -0,0 +1 @@\n+x" }]],
+  [/\/pulls\/5\/commits/, 200, [{ commit: { message: "m" } }]],
+  [/\/issues\/7$/, issueStatus, issueJson],
+  [/\/pulls\?state=open/, 200, []],
+  [/\/actions\/workflows\//, 200, { total_count: 0, workflow_runs: [] }],
+];
+
+test("gather: a linked issue that answers 404 or 410 does not exist; another error is an error", async () => {
+  for (const status of [404, 410]) {
+    const api = makeApi("tok", fakeFetch(githubRoutes(status)));
+    const read = await readPullRequest(api, REPO, 5, MODE);
+    assert.equal(read.input.issue, null, String(status));
+    assert.equal(analyze(read.input, "0123456789abcdef0123456789abcdef").facts.fixes.code, "no_issue", String(status));
+  }
+  for (const status of [500, 502, 403, 429]) {
+    await assert.rejects(() => readPullRequest(makeApi("tok", fakeFetch(githubRoutes(status))), REPO, 5, {}), new RegExp(`answered ${status}`), String(status));
+  }
+  const ok = await readPullRequest(makeApi("tok", fakeFetch(githubRoutes(200, { state: "open", title: "T", body: "B" }))), REPO, 5, MODE);
+  assert.equal(ok.input.issue.state, "open");
+});
+
+// ---- the GitHub client ----
+test("client: no token is an error; the token goes in the header; only the given method is used", async () => {
+  assert.throws(() => makeApi(""), /no GitHub token/);
+  assert.throws(() => makeApi(undefined), /no GitHub token/);
+  const calls = [];
+  const api = makeApi("secret-token", fakeFetch([[/./, 200, { ok: true }]], calls));
+  await api.get("/repos/o/r/pulls/1");
+  await api.post("/repos/o/r/issues/1/comments", { body: "x" });
+  await api.patch("/repos/o/r/issues/comments/1", { body: "y" });
+  assert.deepEqual(calls.map((c) => c.method), ["GET", "POST", "PATCH"]);
+  for (const c of calls) {
+    assert.equal(c.headers.authorization, "Bearer secret-token");
+    assert.equal(c.headers["x-github-api-version"], "2022-11-28");
+  }
+});
+
+test("client: 404 and 410 give null; any other failure throws and never prints the token or the body", async () => {
+  for (const status of [404, 410]) assert.equal(await makeApi("t", fakeFetch([[/./, status, { message: "x" }]])).get("/x"), null, String(status));
+  for (const status of [400, 401, 403, 422, 429, 500, 503]) {
+    await assert.rejects(() => makeApi("secret-token", fakeFetch([[/./, status, { message: "leak" }]])).get("/repos/o/r?x=1"), (err) => {
+      assert.match(err.message, new RegExp(`answered ${status}`));
+      assert.doesNotMatch(err.message, /secret-token|leak|x=1/);
+      return true;
+    });
+  }
+});
+
+test("client: pagination reads pages of 100 until a short page, and stops at maxPages", async () => {
+  const pages = [];
+  const full = Array.from({ length: 100 }, (_, n) => n);
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    pages.push(page);
+    const json = page < 3 ? full : [1, 2, 3];
+    return { status: 200, ok: true, json: async () => json };
+  };
+  assert.equal((await makeApi("t", fetchImpl).paginate("/x")).length, 203, "a short page ends the loop");
+  assert.deepEqual(pages, [1, 2, 3]);
+  pages.length = 0;
+  assert.equal((await makeApi("t", fetchImpl).paginate("/x?state=open", { maxPages: 2 })).length, 200, "maxPages ends the loop");
+  assert.deepEqual(pages, [1, 2]);
+  // the query string of the path is kept, and per_page is added
+  const seen = [];
+  await makeApi("t", async (url) => (seen.push(url), { status: 200, ok: true, json: async () => [] })).paginate("/x?state=open");
+  assert.match(seen[0], /\/x\?state=open&per_page=100&page=1$/);
+  // a missing resource (404) is an empty list
+  assert.deepEqual(await makeApi("t", fakeFetch([])).paginate("/missing"), []);
+  // the pick function reads the list out of an object
+  const picked = await makeApi("t", async () => ({ status: 200, ok: true, json: async () => ({ items: [1] }) })).paginate("/x", { pick: (j) => j.items });
+  assert.deepEqual(picked, [1]);
+});
+
+test("gather: the files of a pull request are read page after page, and the facts change when a test file is on page two", async () => {
+  const filesPage1 = Array.from({ length: 100 }, (_, n) => ({ filename: `f${n}.go`, status: "modified", additions: 0, deletions: 0, changes: 0 }));
+  const filesPage2 = [{ filename: "late_test.go", status: "added", additions: 0, deletions: 0, changes: 0 }];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    const body = /\/pulls\/5\/files/.test(u.pathname)
+      ? (u.searchParams.get("page") === "1" ? filesPage1 : filesPage2)
+      : /\/pulls\/5$/.test(u.pathname) ? prData({ changed_files: 101 })
+      : /\/commits/.test(u.pathname) ? []
+      : /\/issues\/7$/.test(u.pathname) ? { state: "open", title: "T", body: "B" }
+      : /\/actions\//.test(u.pathname) ? { total_count: 0, workflow_runs: [] }
+      : [];
+    return { status: 200, ok: true, json: async () => body };
+  };
+  const read = await readPullRequest(makeApi("t", fetchImpl), REPO, 5, MODE);
+  assert.equal(read.input.files.length, 101);
+  assert.equal(analyze(read.input, "0123456789abcdef0123456789abcdef").facts.tests.state, "pass");
+});
+
+// ---- the model answer: only structured_output leaves the model job ----
+test("extract: only the structured_output part is kept, the rest of the raw output is dropped", () => {
+  const raw = JSON.stringify({ type: "result", is_error: false, result: "ignored", account: { email: "a@b.c", org: "secret-org" }, session_id: "s", structured_output: verdict() });
+  const out = extractStructuredOutput(raw);
+  assert.equal(out.ok, true);
+  assert.deepEqual(JSON.parse(out.text), { structured_output: verdict() });
+  assert.doesNotMatch(out.text, /secret-org|a@b\.c|ignored|session/);
+});
+
+test("extract: a missing or wrong part is a failure, and the raw output is not evaluated", () => {
+  for (const bad of [
+    "",
+    "not json",
+    "{}",
+    "[]",
+    "null",
+    JSON.stringify({ is_error: false }),
+    JSON.stringify({ is_error: false, structured_output: null }),
+    JSON.stringify({ is_error: false, structured_output: "text" }),
+    JSON.stringify({ is_error: false, structured_output: [verdict()] }),
+    JSON.stringify({ is_error: true, structured_output: verdict() }),
+    JSON.stringify({ structured_output: verdict() }) + "\nextra",
+    '{"structured_output":{"a":1},"structured_output":{"a":2}}',
+    "x".repeat(70000),
+  ]) {
+    assert.equal(extractStructuredOutput(bad).ok, false, bad.slice(0, 60));
+  }
+  assert.equal(extractStructuredOutput(undefined).ok, false);
+  // a key named __proto__ is an ordinary key; nothing is run
+  const proto = extractStructuredOutput('{"structured_output":{"__proto__":{"polluted":true},"a":1}}');
+  assert.equal(proto.ok, true);
+  assert.equal({}.polluted, undefined);
+});
+
+test("extract: prints only fixed words and numbers read by key", () => {
+  const raw = JSON.stringify({
+    is_error: false,
+    total_cost_usd: 0.0123,
+    duration_ms: 1234,
+    num_turns: 1,
+    result: "SECRET TEXT",
+    usage: { input_tokens: 10, output_tokens: 5, service_tier: "SECRET TIER", cache_read_input_tokens: "not a number" },
+    structured_output: verdict(),
+  });
+  const out = extractStructuredOutput(raw);
+  assert.deepEqual(out.stats, ["total_cost_usd: 0.0123", "duration_ms: 1234", "num_turns: 1", "usage.input_tokens: 10", "usage.output_tokens: 5"]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opr-extract-"));
+  fs.writeFileSync(path.join(dir, "raw.json"), raw);
+  const run = (rawFile) => spawnSync(process.execPath, [path.join(HERE, "extract.mjs")], { env: { RAW_FILE: rawFile, OUT_FILE: path.join(dir, "out", "model-output.json") }, encoding: "utf8" });
+  const ok = run(path.join(dir, "raw.json"));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /^structured_output: present\n/);
+  assert.doesNotMatch(ok.stdout + ok.stderr, /SECRET|does_what_issue_asks|Fine\./);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "out", "model-output.json"), "utf8")), { structured_output: verdict() });
+  // a missing file, a file without the part, and a file that is too large fail and print nothing of the content
+  fs.writeFileSync(path.join(dir, "bad.json"), JSON.stringify({ result: "SECRET TEXT" }));
+  fs.writeFileSync(path.join(dir, "big.json"), JSON.stringify({ result: "SECRET TEXT".repeat(9000), structured_output: verdict() }));
+  for (const file of ["missing.json", "bad.json", "big.json"]) {
+    const bad = run(path.join(dir, file));
+    assert.equal(bad.status, 1, file);
+    assert.doesNotMatch(bad.stdout + bad.stderr, /SECRET/, file);
+  }
+  // the part the script writes is what the last job accepts
+  const written = fs.readFileSync(path.join(dir, "out", "model-output.json"), "utf8");
+  fs.mkdirSync(path.join(dir, "verdict"));
+  fs.writeFileSync(path.join(dir, "verdict", "model-output.json"), written);
+  const final = evaluate({ ...setup({ factsText: JSON.stringify(facts()) }), MODEL_DIR: path.join(dir, "verdict") });
+  assert.equal(final.result, "green");
 });
 
 // ---- the workflow file ----
@@ -457,6 +703,43 @@ test("workflow: only values that the script validates reach env, and the fork gu
     assert.match(job(id), /github\.ref == 'refs\/heads\/main'/, id);
   }
   assert.match(job("model"), /needs\.gather\.result == 'success'/);
+});
+
+test("workflow: the trigger runs again on an edit, and only for pull requests whose base is main", () => {
+  const types = /pull_request_target:\n {4}types: \[([^\]]*)\]\n {4}branches: \[main\]\n/.exec(workflow);
+  assert.ok(types, "types and branches of pull_request_target");
+  assert.deepEqual(types[1].split(",").map((t) => t.trim()).sort(), ["edited", "opened", "ready_for_review", "reopened", "synchronize"]);
+  for (const id of ["gather", "outside-pr-rules"]) assert.match(job(id), /github\.event\.pull_request\.base\.ref == 'main'/, id);
+});
+
+test("workflow: a manual run has its own concurrency group", () => {
+  const group = /concurrency:\n {2}group: (.*)\n/.exec(workflow);
+  assert.ok(group);
+  assert.match(group[1], /github\.event_name/);
+  assert.match(group[1], /github\.event\.pull_request\.number \|\| inputs\.pull_request/);
+  assert.match(workflow, /cancel-in-progress: true/);
+});
+
+test("workflow: only the structured_output part leaves the model job, in a step with no Claude token", () => {
+  const model = job("model");
+  const extract = stepText(model, "Keep only the structured output");
+  assert.match(extract, /extract\.mjs/);
+  assert.doesNotMatch(extract, /CLAUDE_CODE_OAUTH_TOKEN|secrets\./);
+  assert.match(extract, /RAW_FILE: \$\{\{ runner\.temp \}\}\/outside-pr-rules\/raw\/model-output\.json/);
+  assert.match(extract, /OUT_FILE: \$\{\{ runner\.temp \}\}\/outside-pr-rules\/out\/model-output\.json/);
+  // the upload takes the extracted file only, never the raw one
+  const upload = stepText(model, "Keep the model answer");
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/outside-pr-rules\/out\/model-output\.json\n/);
+  assert.match(upload, /if-no-files-found: error/);
+  const uploadPaths = [...model.matchAll(/upload-artifact@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+name: \S+\n\s+path: (.+)\n/g)].map((m) => m[1]);
+  assert.deepEqual(uploadPaths, ["${{ runner.temp }}/outside-pr-rules/out/model-output.json"]);
+  // the token step writes the whole output to a file: no step of the job prints, copies or traces it
+  const ask = stepText(model, "Ask Haiku");
+  assert.match(ask, /> "\$raw\/model-output\.json" 2> "\$raw\/stderr\.txt"/);
+  assert.doesNotMatch(model, /set -x|xtrace|--verbose|--debug|tee |cat "\$raw|cat "\$file|\$raw\/model-output\.json" \|/);
+  assert.doesNotMatch(model, /outside-pr-rules\/out\/[^\n]*claude|\$out\/model-output/);
+  // the last job reads the extracted part only
+  assert.match(job("outside-pr-rules"), /name: verdict/);
 });
 
 test("workflow: the job names, no job named ci, and one job per concern", () => {

@@ -2,8 +2,10 @@ name: outside-pr-rules
 # Checks each pull request from a fork against the contribution rules (CONTRIBUTING.md) and posts one comment.
 #
 # THIS WORKFLOW RUNS WITH A SECRET ON TEXT FROM OUTSIDERS. Read this before you change it.
-#  * Trigger: pull_request_target. The workflow file and every script come from the default branch. GitHub does not hold
-#    these runs for the owner's approval, so every push from any fork starts a run: the limits in rules.mjs bound the cost.
+#  * Trigger: pull_request_target, for pull requests whose base is main only. The workflow file and every script come from the
+#    base branch. A copy of this file on an older branch would run with the secret, so the base is limited to main here, in the
+#    job conditions, and again in gather.mjs from the API answer. GitHub does not hold these runs for the owner's approval, so
+#    every push or edit from any fork starts a run: the limits in rules.mjs bound the cost.
 #  * No job checks out, builds, installs or runs the pull request. It is read through the GitHub API only. Every checkout is
 #    the base branch (github.sha) with persist-credentials false.
 #  * Three jobs, each with the least permission:
@@ -11,6 +13,8 @@ name: outside-pr-rules
 #      model                        asks Claude Haiku, with no tools and no GitHub token. The only job with the Claude token.
 #      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it.
 #                                   Has the write token, no Claude token. THIS JOB NAME IS THE CHECK THAT A CONTRIBUTOR READS.
+#  * Only the `structured_output` part of the model output leaves the model job (extract.mjs, a step with no Claude token). The
+#    whole output can hold account data, and an artifact of a public repository can be downloaded. No step prints the whole output.
 #  * The model answer is hostile input to the last job. The last job reads the facts only from the gather job's artifact; the
 #    model job never uploads an artifact with that name.
 #  * Never put a ${{ }} text value from the event in a run: script. Pass it through env and validate it in the script.
@@ -19,7 +23,9 @@ name: outside-pr-rules
 #  * Do not name any job `ci`: that is the name of the required check of ci.yml.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # edited: a change of the title, the description or the base branch runs the check again.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+    branches: [main]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -38,8 +44,9 @@ on:
         default: false
 
 concurrency:
-  # One group per pull request: a newer push cancels the older run.
-  group: outside-pr-rules-${{ github.event.pull_request.number || inputs.pull_request }}
+  # One group per pull request: a newer push cancels the older run. A manual run has its own group, so that it cannot cancel
+  # the run of a real event for the same pull request.
+  group: outside-pr-rules-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pull_request }}
   cancel-in-progress: true
 
 permissions: {}
@@ -47,9 +54,9 @@ permissions: {}
 jobs:
   gather:
     name: outside-pr-rules (gather)
-    # Pull request events: only pull requests from a fork. Manual runs: only from main. The script checks the fork again
-    # from the API answer.
-    if: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    # Pull request events: only pull requests from a fork to main. Manual runs: only from main. The script checks the fork and
+    # the base branch again from the API answer (a manual run refuses a pull request whose base is not main).
+    if: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository && github.event.pull_request.base.ref == 'main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -112,6 +119,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+        with:
+          version: 2026.12.3
+          install_args: node
+          cache: false
       - name: Download the prompt
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -138,14 +150,16 @@ jobs:
         run: |
           set -euo pipefail
           rules="$GITHUB_WORKSPACE/.github/scripts/outside-pr-rules"
-          out="$RUNNER_TEMP/outside-pr-rules/out"
-          mkdir -p "$out"
+          raw="$RUNNER_TEMP/outside-pr-rules/raw"
+          mkdir -p "$raw"
           work="$(mktemp -d)"
           home="$(mktemp -d)"
           cd "$work" # empty: no CLAUDE.md, .claude/ or .mcp.json can be found
           # env -i: the command sees only what is listed here, so no other variable of the runner reaches it.
           # --tools "" and --disallowedTools "*": no tool at all. --strict-mcp-config with no --mcp-config: no MCP server.
           # --restricted: ignores user, project and local settings. The prompt arrives on stdin, never on the command line.
+          # The whole output goes to a file that is never uploaded and never printed. The error output goes to a file too.
+          status=0
           env -i PATH="$PATH" HOME="$home" TMPDIR="$work" \
             CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
             DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
@@ -161,18 +175,22 @@ jobs:
               --output-format json \
               --json-schema "$(cat "$rules/verdict.schema.json")" \
               --max-budget-usd 0.50 \
-              < "$RUNNER_TEMP/outside-pr-rules/in/prompt.txt" > "$out/model-output.json"
-      - name: Check the size of the answer
-        run: |
-          set -euo pipefail
-          file="$RUNNER_TEMP/outside-pr-rules/out/model-output.json"
-          size="$(wc -c < "$file")"
-          if [ "$size" -gt 65536 ]; then
-            echo "The model output is $size bytes: more than the limit."
+              < "$RUNNER_TEMP/outside-pr-rules/in/prompt.txt" > "$raw/model-output.json" 2> "$raw/stderr.txt" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "The model command ended with status $status. The first bytes of its error output follow."
+            head -c 400 "$raw/stderr.txt" | tr -c '[:print:]\n' '?'
+            echo
             exit 1
           fi
-      # Only the raw model output leaves this job, under the name `verdict`. This job never uploads `facts`.
-      - name: Keep the model output
+      # No Claude token in this step. The raw output is hostile JSON: the script parses it and never evaluates it, and it prints
+      # only numbers (cost, usage) and whether structured_output is present. A missing part fails the step.
+      - name: Keep only the structured output
+        env:
+          RAW_FILE: ${{ runner.temp }}/outside-pr-rules/raw/model-output.json
+          OUT_FILE: ${{ runner.temp }}/outside-pr-rules/out/model-output.json
+        run: node .github/scripts/outside-pr-rules/extract.mjs
+      # Only the `structured_output` part leaves this job, under the name `verdict`. This job never uploads `facts`.
+      - name: Keep the model answer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verdict
@@ -184,7 +202,7 @@ jobs:
     # THE CHECK A CONTRIBUTOR READS. Keep the name.
     name: outside-pr-rules
     needs: [gather, model]
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository && github.event.pull_request.base.ref == 'main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

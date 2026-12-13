@@ -16,7 +16,8 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (res.status === 404) return { status: 404, json: null };
+    // 404: no such thing. 410: it was deleted (an issue can be). Both mean "does not exist". Any other answer is an error.
+    if (res.status === 404 || res.status === 410) return { status: res.status, json: null };
     if (!res.ok) throw new Error(`GitHub API ${method} ${path.split("?")[0]} answered ${res.status}`);
     return { status: res.status, json: await res.json() };
   }

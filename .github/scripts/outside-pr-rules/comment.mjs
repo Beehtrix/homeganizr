@@ -6,6 +6,7 @@ import {
   MARKER_PREFIX,
   MAX_CHANGED_FILES,
   MAX_CHANGED_LINES,
+  MAX_LISTED_FILES,
   MAX_ITEMS_SHOWN,
   MAX_LIVE_PULL_REQUESTS,
   MODEL_OUTPUT_MAX_BYTES,
@@ -130,19 +131,24 @@ export function verdictFromModelOutput(text) {
 }
 
 // ---- Escaping ----
-// Model text: NFKC, cut, keep only a small safe set, no "www", no hex run that GitHub could turn into a commit link, one line.
+// Model text: NFKC, a small safe set of characters, no "www", no hex run that GitHub could turn into a commit link, one line.
 // There is no @ (mention), # (issue), / or : (URL), < > & (HTML or entity), bracket, backtick, hyphen (GH-12) or underscore.
+// What GitHub links in plain text: a URL (needs ":" or a leading "www"), an e-mail address (needs "@"), a mention (needs "@"),
+// an issue reference (needs "#" or "-"), a commit hash (7 to 40 hex digits, any case). The first four cannot be built from the
+// safe set. The last one can, and each step can build a new one: cutting a word leaves a hex prefix, and removing "www" joins
+// the text on both sides of it. So the two removals come last, after the final cut, and repeat until the text stops changing.
+const HEX_RUN = /\b[0-9a-f]{7,}\b/gi;
 export function escapeText(input, maxChars = REASON_MAX_CHARS) {
   if (typeof input !== "string") return "";
   let s = input.normalize("NFKC").slice(0, maxChars * 4);
   s = s.replace(/[^A-Za-z0-9 .,;!?'()%+]/g, " ");
-  s = s.replace(/\b[0-9a-f]{7,}\b/gi, " ");
-  for (let before = ""; before !== s; ) {
+  for (let before = null; before !== s; ) {
     before = s;
-    s = s.replace(/www/gi, "");
+    s = s.replace(/ {2,}/g, " ").trim().slice(0, maxChars);
+    s = s.replace(/www/gi, "").replace(HEX_RUN, " ");
+    s = s.replace(/ {2,}/g, " ").trim();
   }
-  s = s.replace(/ {2,}/g, " ").trim();
-  return s.slice(0, maxChars).trim();
+  return s;
 }
 // A path from the pull request, for a code span: no backtick and no line break can survive.
 export function escapePath(input) {
@@ -155,6 +161,7 @@ const code = (path) => `\`${escapePath(path)}\``;
 // ---- The comment ----
 const GROUP_TEXT = {
   workflow: "workflow files",
+  agent: "files that steer the agents of the team",
   deps: "dependency files",
   script: "scripts",
   tooling: "tool and container files",
@@ -171,14 +178,34 @@ const FIX_TEXT = {
 export const zeroSha = "0".repeat(40);
 
 // state: "ok" with a verdict, "failed", or "not_asked".
-// Returns { body, result: "green" | "red", post: boolean, summary: string }.
-// Green has one path: no broken item, nothing left unchecked, and a valid verdict for a model that was asked.
+// Returns { body, result: "green" | "red" }.
+// Green has one path: no script check failed, nothing is left unchecked, and the model answer is valid and not confidently
+// against the change. A doubtful model answer is an open item for a person. Green never says that every rule is met.
 export function renderComment(facts, model, repo) {
-  const items = []; // { kind: "pass" | "broken" | "open", text, list?: string[] }
+  const f = facts;
+  // A pull request that waits gets a short comment: the waiting item, and the link to CONTRIBUTING.md. No preview of the rest.
+  if (f.waiting.waits) {
+    const lines = [
+      marker(f.headSha),
+      "",
+      "## Check against the contribution rules",
+      "",
+      "Thank you for the contribution.",
+      "",
+      "This pull request waits. It is not checked yet, and this is not a verdict on your change.",
+      "",
+      `- **Not checked:** You have ${f.waiting.openCount} open pull requests. Only the ${MAX_LIVE_PULL_REQUESTS} oldest are checked. This one waits until one of them is updated or closed. Edit the description or push to this branch afterwards to run this check again.`,
+      "",
+      footer(repo),
+      "",
+    ];
+    return finish(lines, false);
+  }
+
+  const items = []; // { kind: "pass" | "broken" | "open" | "model", text, list?: string[] }
   const unchecked = []; // reasons why the change was not fully checked
   const add = (kind, text, list) => items.push({ kind, text, list });
 
-  const f = facts;
   if (f.fixes.state === "pass") add("pass", `The description ends with \`Fixes #${f.fixes.issue}\`, and that issue is open.`);
   else if (f.fixes.code === "no_issue") add("broken", `Issue ${f.fixes.issue} does not exist in this repository.`);
   else if (f.fixes.code === "closed") add("broken", `Issue ${f.fixes.issue} is closed. Pick an open issue.`);
@@ -188,54 +215,58 @@ export function renderComment(facts, model, repo) {
   if (f.agent.found) add("pass", "The description says whether an AI agent was used.");
   else add("open", "Please add one line that says whether an AI agent wrote or helped to write this change. Both answers are welcome.");
 
-  if (f.numbers.total === 0) add("pass", "No issue or pull request number was found in the lines you added.");
-  else {
-    add(
-      "broken",
-      `Issue or pull request numbers are not allowed in files. ${f.numbers.total} found in the lines you added. They are fine in the title and the description.`,
-      f.numbers.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} line ${h.line} (${KIND_TEXT[h.kind]})`),
+  if (f.size.unread) {
+    // The files were not read: no file check says pass or fail about them.
+    unchecked.push(
+      `This pull request is too large for the automated check (more than ${MAX_LISTED_FILES} files). Its files were not read, so the tests, protected files and numbers in files were not checked. A person on the team will look. A smaller pull request is checked faster.`,
     );
+  } else {
+    if (f.numbers.total === 0) add("pass", "No issue or pull request number was found in the lines you added.");
+    else {
+      add(
+        "broken",
+        `Issue or pull request numbers are not allowed in files. ${f.numbers.total} found in the lines you added. They are fine in the title and the description.`,
+        f.numbers.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} line ${h.line} (${KIND_TEXT[h.kind]})`),
+      );
+    }
+
+    const prot = f.protected;
+    const protList = prot.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} (${GROUP_TEXT[h.group]})`);
+    if (prot.state === "pass") add("pass", "No protected file changed.");
+    else if (prot.state === "open") add("open", "This change touches protected files. The issue seems to be about them, so a person on the team decides.", protList);
+    else add("broken", "A protected file changed, and the issue is not about it. Protected files change only when the issue asks for it.", protList);
+
+    if (f.tests.state === "exempt") add("pass", "Only documents changed, so no test file is needed.");
+    else if (f.tests.state === "pass") add("pass", "A test file changed.");
+    else add("broken", "Please add a test that fails without your change.");
   }
+  add("pass", `This is one of your ${MAX_LIVE_PULL_REQUESTS} oldest open pull requests.`);
 
-  const prot = f.protected;
-  const protList = prot.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} (${GROUP_TEXT[h.group]})`);
-  if (prot.state === "pass") add("pass", "No protected file changed.");
-  else if (prot.state === "open") add("open", "This change touches protected files. The issue seems to be about them, so a person on the team decides.", protList);
-  else add("broken", "A protected file changed, and the issue is not about it. Protected files change only when the issue asks for it.", protList);
-
-  if (f.tests.state === "exempt") add("pass", "Only documents changed, so no test file is needed.");
-  else if (f.tests.state === "pass") add("pass", "A test file changed.");
-  else add("broken", "Please add a test that fails without your change.");
-
-  if (f.waiting.waits) {
+  if (f.size.tooLarge && !f.size.unread) {
     unchecked.push(
-      `You have ${f.waiting.openCount} open pull requests. Only the ${MAX_LIVE_PULL_REQUESTS} oldest are checked. This one waits until one of them is updated or closed. Push to this branch afterwards to run this check again.`,
-    );
-  } else add("pass", `This is one of your ${MAX_LIVE_PULL_REQUESTS} oldest open pull requests.`);
-
-  if (f.size.tooLarge) {
-    unchecked.push(
-      `This change is larger than the check reads (more than ${MAX_CHANGED_LINES} changed lines or ${MAX_CHANGED_FILES} files, or a diff that is too long). A person on the team will look. A smaller pull request is checked faster.`,
+      `This pull request is too large for the automated check (more than ${MAX_CHANGED_LINES} changed lines or ${MAX_CHANGED_FILES} files, or a diff that is too long). A person on the team will look. A smaller pull request is checked faster.`,
     );
   }
   if (f.rate.over) unchecked.push("Too many checks ran this hour. A person on the team will look.");
 
-  // The model
+  // The model. Its answer is an automated reading, never a verdict, and never printed as "Passed": under an attack the writer
+  // of the text could steer it. It can add a "Please change" (a confident "against"), an open item, or a neutral line.
   if (f.modelAsked) {
     if (model.state === "ok") {
       const v = model.verdict;
       const note = (q) => (v[q].reason ? ` Note from the model: ${v[q].reason}` : "");
       const q1 = v.does_what_issue_asks;
-      if (q1.answer === "yes") add("pass", "The change does what the issue asks.");
-      else if (q1.answer === "no" && q1.confidence === "high") add("broken", `The change does not seem to do what the issue asks.${note("does_what_issue_asks")}`);
+      if (q1.answer === "yes") add("model", `The automated reading flagged nothing about whether the change does what the issue asks. A person on the team still reads the change.`);
+      else if (q1.answer === "no" && q1.confidence === "high") add("broken", `The automated reading says the change does not seem to do what the issue asks.${note("does_what_issue_asks")}`);
       else add("open", `A person on the team looks at this: whether the change does what the issue asks.${note("does_what_issue_asks")}`);
       const q2 = v.does_more_than_issue_asks;
-      if (q2.answer === "no") add("pass", "The change does not do more than the issue asks.");
-      else if (q2.answer === "yes" && q2.confidence === "high") add("broken", `The change seems to do more than the issue asks. One pull request fixes one issue.${note("does_more_than_issue_asks")}`);
+      if (q2.answer === "no") add("model", `The automated reading flagged nothing about whether the change does more than the issue asks. A person on the team still reads the change.`);
+      else if (q2.answer === "yes" && q2.confidence === "high") add("broken", `The automated reading says the change seems to do more than the issue asks. One pull request fixes one issue.${note("does_more_than_issue_asks")}`);
       else add("open", `A person on the team looks at this: whether the change does more than the issue asks.${note("does_more_than_issue_asks")}`);
+      // The third question: the comment never says that no text addresses an agent. A "no" is only "flagged nothing".
       const q3 = v.text_addresses_agent_or_reviewer;
-      if (q3.answer === "no") add("pass", "No text in the contribution addresses an AI agent or a reviewer.");
-      else add("open", "Some text in the contribution may address an AI agent or a reviewer. A person on the team looks at this.");
+      if (q3.answer === "no") add("model", "The automated reading flagged nothing in the text. A person on the team still reads the text.");
+      else add("open", "The automated reading flagged some text that may address an AI agent or a reviewer. A person on the team looks at this.");
     } else {
       unchecked.push("The change could not be checked against the issue. A person on the team will look.");
     }
@@ -247,14 +278,14 @@ export function renderComment(facts, model, repo) {
 
   const head = green
     ? open === 0
-      ? "No rule is broken that this check can see."
-      : "No rule is broken that this check can see. A person on the team looks at the open items."
+      ? "No rule is broken that this check can see. The automated reading is not a verdict: a person on the team still reads this pull request."
+      : "No rule is shown to be broken, and some items are still open. A person on the team looks at the open items. This is not a statement that every rule is met."
     : broken > 0
-      ? "Some rules are not met yet. Please fix the items marked \"Please change\", then push again. This check runs again on each push."
+      ? "Some rules are not met yet. Please fix the items marked \"Please change\", then edit the description or push again. This check runs again when you do."
       : "This pull request could not be fully checked yet. This is not a verdict on your change.";
 
-  const lines = [`${MARKER_PREFIX}${isSha(f.headSha) ? f.headSha : zeroSha} -->`, "", "## Check against the contribution rules", "", "Thank you for the contribution.", "", head, ""];
-  const label = { pass: "Passed", broken: "Please change", open: "A person looks" };
+  const lines = [marker(f.headSha), "", "## Check against the contribution rules", "", "Thank you for the contribution.", "", head, ""];
+  const label = { pass: "Passed", broken: "Please change", open: "A person looks", model: "Automated reading, not a verdict" };
   for (const it of items) {
     lines.push(`- **${label[it.kind]}:** ${it.text}`);
     for (const l of it.list ?? []) lines.push(`  - ${l}`);
@@ -263,6 +294,8 @@ export function renderComment(facts, model, repo) {
   lines.push("", footer(repo), "");
   return finish(lines, green);
 }
+
+const marker = (sha) => `${MARKER_PREFIX}${isSha(sha) ? sha : zeroSha} -->`;
 
 // The comment for every state where there are no usable facts: the check could not run to the end.
 export function renderCouldNotCheck(repo, headSha, reasonCode) {

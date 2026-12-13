@@ -1,6 +1,7 @@
 // Turns what the GitHub API said about a pull request into the facts for the last job and the prompt for the model.
 // Pure: no network, no file access. The pull request is only read as data.
 import {
+  BASE_BRANCH,
   COMMIT_MESSAGE_CHARS,
   ISSUE_BODY_CHARS,
   MAX_COMMITS_READ,
@@ -33,6 +34,7 @@ export function analyze(input, nonce) {
   if (!isRepo(repo)) throw new Error("repository name");
   if (pr.state !== "open") return { facts: { version: 1, stop: "not_open", number: pr.number }, prompt: null };
   if (!isFork(pr, repo)) return { facts: { version: 1, stop: "not_fork", number: pr.number }, prompt: null };
+  if (pr.base?.ref !== BASE_BRANCH) return { facts: { version: 1, stop: "wrong_base", number: pr.number }, prompt: null };
 
   const author = pr?.user?.login;
   if (!isLogin(author)) throw new Error("author login has an unexpected shape");
@@ -44,10 +46,11 @@ export function analyze(input, nonce) {
   const size = checkSize(files, pr.changed_files);
   const rate = checkRate(input.runs.author, input.runs.repo);
   const waiting = waitingRule(input.openPulls, pr.number);
-  const numbers = findNumbers(files);
-  const protectedPaths = checkProtected(files, issueText);
+  // A list of files that is not complete is not read at all: no file check may say pass or fail about files nobody read.
+  const numbers = size.unread ? { total: 0, hits: [] } : findNumbers(files);
+  const protectedPaths = size.unread ? { state: "unchecked", hits: [], total: 0 } : checkProtected(files, issueText);
   const fixes = checkFixes(parsed, input.issue);
-  const tests = checkTests(files);
+  const tests = size.unread ? { state: "unchecked" } : checkTests(files);
 
   const anyFail = fixes.state === "fail" || numbers.total > 0 || protectedPaths.state === "fail" || tests.state === "fail";
   const withinCost = !size.tooLarge && !rate.over;

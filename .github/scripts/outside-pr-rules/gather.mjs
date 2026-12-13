@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { analyze } from "./analyze.mjs";
 import { makeApi } from "./github.mjs";
 import {
+  BASE_BRANCH,
   MAX_COMMITS_READ,
   MAX_LISTED_FILES,
   WORKFLOW_FILE,
@@ -26,7 +27,11 @@ export async function readPullRequest(api, repo, number, mode) {
   const pr = await api.get(`${base}/pulls/${number}`);
   if (!pr) throw new Error("the pull request does not exist");
   // The fork check is made here too, from the API answer, not only in the workflow condition.
-  if (pr.state !== "open" || pr.base?.repo?.full_name?.toLowerCase() !== repo.toLowerCase() || !isFork(pr, repo)) return { pr, stop: true };
+  // Only a pull request that is open, from a fork, and aimed at the base branch is checked. A copy of this workflow on an older
+  // branch must never run with the secret, so the base branch is checked here too, from the API answer.
+  if (pr.state !== "open") return { pr, stop: "not_open" };
+  if (pr.base?.repo?.full_name?.toLowerCase() !== repo.toLowerCase() || !isFork(pr, repo)) return { pr, stop: "not_fork" };
+  if (pr.base?.ref !== BASE_BRANCH) return { pr, stop: "wrong_base" };
   const author = pr.user?.login;
   if (!isLogin(author)) throw new Error("author login has an unexpected shape");
 
@@ -57,7 +62,7 @@ export async function readPullRequest(api, repo, number, mode) {
 
   return {
     pr,
-    stop: false,
+    stop: null,
     input: {
       repo,
       mode,
@@ -85,7 +90,7 @@ async function main() {
   let facts;
   let prompt = null;
   if (read.stop) {
-    facts = { version: 1, stop: read.pr.state === "open" ? "not_fork" : "not_open", number };
+    facts = { version: 1, stop: read.stop, number };
   } else {
     ({ facts, prompt } = analyze(read.input, crypto.randomBytes(16).toString("hex")));
   }

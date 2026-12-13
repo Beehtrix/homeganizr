@@ -43,11 +43,13 @@ export function evaluate(env) {
         return couldNot("facts");
       }
     }
-    if (facts?.stop) return red("This is not a pull request from a fork, or it is not open. Nothing is checked.", false);
+    if (facts?.stop) return red("This is not an open pull request from a fork to the main branch. Nothing is checked.", false);
     if (env.GATHER_RESULT !== "success") return couldNot("gather");
     if (facts === null) return couldNot("facts");
     // Facts and settings must agree: the facts come from another job.
     if (facts.number !== number || facts.repo !== repo || facts.dryRun !== mode.dryRun || facts.askModelAnyway !== mode.askAnyway) return couldNot("facts");
+    // A pull request event names its head commit: facts of another commit (an older attempt of this run) are not trusted.
+    if (env.EVENT_NAME === "pull_request_target" && facts.headSha !== headSha) return couldNot("facts");
 
     let model = { state: "not_asked" };
     if (facts.modelAsked) {

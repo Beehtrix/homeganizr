@@ -6,6 +6,7 @@ import { analyze, buildPrompt } from "./analyze.mjs";
 import {
   MAX_CHANGED_FILES,
   MAX_CHANGED_LINES,
+  MAX_LISTED_FILES,
   MAX_DIFF_CHARS,
   MAX_RUNS_PER_AUTHOR_PER_HOUR,
   MAX_RUNS_PER_REPO_PER_HOUR,
@@ -133,6 +134,50 @@ test("numbers: not found in clean lines, removed lines, context, locks and gener
   assert.equal(findNumbers(clean).total, 0);
 });
 
+test("numbers: a hex colour in a style declaration is not a number, in any kind of style file", () => {
+  const colours = [
+    ["web/x.css", "+  --bg: #000;"],
+    ["web/x.css", "+  --surface: #111111;"],
+    ["web/x.css", "+.x{ outline: 1px solid #222; }"],
+    ["web/x.css", "+  box-shadow: 0 0 4px #0f08, 0 0 8px #ff00ff;"],
+    ["web/x.scss", "+$bg: #123;"],
+    ["web/x.css", "+  --a: #1234; --b: #12345678;"],
+    ["web/x.css", "+  color: #123; /* the accent */"],
+    ["web/x.tsx", '+const style = { color: "#123" };'],
+    ["web/x.tsx", "+<rect fill='#123456' stroke=\"#fff\" />"],
+    ["web/x.svg", '+<stop stop-color="#000" offset="0" />'],
+    ["web/x.html", '+<meta name="theme-color" color="#000">'],
+  ];
+  for (const [filename, line] of colours) assert.equal(findNumbers([{ filename, patch: patch(line) }]).total, 0, line);
+});
+
+test("numbers: prose, comments and a number that looks like a colour stay strict in style files", () => {
+  const strict = [
+    ["web/x.css", "+/* see #123 */"],
+    ["web/x.css", "+  color: red; /* fixes #123 */"],
+    ["web/x.css", "+ * see #123 for the reason"],
+    ["web/x.css", "+  --bg: #000; /* issue #456 */"],
+    ["web/x.css", "+  --x: #12;"],
+    ["web/x.css", "+  --x: #12345;"],
+    ["web/x.css", "+  --x: #1234567;"],
+    ["web/x.scss", "+// todo: #123"],
+    ["web/x.tsx", "+// color: see #123"],
+    ["web/x.tsx", "+// fix: #123"],
+    ["web/x.html", "+<p>Note: see #123</p>"],
+    ["web/x.html", "+<!-- color #123 -->"],
+    ["web/x.tsx", '+const s = "see #123";'],
+    ["backend/a.go", "+color := \"#000\""],
+    ["README.md", "+--bg: #000;"],
+    ["web/x.css", "+  --bg: #000; see #123"],
+  ];
+  for (const [filename, line] of strict) assert.equal(findNumbers([{ filename, patch: patch(line) }]).total, 1, `${filename} ${line}`);
+});
+
+test("numbers: a GitHub link in a document or a script counts (the url kind outside the docs folder)", () => {
+  const r = findNumbers([{ filename: "scripts/a.mjs", patch: patch('+const u = "https://github.com/o/r/pull/9";') }]);
+  assert.deepEqual(r.hits.map((h) => [h.path, h.kind]), [["scripts/a.mjs", "url"]]);
+});
+
 test("numbers: the colour exemption does not hide a number in a go file", () => {
   assert.equal(findNumbers([{ filename: "a.go", patch: patch("+// border color, see #123") }]).total, 1);
 });
@@ -150,6 +195,20 @@ test("protected paths", () => {
     ["backend/go.sum", "deps"],
     ["mise.lock", "deps"],
     ["mise.toml", "tooling"],
+    [".mise.toml", "tooling"],
+    ["mise.local.toml", "tooling"],
+    ["web/mise.toml", "tooling"],
+    ["backend/.mise.toml", "tooling"],
+    ["web/mise.dev.toml", "tooling"],
+    [".mise/config.toml", "tooling"],
+    ["web/.config/mise/config.toml", "tooling"],
+    [".claude/settings.json", "agent"],
+    [".claude/skills/x/SKILL.md", "agent"],
+    ["web/.claude/agents/a.md", "agent"],
+    ["AGENTS.md", "agent"],
+    ["web/AGENTS.md", "agent"],
+    ["CLAUDE.md", "agent"],
+    ["backend/claude.md", "agent"],
     ["compose.yaml", "tooling"],
     ["ops/postgres/roles.sql", "tooling"],
     ["backend/Dockerfile.dev", "tooling"],
@@ -160,10 +219,20 @@ test("protected paths", () => {
     assert.equal(r.state, "fail", path);
     assert.equal(r.hits[0].group, group, path);
   }
+  // names that only look like them are not protected
+  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml"]) {
+    assert.equal(checkProtected(f(name), "").state, "pass", name);
+  }
   // generated files are allowed when the contract changed in the same pull request
   assert.equal(checkProtected(f("backend/x_gen.go", "api/openapi.yaml"), "").state, "pass");
   // a renamed file counts under its old name too
   assert.equal(checkProtected([{ filename: "docs/x.md", previous_filename: ".github/workflows/ci.yml" }], "").state, "fail");
+});
+
+test("protected paths: a keyword in the issue opens the agent and tool groups, too", () => {
+  assert.equal(checkProtected([{ filename: "AGENTS.md" }], "Update the agent instructions").state, "open");
+  assert.equal(checkProtected([{ filename: "AGENTS.md" }], "Add a button").state, "fail");
+  assert.equal(checkProtected([{ filename: "web/mise.toml" }], "Bump the mise tooling").state, "open");
 });
 
 test("protected paths: a keyword in the issue makes the item open for a person, never green", () => {
@@ -200,6 +269,10 @@ test("waiting: the two oldest open pull requests are live, the others wait", () 
   assert.equal(waitingRule(open, 30).waits, true);
   assert.equal(waitingRule(open, 40).waits, true);
   assert.equal(waitingRule(open, 40).openCount, 4);
+  // a draft pull request counts as open: it takes one of the two places
+  const withDraft = [{ number: 1, created_at: "2026-01-01T00:00:00Z", draft: true }, { number: 2, created_at: "2026-01-02T00:00:00Z" }, { number: 3, created_at: "2026-01-03T00:00:00Z" }];
+  assert.equal(waitingRule(withDraft, 1).waits, false);
+  assert.equal(waitingRule(withDraft, 3).waits, true);
   assert.equal(waitingRule(open.slice(1, 3), 99).waits, true, "a pull request missing from the list counts as the newest");
   assert.equal(waitingRule([{ number: 5, created_at: "2026-01-01T00:00:00Z" }], 5).waits, false);
 });
@@ -218,6 +291,9 @@ test("size limit: lines, files and characters of diff", () => {
   assert.equal(checkSize([big(1, { patch: undefined })], 1).tooLarge, true, "a diff that GitHub left out cannot be read");
   assert.equal(checkSize([{ filename: "i.png", additions: 0, deletions: 0, changes: 0 }], 1).tooLarge, false, "a binary file without changes is fine");
   assert.equal(checkSize([], 301).tooLarge, true, "more files than the check lists");
+  assert.equal(checkSize([], 301).unread, true, "the files were not read");
+  assert.equal(checkSize([], MAX_LISTED_FILES).unread, false);
+  assert.equal(checkSize([big(1, { additions: MAX_CHANGED_LINES + 1 })], 1).unread, false, "large but read");
   // lock files and generated files do not count
   const locks = [
     { filename: "web/package-lock.json", additions: 5000, deletions: 0, changes: 5000 },
@@ -254,7 +330,7 @@ const validFacts = () => ({
   dryRun: false,
   askModelAnyway: false,
   modelAsked: true,
-  size: { lines: 1, files: 1, chars: 1, tooLarge: false },
+  size: { lines: 1, files: 1, chars: 1, tooLarge: false, unread: false },
   rate: { authorRuns: 1, repoRuns: 1, over: false },
   waiting: { openCount: 1, waits: false },
   fixes: { state: "pass", code: "ok", issue: 7 },
@@ -287,6 +363,11 @@ test("facts validation: strict shape, and extra fields do not survive", () => {
   assert.throws(() => validateFacts([]));
   assert.deepEqual(validateFacts({ version: 1, stop: "not_fork", number: 5, junk: 1 }), { version: 1, stop: "not_fork", number: 5 });
   assert.throws(() => validateFacts({ version: 1, stop: "elsewhere", number: 5 }));
+  assert.deepEqual(validateFacts({ version: 1, stop: "wrong_base", number: 5 }), { version: 1, stop: "wrong_base", number: 5 });
+  bad((f) => (f.size.unread = "no"));
+  bad((f) => delete f.size.unread);
+  validateFacts({ ...validFacts(), tests: { state: "unchecked" }, protected: { state: "unchecked", total: 0, hits: [] } });
+  validateFacts({ ...validFacts(), protected: { state: "fail", total: 1, hits: [{ path: "AGENTS.md", group: "agent", issueMatch: false }] } });
 });
 
 // ---- analyze: the facts and the model decision ----
@@ -300,6 +381,7 @@ const goodInput = (over = {}) => ({
     body: "No agent was used.\n\nFixes #7",
     user: { login: "someone" },
     head: { sha: SHA, repo: { full_name: "someone/repo" } },
+    base: { ref: "main" },
     changed_files: 2,
   },
   files: [
@@ -347,6 +429,23 @@ test("analyze: ask_model_anyway asks the model past a failing check or a waiting
   assert.equal(analyze(goodInput({ mode: anyway, pr: { ...goodInput().pr, number: 3 }, openPulls: three }), NONCE).facts.modelAsked, true);
   assert.equal(analyze(goodInput({ mode: anyway, pr: { ...goodInput().pr, changed_files: 400 } }), NONCE).facts.modelAsked, false);
   assert.equal(analyze(goodInput({ mode: anyway, runs: { author: 9, repo: 1 } }), NONCE).facts.modelAsked, false);
+});
+
+test("analyze: a pull request whose base is not main stops the check", () => {
+  for (const ref of ["old", "Main", undefined, ""]) {
+    assert.deepEqual(analyze(goodInput({ pr: { ...goodInput().pr, base: { ref } } }), NONCE).facts, { version: 1, stop: "wrong_base", number: 5 }, String(ref));
+  }
+  assert.equal(analyze(goodInput(), NONCE).facts.modelAsked, true);
+});
+
+test("analyze: with more than 300 files nothing is said about the files", () => {
+  const { facts, prompt } = analyze(goodInput({ files: [], pr: { ...goodInput().pr, changed_files: 400 }, mode: { dryRun: true, askAnyway: true } }), NONCE);
+  assert.equal(prompt, null);
+  assert.deepEqual([facts.size.tooLarge, facts.size.unread, facts.modelAsked], [true, true, false]);
+  assert.equal(facts.tests.state, "unchecked");
+  assert.deepEqual(facts.protected, { state: "unchecked", total: 0, hits: [] });
+  assert.deepEqual(facts.numbers, { total: 0, hits: [] });
+  assert.equal(facts.fixes.state, "pass", "the description is still checked");
 });
 
 test("analyze: not a fork and not open stop the check; a hostile login or head is refused", () => {
