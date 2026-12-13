@@ -113,7 +113,7 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 			left: func(t *testing.T, d tenancyDB) int {
 				return count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`)
 			},
-			policies: []string{"sessions_sweep_read ON sessions", "sessions_sweep_delete ON sessions"},
+			policies: []string{"sessions_sweep_read ON sessions", "sessions_sweep_lock ON sessions", "sessions_sweep_delete ON sessions"},
 		},
 		{
 			name: "expired pending confirmations",
