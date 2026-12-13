@@ -266,7 +266,7 @@ type failingRateLimits struct {
 	hits int
 }
 
-func (r *failingRateLimits) Hit(_ context.Context, _ []byte, now time.Time, _ time.Duration) (store.RateWindow, error) {
+func (r *failingRateLimits) Hit(_ context.Context, _ []byte, _ string, now time.Time, _ time.Duration) (store.RateWindow, error) {
 	r.hits++
 	if r.hits%2 == 0 {
 		return store.RateWindow{}, errors.New("connection lost")
@@ -274,7 +274,9 @@ func (r *failingRateLimits) Hit(_ context.Context, _ []byte, now time.Time, _ ti
 	return store.RateWindow{Start: now, Hits: 1, Created: true}, nil
 }
 
-func (r *failingRateLimits) Count(context.Context) (int64, error) { return 0, nil }
+func (r *failingRateLimits) CountByNamespace(context.Context) (map[string]int64, error) {
+	return map[string]int64{}, nil
+}
 
 // A failed use whose counting transaction fails adds nothing to the counter
 // table's ceiling: the row it created was rolled back.
@@ -288,7 +290,7 @@ func TestAFailedCountAddsNoRowToTheCeiling(t *testing.T) {
 		_, err := s.countFailure(context.Background(), limits, now)
 		require.Error(t, err)
 	}
-	full, err := accounts.ceiling.reached(context.Background(), tableRateLimits, now, accounts.countRows(tableRateLimits))
+	full, err := accounts.ceiling.reached(context.Background(), tableRateLimits, LimitAgentTokens, now, accounts.countRows(tableRateLimits))
 	require.NoError(t, err)
 	assert.False(t, full, "rolled-back rows are not counted")
 }

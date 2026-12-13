@@ -383,7 +383,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 			throttleKeyed{name: throttleEmail, key: throttleKey(throttleEmail, email), rule: throttleRule{threshold: s.cfg.EmailLimit, window: s.cfg.EmailWindow}},
 		)
 	}
-	full, err := s.ceiling.reached(ctx, tableThrottles, now, s.countRows(tableThrottles))
+	full, err := s.ceiling.reached(ctx, tableThrottles, noNamespace, now, s.countRows(tableThrottles))
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -419,7 +419,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 				var created bool
 				t, created, err = s.Throttles.Create(ctx, k.key)
 				if created {
-					s.ceiling.added(tableThrottles, 1)
+					s.ceiling.added(tableThrottles, noNamespace, 1)
 				}
 			}
 			if err != nil {
@@ -646,16 +646,18 @@ func (s *AccountService) peek(ctx context.Context, keys []throttleKeyed, now tim
 	return 0, missing, nil
 }
 
-// countRows counts a counter table's rows, for the ceiling.
-func (s *AccountService) countRows(table string) func(ctx context.Context) (int64, error) {
-	return func(ctx context.Context) (int64, error) {
-		var n int64
+// countRows counts a counter table's rows, by namespace, for the ceiling.
+func (s *AccountService) countRows(table string) func(ctx context.Context) (map[string]int64, error) {
+	return func(ctx context.Context) (map[string]int64, error) {
+		var n map[string]int64
 		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
 			var err error
 			if table == tableThrottles {
-				n, err = s.Throttles.Count(ctx)
+				var rows int64
+				rows, err = s.Throttles.Count(ctx)
+				n = map[string]int64{noNamespace: rows}
 			} else {
-				n, err = s.RateLimits.Count(ctx)
+				n, err = s.RateLimits.CountByNamespace(ctx)
 			}
 			return err
 		})

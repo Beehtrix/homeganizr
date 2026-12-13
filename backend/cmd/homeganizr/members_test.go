@@ -737,16 +737,17 @@ func TestInviteMailAtTheCounterCeiling(t *testing.T) {
 	first := inviteToken(t, s.mailbox.receive(t))
 
 	// The deployment-wide counter for Kim's address is gone (swept), and
-	// the table is full.
+	// the invites' rows in the table are at the ceiling (each flow of the
+	// table has the whole ceiling).
 	key := sha256.Sum256([]byte("homeganizr rate limit\x00invite_recipient\x00kim@example.com"))
 	tag, err := s.superuser.Exec(t.Context(), `DELETE FROM rate_limits WHERE key = $1`, key[:])
 	require.NoError(t, err)
 	require.EqualValues(t, 1, tag.RowsAffected())
-	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits)
-		SELECT sha256(convert_to('filler ' || i, 'UTF8')), $1, 1 FROM generate_series(1, $2::int) i`,
-		s.clock.Now(), 50-s.rows(t, "rate_limits"))
+	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits)
+		SELECT sha256(convert_to('filler ' || i, 'UTF8')), 'invites', $1, 1 FROM generate_series(1, $2::int) i`,
+		s.clock.Now(), 50-s.namespaceRows(t, "invites"))
 	require.NoError(t, err)
-	require.Equal(t, 50, s.rows(t, "rate_limits"))
+	require.Equal(t, 50, s.namespaceRows(t, "invites"))
 
 	s.clock.Advance(time.Minute)
 	again := ada.resend(t, inv.Id)

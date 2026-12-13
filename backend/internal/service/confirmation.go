@@ -150,7 +150,7 @@ func (s *Confirmations) Request(ctx context.Context, in NewHousehold) error {
 		return err
 	}
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, now, a.countRows(tableRateLimits))
+	full, err := a.ceiling.reached(ctx, tableRateLimits, limitRequestConfirmation, now, a.countRows(tableRateLimits))
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func (s *Confirmations) Request(ctx context.Context, in NewHousehold) error {
 	if err != nil || !delivery {
 		return err
 	}
-	a.ceiling.added(tableRateLimits, created)
+	a.ceiling.added(tableRateLimits, limitRequestConfirmation, created)
 	// The reservation guarantees this send fits. Only the password hash has
 	// reached storage, and delivery jobs carry no password at all. Hand off a
 	// committed job even if the request has since been canceled.
@@ -318,7 +318,7 @@ func networkLimits(namespace string, client Client, addressMax, networkMax int, 
 
 func (s *AccountService) checkLimits(ctx context.Context, limit string, limits []confirmationLimit) error {
 	now := s.now()
-	full, err := s.ceiling.reached(ctx, tableRateLimits, now, s.countRows(tableRateLimits))
+	full, err := s.ceiling.reached(ctx, tableRateLimits, limit, now, s.countRows(tableRateLimits))
 	if err != nil {
 		return err
 	}
@@ -340,7 +340,7 @@ func (s *AccountService) checkLimits(ctx context.Context, limit string, limits [
 	if err != nil {
 		return err
 	}
-	s.ceiling.added(tableRateLimits, created)
+	s.ceiling.added(tableRateLimits, limit, created)
 	if retry > 0 {
 		return &TooManyError{Limit: limit, RetryAfter: retry}
 	}
@@ -364,7 +364,7 @@ func (s *AccountService) hitLimit(ctx context.Context, scope string, limit confi
 			return 0, time.Time{}, &TooManyError{Limit: scope, RetryAfter: s.ceiling.retryAfter(now)}
 		}
 	} else {
-		w, err = s.RateLimits.Hit(ctx, limit.key, now, limit.window)
+		w, err = s.RateLimits.Hit(ctx, limit.key, scope, now, limit.window)
 		if err == nil && w.Created {
 			*created += 1
 		}

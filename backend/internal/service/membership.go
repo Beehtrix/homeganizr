@@ -404,7 +404,7 @@ var errMailRefused = errors.New("invite email refused by a limit")
 func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID, email string) (mailCount, error) {
 	a := s.accounts
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, now, a.countRows(tableRateLimits))
+	full, err := a.ceiling.reached(ctx, tableRateLimits, LimitInvites, now, a.countRows(tableRateLimits))
 	if err != nil {
 		return mailCount{}, err
 	}
@@ -452,7 +452,7 @@ func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID,
 	if err != nil {
 		return mailCount{}, err
 	}
-	a.ceiling.added(tableRateLimits, created)
+	a.ceiling.added(tableRateLimits, LimitInvites, created)
 	return count, nil
 }
 

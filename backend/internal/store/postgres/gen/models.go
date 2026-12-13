@@ -115,6 +115,7 @@ type RateLimit struct {
 	Key         []byte
 	WindowStart time.Time
 	Hits        int32
+	Namespace   string
 }
 
 type Room struct {

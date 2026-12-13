@@ -406,19 +406,19 @@ func TestRateLimitRepository(t *testing.T) {
 
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		for i := 1; i <= 3; i++ {
-			w, err := limits.Hit(ctx, key, at.Add(time.Duration(i)*time.Minute), time.Hour)
+			w, err := limits.Hit(ctx, key, "agent_tokens", at.Add(time.Duration(i)*time.Minute), time.Hour)
 			require.NoError(t, err)
 			assert.Equal(t, i, w.Hits)
 			assert.True(t, w.Start.Equal(at.Add(time.Minute)), "the window starts at the first hit")
 		}
-		w, err := limits.Hit(ctx, key, at.Add(61*time.Minute), time.Hour)
+		w, err := limits.Hit(ctx, key, "agent_tokens", at.Add(61*time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 1, w.Hits, "a new window")
 		assert.True(t, w.Start.Equal(at.Add(61*time.Minute)))
 
-		n, err := limits.Count(ctx)
+		n, err := limits.CountByNamespace(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), n)
+		assert.Equal(t, map[string]int64{"agent_tokens": 1}, n)
 
 		// HitExisting counts only for a key with a row.
 		w, err = limits.HitExisting(ctx, key, at.Add(62*time.Minute), time.Hour)
@@ -428,7 +428,7 @@ func TestRateLimitRepository(t *testing.T) {
 		missing := make([]byte, 32)
 		_, err = limits.HitExisting(ctx, missing, at, time.Hour)
 		require.ErrorIs(t, err, store.ErrNotFound)
-		w, err = limits.Hit(ctx, missing, at, time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", at, time.Hour)
 		require.NoError(t, err)
 		assert.True(t, w.Created, "Hit made the row")
 
@@ -436,23 +436,23 @@ func TestRateLimitRepository(t *testing.T) {
 		// never from a later window, nor below zero.
 		start := w.Start
 		require.NoError(t, limits.GiveBack(ctx, missing, start))
-		w, err = limits.Hit(ctx, missing, at.Add(time.Minute), time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", at.Add(time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 1, w.Hits, "the hit given back no longer counts")
 		require.NoError(t, limits.GiveBack(ctx, missing, start.Add(-time.Hour)))
 		unknown := make([]byte, 32)
 		unknown[0] = 7
 		require.NoError(t, limits.GiveBack(ctx, unknown, start))
-		w, err = limits.Hit(ctx, missing, at.Add(2*time.Minute), time.Hour)
+		w, err = limits.Hit(ctx, missing, "agent_tokens", at.Add(2*time.Minute), time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, 2, w.Hits, "another window's give-back takes nothing")
 		for range 3 {
 			require.NoError(t, limits.GiveBack(ctx, missing, start), "never below zero (the table refuses it)")
 		}
 
-		n, err = limits.DeleteStale(ctx, at.Add(3*time.Hour), 100)
+		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), 100)
 		require.NoError(t, err)
-		assert.Equal(t, int64(2), n)
+		assert.Equal(t, int64(2), gone)
 		return nil
 	}))
 
@@ -461,7 +461,7 @@ func TestRateLimitRepository(t *testing.T) {
 		for i := range 5 {
 			k := make([]byte, 32)
 			k[0], k[1] = 8, byte(i)
-			_, err := limits.Hit(ctx, k, at, time.Hour)
+			_, err := limits.Hit(ctx, k, "agent_tokens", at, time.Hour)
 			require.NoError(t, err)
 		}
 		n, err := limits.DeleteStale(ctx, at.Add(time.Second), 2)
@@ -470,6 +470,46 @@ func TestRateLimitRepository(t *testing.T) {
 		return nil
 	}))
 	assert.Equal(t, 3, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+}
+
+// A counter belongs to the namespace of the flow that made it, the count
+// groups by namespace in one query, rows made before namespaces existed are
+// under the empty one, and the application role cannot move a row.
+func TestRateLimitNamespaces(t *testing.T) {
+	d := newTenancyDB(t)
+	limits := NewRateLimitRepository()
+	key := func(a, b byte) []byte {
+		k := make([]byte, 32)
+		k[0], k[1] = a, b
+		return k
+	}
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, key(7, 0), at)
+	require.NoError(t, err)
+	var old string
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT namespace FROM rate_limits`).Scan(&old))
+	assert.Empty(t, old, "a row made without one is in none")
+
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		for i := range 3 {
+			_, err := limits.Hit(ctx, key(1, byte(i)), "agent_tokens", at, time.Hour)
+			require.NoError(t, err)
+		}
+		_, err := limits.Hit(ctx, key(2, 0), "invites", at, time.Hour)
+		require.NoError(t, err)
+		// A row keeps the namespace it was made under, whoever hits it next.
+		_, err = limits.Hit(ctx, key(2, 0), "agent_tokens", at, time.Hour)
+		require.NoError(t, err)
+		_, err = limits.HitExisting(ctx, key(2, 0), at, time.Hour)
+		require.NoError(t, err)
+
+		n, err := limits.CountByNamespace(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int64{"": 1, "agent_tokens": 3, "invites": 1}, n)
+		return nil
+	}))
+
+	_, err = d.app.Exec(t.Context(), `UPDATE rate_limits SET namespace = 'invites'`)
+	require.Error(t, err, "the application role may update window_start and hits only")
 }
 
 // The sweep of the creation counters never waits for a row a household

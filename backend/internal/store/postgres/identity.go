@@ -240,12 +240,12 @@ type RateLimitRepository struct{}
 
 func NewRateLimitRepository() *RateLimitRepository { return &RateLimitRepository{} }
 
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, now time.Time, window time.Duration) (store.RateWindow, error) {
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return store.RateWindow{}, err
 	}
-	w, err := q.HitRateLimit(ctx, gen.HitRateLimitParams{Key: key, Now: now, WindowOver: now.Add(-window)})
+	w, err := q.HitRateLimit(ctx, gen.HitRateLimitParams{Key: key, Namespace: namespace, Now: now, WindowOver: now.Add(-window)})
 	if err != nil {
 		return store.RateWindow{}, err
 	}
@@ -272,12 +272,20 @@ func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start ti
 	return q.GiveBackRateLimit(ctx, gen.GiveBackRateLimitParams{Key: key, WindowStart: start})
 }
 
-func (r *RateLimitRepository) Count(ctx context.Context) (int64, error) {
+func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]int64, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return q.CountRateLimits(ctx)
+	rows, err := q.CountRateLimitsByNamespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		counts[row.Namespace] = row.Rows
+	}
+	return counts, nil
 }
 
 func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error) {

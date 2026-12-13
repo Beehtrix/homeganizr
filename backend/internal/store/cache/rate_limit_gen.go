@@ -11,10 +11,10 @@ import (
 
 var _ store.RateLimitRepository = (*RateLimitRepository)(nil)
 
-// Count passes the call to the next layer. Write it by hand in a sibling
+// CountByNamespace passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *RateLimitRepository) Count(ctx context.Context) (int64, error) {
-	return r.next.Count(ctx)
+func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]int64, error) {
+	return r.next.CountByNamespace(ctx)
 }
 
 // DeleteStale passes the call to the next layer. Write it by hand in a sibling
@@ -31,8 +31,8 @@ func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start ti
 
 // Hit passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, now time.Time, window time.Duration) (store.RateWindow, error) {
-	return r.next.Hit(ctx, key, now, window)
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
+	return r.next.Hit(ctx, key, namespace, now, window)
 }
 
 // HitExisting passes the call to the next layer. Write it by hand in a sibling

@@ -130,8 +130,9 @@ type RateWindow struct {
 // transaction).
 type RateLimitRepository interface {
 	// Hit counts one request for key in the window that started within
-	// window of now (a new one when that is over) and returns it.
-	Hit(ctx context.Context, key []byte, now time.Time, window time.Duration) (RateWindow, error)
+	// window of now (a new one when that is over) and returns it. A row it
+	// creates belongs to namespace, the flow the counter serves.
+	Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (RateWindow, error)
 	// HitExisting is Hit for a key that already has a row. Without one it
 	// counts nothing and returns ErrNotFound.
 	HitExisting(ctx context.Context, key []byte, now time.Time, window time.Duration) (RateWindow, error)
@@ -139,8 +140,9 @@ type RateLimitRepository interface {
 	// at start. A window restarted since, or a key without a row, is left
 	// alone.
 	GiveBack(ctx context.Context, key []byte, start time.Time) error
-	// Count returns how many counters are stored.
-	Count(ctx context.Context) (int64, error)
+	// CountByNamespace returns how many counters each namespace holds. Rows
+	// made before namespaces existed are under the empty one.
+	CountByNamespace(ctx context.Context) (map[string]int64, error)
 	// DeleteStale removes at most limit counters whose window started before
 	// before, passing over any a transaction holds locked.
 	DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error)
