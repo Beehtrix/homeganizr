@@ -175,11 +175,12 @@ export function checkAgentStatement(body) {
 // The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, `repo#123`, and the URL of an issue, a pull request or a
 // discussion. The `repo` pattern starts at a slash and reads one run of name characters, so it is linear in the line.
 const NUMBER_PATTERNS = [
-  // Counted wherever it stands, except right after a word character (`page#2` is the `repo` form) or `&` (`&#64;` is an HTML entity).
-  ["hash", /(^|[^\w&])#\d+\b/],
+  // Counted wherever it stands, except right after a word character (`page#2` is the `repo` form). After `&` it is counted unless it
+  // is a complete decimal HTML entity, which ends in `;` (`&#64;`): `&#64` without the `;` is shown as text and counts.
+  ["hash", /(?:^|[^\w&])#\d+\b|&#\d+\b(?!;)/],
   // A name joined to a number by `#`, with or without an owner (`repo#12`, `owner/repo#12`). The lookbehind makes the match
   // start at the start of a run of name characters, so each run is read once: linear in the line.
-  ["repo", /(?<![\w.-])[\w.-]*\w#\d{1,7}\b/],
+  ["repo", /(?<![\w.-])[\w.-]*\w#\d+\b/],
   ["gh", /\bGH-\d+\b/i],
   ["url", /\/(?:issues|pull|discussions)\/\d+\b/i],
 ];

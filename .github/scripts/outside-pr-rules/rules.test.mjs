@@ -156,6 +156,75 @@ test("numbers: each form of reference that GitHub links in text is found in an a
   }
 });
 
+// The class test. It builds added lines from parts (number, character before, text after, file) and checks that each one counts,
+// so a text form that the patterns let through is found here and not by a reviewer. The numbers are invented.
+const GEN_NUMBERS = ["1", "12", "123", "123456", "1234567", "12345678", "123456789012", "12345678901234567890"];
+const ASCII_PUNCTUATION = [..."!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"];
+const GEN_BEFORE = ["", " ", ...ASCII_PUNCTUATION, "a", "Z", "7", "\t", "\u00e9", "\u4e2d"];
+const GEN_AFTER = ["", " ", ".", ",", ")", ";", "x"];
+const GEN_FILES = [
+  ["docs/a.md", (t) => t],
+  ["backend/a.go", (t) => `// ${t}`],
+  ["web/a.ts", (t) => `// ${t}`],
+  // In a style file the text is in a comment line, not in a style value: a colour is skipped only in a value.
+  ["web/a.css", (t) => `/* ${t} */`],
+];
+const countOf = (filename, text) => findNumbers([{ filename, status: "added", changes: 1, patch: patch(`+${text}`) }]).total;
+// A case that the pass line names as not counted, or that is not a reference:
+//  - a complete HTML entity (`&#64;`): the pass line names an HTML entity;
+//  - a number that a letter follows directly (`#12ab`, `GH-12x`): it is a word, not a number reference (and may be a hex colour).
+const isEntity = (before, number, after) => before === "&" && after === ";" && /^\d+$/.test(number);
+const letterFollows = (after) => after === "x";
+
+test("numbers: a long number after a name, and an HTML entity with and without its semicolon", () => {
+  const total = (line) => findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]).total;
+  for (const line of ["see homeganizr#12345678", "see o/r#12345678", "see page#99999999", "see &#124 here", "Q&A&#124", "see GH-123456789012"]) {
+    assert.equal(total(line), 1, line);
+  }
+  for (const line of ["see &#124;", "a &#64; entity", "x &#12345678;"]) assert.equal(total(line), 0, line);
+});
+
+test("numbers: generated lines with a hash-sign number are all counted", () => {
+  for (const [filename, wrap] of GEN_FILES) {
+    for (const number of GEN_NUMBERS) {
+      for (const before of GEN_BEFORE) {
+        for (const after of GEN_AFTER) {
+          const built = `${before}#${number}${after}`;
+          const want = isEntity(before, number, after) || letterFollows(after) ? 0 : 1;
+          const got = Math.min(countOf(filename, wrap(built)), 1);
+          assert.equal(got, want, `${filename} ${JSON.stringify(wrap(built))}`);
+        }
+      }
+    }
+  }
+});
+
+test("numbers: generated lines with the other forms of reference are all counted", () => {
+  // `GH-` needs a boundary before it, as GitHub does: a letter or a digit before it makes one word (`HIGH-12`), so it is not tried.
+  const boundary = GEN_BEFORE.filter((b) => !/^\w$/.test(b));
+  const forms = [
+    ["GH-", (n) => `GH-${n}`, boundary],
+    ["name#", (n) => `homeganizr#${n}`, GEN_BEFORE.filter((b) => !/^[\w.-]$/.test(b))],
+    ["owner/name#", (n) => `owner/homeganizr#${n}`, GEN_BEFORE.filter((b) => !/^[\w.-]$/.test(b))],
+    ["issue URL", (n) => `https://github.com/owner/repo/issues/${n}`, GEN_BEFORE],
+    ["pull URL", (n) => `https://github.com/owner/repo/pull/${n}`, GEN_BEFORE],
+    ["discussion URL", (n) => `https://github.com/owner/repo/discussions/${n}`, GEN_BEFORE],
+  ];
+  for (const [filename, wrap] of GEN_FILES) {
+    for (const [name, make, befores] of forms) {
+      for (const number of GEN_NUMBERS) {
+        for (const before of befores) {
+          for (const after of GEN_AFTER) {
+            const built = `${before}${make(number)}${after}`;
+            const want = letterFollows(after) ? 0 : 1;
+            assert.equal(Math.min(countOf(filename, wrap(built)), 1), want, `${name} ${filename} ${JSON.stringify(wrap(built))}`);
+          }
+        }
+      }
+    }
+  }
+});
+
 test("numbers: not found in clean lines, removed lines, context, locks and generated files", () => {
   const clean = [
     { filename: "a.go", patch: patch("+no number here", "-// old #123", " // context #123") },
