@@ -303,7 +303,7 @@ export interface paths {
         put?: never;
         /**
          * Invite a member
-         * @description Invites a person to join the household: an email is sent to the address with a link that works once and lasts the invite lifetime the operator sets (7 days by default). The answer is the same whether or not the address already has an account; an address that has one is sent a short message without a link instead, and such an invite can never be used. Only the household's owner may do it. A household holds at most five people, members and waiting invites together. One address is sent at most one invite message a minute, and one household at most the hourly number of invite messages the operator sets (20 by default). The owner's connections receive invites.changed. Asks for the owner's own current password every time (see PasswordAgain): a person becomes a member for good, so a copy of the owner's sign-in alone must not be enough. A wrong password creates and sends nothing (422, code wrong_password), counted on the device like a wrong try at sign-in.
+         * @description Invites a person to join the household: an email is sent to the address with a link that works once and lasts the invite lifetime the operator sets (7 days by default). The answer is the same whether or not the address already has an account; an address that has one is sent a short message without a link instead, and such an invite can never be used. Only the household's owner may do it. A household holds at most five people, members and waiting invites together. One address is sent at most one invite message a minute, and one household at most the hourly number of invite messages the operator sets (20 by default) and the daily number it sets (30 by default, in the 24 hours that start at its first message). All households together send at most the number of invite messages in an hour that the operator sets (100 by default). Spellings of one address that differ only by a tag after a plus sign count as one address for the minute limits. A refused request stores and sends nothing and counts nothing. The owner's connections receive invites.changed. Asks for the owner's own current password every time (see PasswordAgain): a person becomes a member for good, so a copy of the owner's sign-in alone must not be enough. A wrong password creates and sends nothing (422, code wrong_password), counted on the device like a wrong try at sign-in.
          */
         post: operations["createInvite"];
         delete?: never;
@@ -349,7 +349,7 @@ export interface paths {
         put?: never;
         /**
          * Send an invite again
-         * @description Sends a waiting invite again with a fresh link, which lasts the invite lifetime the operator sets (7 days by default) from now; the earlier link stops working. When the address was already sent an invite message in the last minute by another household, no message goes out and nothing changes: the earlier link keeps working, with its end, and the answer is the invite as it stands. The same rules as a new invite decide what the email says. Only the household's owner may do it. The limits on invite messages apply. The owner's connections receive invites.changed.
+         * @description Sends a waiting invite again with a fresh link, which lasts the invite lifetime the operator sets (7 days by default) from now; the earlier link stops working. When the address was already sent an invite message in the last minute by another household, no message goes out and nothing changes: the earlier link keeps working, with its end, and the answer is the invite as it stands. The same rules as a new invite decide what the email says. Only the household's owner may do it. The limits on invite messages apply, the same as for a new invite (code too_many_requests, invite_daily_limit or invite_mail_paused); a refused request changes nothing. The owner's connections receive invites.changed.
          */
         post: operations["resendInvite"];
         delete?: never;
@@ -1838,6 +1838,26 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Too many invite messages. Code too_many_requests: this household wrote too fast (the same address within a minute, or too many in an hour). Code invite_daily_limit: this household has sent its invite messages for the day, a day that starts at its first message. Code invite_mail_paused: all households together have sent their invite messages for the hour, so none goes out until it is over; the answer is the same for every household and says nothing about who sent what. Nothing was stored, replaced or sent, and nothing was counted. The Retry-After header says how many seconds to wait. */
+        InviteMailLimited: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Either one of the invite message limits (codes too_many_requests, invite_daily_limit and invite_mail_paused, as in InviteMailLimited), or too many wrong passwords from this device (code too_many_attempts, as in TooManyRequestsOrAttempts). Nothing was created, replaced or sent. The Retry-After header says how many seconds to wait. */
+        InviteMailLimitedOrAttempts: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Either too many requests in a short time (code too_many_requests; each operation says what its limit counts), or too many wrong passwords from this device (code too_many_attempts): the device's wrong tries are counted together with its wrong tries at sign-in, and after five in a row it waits 1 minute, then 2, 4, 8 and at most 15. Nothing was created or sent, and the member stays signed in. The Retry-After header says how many seconds to wait. */
         TooManyRequestsOrAttempts: {
             headers: {
@@ -2641,7 +2661,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            429: components["responses"]["TooManyRequestsOrAttempts"];
+            429: components["responses"]["InviteMailLimitedOrAttempts"];
             503: components["responses"]["InviteUnavailable"];
         };
     };
@@ -2711,7 +2731,7 @@ export interface operations {
             401: components["responses"]["NotSignedIn"];
             403: components["responses"]["NotHouseholdOwner"];
             404: components["responses"]["InviteNotFound"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["InviteMailLimited"];
             503: components["responses"]["InviteUnavailable"];
         };
     };

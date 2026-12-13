@@ -804,7 +804,13 @@ paths:
         do it. A household holds at most five people, members and waiting
         invites together. One address is sent at most one invite message a
         minute, and one household at most the hourly number of invite
-        messages the operator sets (20 by default). The owner's connections
+        messages the operator sets (20 by default) and the daily number it
+        sets (30 by default, in the 24 hours that start at its first
+        message). All households together send at most the number of invite
+        messages in an hour that the operator sets (100 by default). Spellings
+        of one address that differ only by a tag after a plus sign count as
+        one address for the minute limits. A refused request stores and sends
+        nothing and counts nothing. The owner's connections
         receive invites.changed. Asks for the owner's own current password
         every time (see PasswordAgain): a person becomes a member for good, so
         a copy of the owner's sign-in alone must not be enough. A wrong
@@ -860,7 +866,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequestsOrAttempts"
+          $ref: "#/components/responses/InviteMailLimitedOrAttempts"
         "503":
           $ref: "#/components/responses/InviteUnavailable"
   /api/v1/invites/{inviteId}:
@@ -906,7 +912,9 @@ paths:
         goes out and nothing changes: the earlier link keeps working, with
         its end, and the answer is the invite as it stands. The same rules as
         a new invite decide what the email says. Only the household's owner may do
-        it. The limits on invite messages apply. The owner's connections
+        it. The limits on invite messages apply, the same as for a new invite
+        (code too_many_requests, invite_daily_limit or invite_mail_paused); a
+        refused request changes nothing. The owner's connections
         receive invites.changed.
       tags: [members]
       x-mcp: false
@@ -932,7 +940,7 @@ paths:
         "404":
           $ref: "#/components/responses/InviteNotFound"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/InviteMailLimited"
         "503":
           $ref: "#/components/responses/InviteUnavailable"
   /api/v1/invite-acceptances:
@@ -2443,6 +2451,38 @@ components:
         Too many requests in a short time (code too_many_requests). Each
         operation says what its limit counts. The Retry-After header says how
         many seconds to wait.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InviteMailLimited:
+      description: >-
+        Too many invite messages. Code too_many_requests: this household wrote
+        too fast (the same address within a minute, or too many in an hour).
+        Code invite_daily_limit: this household has sent its invite messages
+        for the day, a day that starts at its first message. Code
+        invite_mail_paused: all households together have sent their invite
+        messages for the hour, so none goes out until it is over; the answer
+        is the same for every household and says nothing about who sent what.
+        Nothing was stored, replaced or sent, and nothing was counted. The
+        Retry-After header says how many seconds to wait.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InviteMailLimitedOrAttempts:
+      description: >-
+        Either one of the invite message limits (codes too_many_requests,
+        invite_daily_limit and invite_mail_paused, as in InviteMailLimited), or
+        too many wrong passwords from this device (code too_many_attempts, as
+        in TooManyRequestsOrAttempts). Nothing was created, replaced or sent.
+        The Retry-After header says how many seconds to wait.
       headers:
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
