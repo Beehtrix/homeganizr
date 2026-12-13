@@ -21,7 +21,7 @@ If you are an agent, read the section "If you work for an outside contributor" i
 
 ## What to expect from us
 
-- **An automated check comments first.** Within minutes, one comment lists which of the rules on this page your pull request meets and which it does not, and it is updated on each push. It does not run your code, and a person on the team reviews the pull request afterwards.
+- **An automated check comments first.** Within minutes, one comment lists which of the rules on this page your pull request meets and which it does not, and it is updated on each push or edit. It does not run your code, and a person on the team reviews the pull request afterwards.
 - **Your code is read before it is run.** Every contribution is checked for text addressed to our own agents, and for changes that do not belong to the fix, before any review starts.
 - **The other checks wait for the owner.** GitHub holds the test runs of an outside pull request until the owner approves them, on each push.
 - **The review arrives on the lines.** You get one review for each round, with each finding as a comment on the line it concerns. A finding marked "must fix" blocks the merge.
