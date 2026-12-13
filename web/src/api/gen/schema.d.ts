@@ -1012,12 +1012,12 @@ export interface components {
         MemberColour: "magenta" | "yellow" | "lime" | "violet" | "sky";
         HouseholdSignup: {
             /**
-             * @description The person's name; surrounding spaces are removed. A name with no visible character or with control characters is refused with 422 and code invalid_name.
+             * @description The person's name; surrounding spaces are removed. 1 to 80 characters, with at least one visible one, and no control character. Otherwise refused with 422 and code invalid_name. At most 200 characters as sent, so that spaces around a valid name never make a request invalid.
              * @example Sam
              */
             name: string;
             /**
-             * @description The email the person signs in with. It belongs to one member across the deployment. One that is not an email address (no @ with text on both sides, or spaces or control characters in it) is refused with 422 and code invalid_email.
+             * @description The email the person signs in with. It belongs to one member across the deployment. One that is not an email address (no @ with text on both sides, or spaces or control characters in it, or longer than 254 characters once trimmed) is refused with 422 and code invalid_email. At most 600 characters as sent.
              * @example sam@example.com
              */
             email: string;
@@ -1825,7 +1825,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name), an invalid address (invalid_email), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
+            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name: blank, too long, or holding a forbidden character), an invalid address (invalid_email), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2514,7 +2514,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but the name cannot be used (code invalid_name) or the email is not an email address (code invalid_email). The message is translated. */
+            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character) or the email is not an email address (code invalid_email). The message is translated. */
             422: {
                 headers: {
                     [name: string]: unknown;

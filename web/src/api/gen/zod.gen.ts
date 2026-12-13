@@ -279,8 +279,8 @@ export const zMemberColour = z.enum([
 ]);
 
 export const zHouseholdSignup = z.object({
-    name: z.string().check(z.minLength(1), z.maxLength(80)),
-    email: z.string().check(z.maxLength(254)),
+    name: z.string().check(z.minLength(1), z.maxLength(200)),
+    email: z.string().check(z.maxLength(600)),
     password: z.string().check(z.maxLength(256)),
     time_zone: z.string().check(z.maxLength(64))
 });

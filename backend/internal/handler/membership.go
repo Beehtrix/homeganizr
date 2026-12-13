@@ -97,6 +97,10 @@ func (h *Handler) CreateInvite(ctx context.Context, req gen.CreateInviteRequestO
 		return gen.CreateInvite422JSONResponse(refuse(ctx, refusal{
 			status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameBlank,
 		})), nil
+	case errors.Is(err, service.ErrNameTooLong):
+		return gen.CreateInvite422JSONResponse(refuse(ctx, refusal{
+			status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameTooLong,
+		})), nil
 	case errors.Is(err, service.ErrNameUnusable):
 		return gen.CreateInvite422JSONResponse(refuse(ctx, refusal{
 			status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameCharacters,

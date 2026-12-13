@@ -37,7 +37,8 @@ type Transactor interface {
 // its answer; none of them is a failure of the server.
 var (
 	ErrCreationClosed     = errors.New("household creation is closed on this deployment")
-	ErrInvalidName        = errors.New("the name is empty once trimmed, shows no visible character, or is longer than 80 characters")
+	ErrInvalidName        = errors.New("the name is empty once trimmed or shows no visible character")
+	ErrNameTooLong        = errors.New("the name is longer than 80 characters")
 	ErrNameUnusable       = errors.New("the name holds control characters")
 	ErrInvalidEmail       = errors.New("the email is not an email address, or holds control characters")
 	ErrPasswordTooShort   = errors.New("the password is shorter than 10 characters")
@@ -274,8 +275,11 @@ func (s *AccountService) validateHousehold(in NewHousehold) (store.PendingConfir
 // same rule for a household's first member and an invited one.
 func cleanPersonName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if n := utf8.RuneCountInString(name); n < 1 || n > maxNameChars {
+	switch n := utf8.RuneCountInString(name); {
+	case n < 1:
 		return "", ErrInvalidName
+	case n > maxNameChars:
+		return "", ErrNameTooLong
 	}
 	if strings.ContainsFunc(name, unusableInName) {
 		return "", ErrNameUnusable

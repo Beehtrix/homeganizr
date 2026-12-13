@@ -645,6 +645,10 @@ other = "Your name needs at least one visible character."
 description = "Create-household screen: the name holds invisible control characters (such as a line break, or a character that reverses the direction of the text), usually pasted by accident."
 other = "Your name has invisible characters that can't be used. Type it again."
 
+[error.invalid_name.too_long]
+description = "Create-household screen and the invitation form: the person's name is longer than 80 characters."
+other = "Your name can't be longer than 80 characters."
+
 [error.invalid_name.room_blank]
 description = "House screen: the name given to a new or renamed room is only spaces."
 other = "A room's name can't be only spaces."

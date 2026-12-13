@@ -105,6 +105,8 @@ func signupRefusal(err error) (refusal, bool) {
 		return refusal{status: http.StatusForbidden, code: codeHouseholdCreationClosed, id: i18n.ErrorHouseholdCreationClosed}, true
 	case errors.Is(err, service.ErrInvalidName):
 		return refusal{status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameBlank}, true
+	case errors.Is(err, service.ErrNameTooLong):
+		return refusal{status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameTooLong}, true
 	case errors.Is(err, service.ErrNameUnusable):
 		return refusal{status: http.StatusUnprocessableEntity, code: codeInvalidName, field: "/name", id: i18n.ErrorInvalidNameCharacters}, true
 	case errors.Is(err, service.ErrInvalidEmail):

@@ -80,3 +80,27 @@ func TestTheInviteEmail(t *testing.T) {
 		"a language the app lacks falls back to English: %q", en.Text)
 	assert.Contains(t, en.Text, "1 day.", "the singular")
 }
+
+func TestCleanPersonNameSaysWhyItRefuses(t *testing.T) {
+	for _, c := range []struct {
+		label string
+		raw   string
+		want  error
+	}{
+		{"empty", "", ErrInvalidName},
+		{"only spaces", "   ", ErrInvalidName},
+		{"only invisible characters", "\u200b\u2060", ErrInvalidName},
+		{"a control character", "Be\na", ErrNameUnusable},
+		{"81 characters", strings.Repeat("n", 81), ErrNameTooLong},
+		{"81 characters once trimmed of spaces", "  " + strings.Repeat("n", 81) + "  ", ErrNameTooLong},
+		{"81 characters counted as characters, not bytes", strings.Repeat("é", 81), ErrNameTooLong},
+	} {
+		_, err := cleanPersonName(c.raw)
+		assert.ErrorIs(t, err, c.want, c.label)
+	}
+	for _, raw := range []string{strings.Repeat("n", 80), "  " + strings.Repeat("n", 80) + "  ", strings.Repeat("é", 80)} {
+		name, err := cleanPersonName(raw)
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(raw), name)
+	}
+}
