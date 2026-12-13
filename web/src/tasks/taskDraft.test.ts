@@ -77,6 +77,13 @@ test("the body leaves out what is empty, and never cuts or cleans what was typed
   expect(inputOf({ ...draft, notes: " a\n\nb " })?.notes).toBe(" a\n\nb ");
 });
 
+test("notes of nothing but invalid whitespace are still sent, so the server refuses them", () => {
+  const draft = { ...newDraft(today), title: "x", mode: "noDate" as const };
+  for (const notes of ["\t", " \t ", "\u000b", "\u000c", "\t\n\t"]) {
+    expect(inputOf({ ...draft, notes })?.notes, JSON.stringify(notes)).toBe(notes);
+  }
+});
+
 test("a day mode without a valid day has no schedule", () => {
   expect(scheduleOf({ ...newDraft(today), date: "" })).toBeNull();
   expect(inputOf({ ...newDraft(today), title: "x", date: "2026-1-2" })).toBeNull();

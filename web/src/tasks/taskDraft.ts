@@ -258,6 +258,12 @@ export function withChange(draft: Draft, patch: Partial<Draft>): Draft {
   return next;
 }
 
+/**
+ * Notes that hold nothing at all: only spaces and line breaks. A tab, a vertical tab or any other control character
+ * is not blank here, even though `trim()` would drop it; the server refuses those notes, so they must be sent.
+ */
+const BLANK_NOTES = /^[\p{Zs}\n\r]*$/u;
+
 /** The body of the request: every field, since a PUT empties what it leaves out. Nothing is cut or cleaned here. */
 export function inputOf(draft: Draft, today?: string): TaskInput | null {
   const schedule = scheduleOf(draft, today);
@@ -265,7 +271,7 @@ export function inputOf(draft: Draft, today?: string): TaskInput | null {
   const time = timeOf(draft);
   return {
     title: draft.title,
-    ...(draft.notes.trim() === "" ? {} : { notes: draft.notes }),
+    ...(BLANK_NOTES.test(draft.notes) ? {} : { notes: draft.notes }),
     schedule,
     ...(time ? { time_of_day: time } : {}),
     miss_policy: policyOf(draft),
