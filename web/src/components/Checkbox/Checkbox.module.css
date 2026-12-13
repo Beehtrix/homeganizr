@@ -27,10 +27,13 @@
   border-radius: var(--radius-sm);
   background: var(--surface-card);
   box-shadow: var(--depth-sm) var(--depth-sm) 0 0 var(--state-slab);
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out,
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out,
     background-color var(--motion-press);
 }
-.box::after { /* chunky tick */
+.box::after {
+  /* chunky tick */
   content: "";
   position: absolute;
   inset: 5px;
@@ -59,7 +62,9 @@
   background: var(--state-lit);
   box-shadow: 0 0 14px var(--state-glow);
 }
-.input:checked + .box::after { opacity: 1; }
+.input:checked + .box::after {
+  opacity: 1;
+}
 .input:focus-visible + .box,
 .check[data-preview="focus"] .box {
   outline: 3px solid var(--focus-ring);
@@ -67,7 +72,9 @@
 }
 /* disabled, or busy while a request about it is awaited (aria-disabled, still focusable) */
 .input:disabled,
-.input[aria-disabled="true"] { cursor: not-allowed; }
+.input[aria-disabled="true"] {
+  cursor: not-allowed;
+}
 .input:disabled + .box,
 .input[aria-disabled="true"] + .box {
   border-color: var(--border-line);

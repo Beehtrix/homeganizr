@@ -109,7 +109,12 @@ function ButtonStates({ variant, children }: { variant: ButtonVariant; children:
     <div className={`${styles.specimen} ${styles.onPage} ${styles.states}`}>
       {states.map(([label, previewState, disabled]) => (
         <State key={label} label={label}>
-          <Button variant={variant} previewState={previewState} disabled={disabled} tabIndex={previewState ? -1 : undefined}>
+          <Button
+            variant={variant}
+            previewState={previewState}
+            disabled={disabled}
+            tabIndex={previewState ? -1 : undefined}
+          >
             {children}
           </Button>
         </State>
@@ -127,7 +132,8 @@ function dayFromToday(offset: { days?: number; months?: number }) {
 }
 
 /** One sample per pattern, and one the server refuses (it ends before it starts). */
-type SampleKey = "oneOffDay" | "oneOffNoDate" | "afterCompletion" | "interval" | "weekdays" | "dayOfMonth" | "nthWeekday" | "invalid";
+type SampleKey =
+  "oneOffDay" | "oneOffNoDate" | "afterCompletion" | "interval" | "weekdays" | "dayOfMonth" | "nthWeekday" | "invalid";
 function scheduleSamples(): [key: SampleKey, schedule: Schedule][] {
   const from = dayFromToday({});
   return [
@@ -137,8 +143,19 @@ function scheduleSamples(): [key: SampleKey, schedule: Schedule][] {
     ["interval", { kind: "calendar", from, rule: { pattern: "interval", every: 2, unit: "weeks" } }],
     ["weekdays", { kind: "calendar", from, rule: { pattern: "weekdays", every: 1, weekdays: ["monday", "thursday"] } }],
     ["dayOfMonth", { kind: "calendar", from, rule: { pattern: "dayOfMonth", every: 1, day: 31 } }],
-    ["nthWeekday", { kind: "calendar", from, rule: { pattern: "nthWeekday", every: 3, ordinal: "first", weekday: "wednesday" } }],
-    ["invalid", { kind: "calendar", from, end: dayFromToday({ days: -1 }), rule: { pattern: "interval", every: 1, unit: "weeks" } }],
+    [
+      "nthWeekday",
+      { kind: "calendar", from, rule: { pattern: "nthWeekday", every: 3, ordinal: "first", weekday: "wednesday" } },
+    ],
+    [
+      "invalid",
+      {
+        kind: "calendar",
+        from,
+        end: dayFromToday({ days: -1 }),
+        rule: { pattern: "interval", every: 1, unit: "weeks" },
+      },
+    ],
   ];
 }
 
@@ -205,12 +222,24 @@ export default function ComponentsPage() {
           </Label>
         </div>
         <nav className={styles.links} aria-label={t("sheet.screensNav")}>
-          <ButtonLink to="/now" variant="quiet" size="sm">{t("sheet.screens.now")}</ButtonLink>
-          <ButtonLink to="/upcoming" variant="quiet" size="sm">{t("sheet.screens.upcoming")}</ButtonLink>
-          <ButtonLink to="/tasks" variant="quiet" size="sm">{t("sheet.screens.tasks")}</ButtonLink>
-          <ButtonLink to="/tasks/new" variant="quiet" size="sm">{t("sheet.screens.editor")}</ButtonLink>
-          <ButtonLink to="/house" variant="quiet" size="sm">{t("sheet.screens.house")}</ButtonLink>
-          <ButtonLink to="/signin" variant="quiet" size="sm">{t("sheet.screens.signIn")}</ButtonLink>
+          <ButtonLink to="/now" variant="quiet" size="sm">
+            {t("sheet.screens.now")}
+          </ButtonLink>
+          <ButtonLink to="/upcoming" variant="quiet" size="sm">
+            {t("sheet.screens.upcoming")}
+          </ButtonLink>
+          <ButtonLink to="/tasks" variant="quiet" size="sm">
+            {t("sheet.screens.tasks")}
+          </ButtonLink>
+          <ButtonLink to="/tasks/new" variant="quiet" size="sm">
+            {t("sheet.screens.editor")}
+          </ButtonLink>
+          <ButtonLink to="/house" variant="quiet" size="sm">
+            {t("sheet.screens.house")}
+          </ButtonLink>
+          <ButtonLink to="/signin" variant="quiet" size="sm">
+            {t("sheet.screens.signIn")}
+          </ButtonLink>
         </nav>
       </header>
 
@@ -226,9 +255,21 @@ export default function ComponentsPage() {
       <main>
         <Spec id="colour" title={t("sheet.colour.title")} note={t("sheet.colour.note")}>
           <Sub>{t("sheet.colour.surfaces")}</Sub>
-          <Swatches tokens={["surface-well", "surface-page", "surface-card", "surface-key", "border-line", "border-key"]} />
+          <Swatches
+            tokens={["surface-well", "surface-page", "surface-card", "surface-key", "border-line", "border-key"]}
+          />
           <Sub>{t("sheet.colour.accents")}</Sub>
-          <Swatches tokens={["action-face", "action-slab", "state-lit", "state-slab", "state-soft", "label-accent", "label-accent-slab"]} />
+          <Swatches
+            tokens={[
+              "action-face",
+              "action-slab",
+              "state-lit",
+              "state-slab",
+              "state-soft",
+              "label-accent",
+              "label-accent-slab",
+            ]}
+          />
           <Sub>{t("sheet.colour.members")}</Sub>
           <Swatches tokens={["member-magenta", "member-yellow", "member-lime", "member-violet", "member-sky"]} />
           <Sub>{t("sheet.colour.text")}</Sub>
@@ -236,14 +277,46 @@ export default function ComponentsPage() {
         </Spec>
 
         <Spec id="type" title={t("sheet.type.title")} note={t("sheet.type.note")}>
-          <div className={styles.typeRow}><Label>{t("sheet.type.mega")}</Label><Heading look="mega" as="p">{t("sheet.type.sampleMega")}</Heading></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.h1")}</Label><Heading look="h1" as="p">{t("sheet.type.sampleH1")}</Heading></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.h2")}</Label><Heading look="h2" as="p" tint="cyan">{t("sheet.type.sampleH2")}</Heading></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.h3")}</Label><Heading look="h3" as="p">{t("sheet.type.sampleH3")}</Heading></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.taskTitle")}</Label><p style={{ fontSize: "1.0625rem", fontWeight: 700 }}>{t("sheet.type.sampleTaskTitle")}</p></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.body")}</Label><p>{t("sheet.type.sampleBody")}</p></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.small")}</Label><p style={{ fontSize: "var(--fs-small)", color: "var(--text-dim)" }}>{t("sheet.type.sampleSmall")}</p></div>
-          <div className={styles.typeRow}><Label>{t("sheet.type.label")}</Label><Label as="p">{t("sheet.type.sampleLabel", { date: format.longDate(wednesday) })}</Label></div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.mega")}</Label>
+            <Heading look="mega" as="p">
+              {t("sheet.type.sampleMega")}
+            </Heading>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.h1")}</Label>
+            <Heading look="h1" as="p">
+              {t("sheet.type.sampleH1")}
+            </Heading>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.h2")}</Label>
+            <Heading look="h2" as="p" tint="cyan">
+              {t("sheet.type.sampleH2")}
+            </Heading>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.h3")}</Label>
+            <Heading look="h3" as="p">
+              {t("sheet.type.sampleH3")}
+            </Heading>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.taskTitle")}</Label>
+            <p style={{ fontSize: "1.0625rem", fontWeight: 700 }}>{t("sheet.type.sampleTaskTitle")}</p>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.body")}</Label>
+            <p>{t("sheet.type.sampleBody")}</p>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.small")}</Label>
+            <p style={{ fontSize: "var(--fs-small)", color: "var(--text-dim)" }}>{t("sheet.type.sampleSmall")}</p>
+          </div>
+          <div className={styles.typeRow}>
+            <Label>{t("sheet.type.label")}</Label>
+            <Label as="p">{t("sheet.type.sampleLabel", { date: format.longDate(wednesday) })}</Label>
+          </div>
         </Spec>
 
         <Spec id="buttons" title={t("sheet.buttons.title")} note={t("sheet.buttons.note")}>
@@ -257,30 +330,56 @@ export default function ComponentsPage() {
           <ButtonStates variant="discard">{t("sheet.buttons.discardKey")}</ButtonStates>
           <Sub>{t("sheet.buttons.sizes")}</Sub>
           <div className={`${styles.specimen} ${styles.onPage} ${styles.row}`}>
-            <Button variant="primary" size="lg"><ButtonPlus /> {t("sheet.buttons.addTask")}</Button>
+            <Button variant="primary" size="lg">
+              <ButtonPlus /> {t("sheet.buttons.addTask")}
+            </Button>
             <Button variant="secondary">{t("sheet.buttons.default")}</Button>
-            <Button variant="quiet" size="sm">{t("sheet.buttons.small")}</Button>
+            <Button variant="quiet" size="sm">
+              {t("sheet.buttons.small")}
+            </Button>
           </div>
         </Spec>
 
         <Spec id="check" title={t("sheet.check.title")} note={t("sheet.check.note")}>
           <div className={`${styles.specimen} ${styles.states}`}>
-            <State label={t("sheet.states.rest")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.rest") })} /></State>
-            <State label={t("sheet.states.hover")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.hover") })} previewState="hover" /></State>
-            <State label={t("sheet.states.pressed")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.pressed") })} previewState="pressed" /></State>
-            <State label={t("sheet.states.done")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.done") })} defaultChecked /></State>
-            <State label={t("sheet.states.focus")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.focus") })} previewState="focus" /></State>
-            <State label={t("sheet.states.disabled")}><Checkbox label={t("sheet.check.example", { state: t("sheet.states.disabled") })} disabled /></State>
+            <State label={t("sheet.states.rest")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.rest") })} />
+            </State>
+            <State label={t("sheet.states.hover")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.hover") })} previewState="hover" />
+            </State>
+            <State label={t("sheet.states.pressed")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.pressed") })} previewState="pressed" />
+            </State>
+            <State label={t("sheet.states.done")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.done") })} defaultChecked />
+            </State>
+            <State label={t("sheet.states.focus")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.focus") })} previewState="focus" />
+            </State>
+            <State label={t("sheet.states.disabled")}>
+              <Checkbox label={t("sheet.check.example", { state: t("sheet.states.disabled") })} disabled />
+            </State>
           </div>
         </Spec>
 
         <Spec id="toggle" title={t("sheet.toggle.title")} note={t("sheet.toggle.note")}>
           <div className={`${styles.specimen} ${styles.states} ${styles.statesWide}`}>
-            <State label={t("sheet.states.off")}><Toggle label={t("sheet.toggle.label")} /></State>
-            <State label={t("sheet.states.on")}><Toggle label={t("sheet.toggle.label")} defaultChecked /></State>
-            <State label={t("sheet.states.pressed")}><Toggle label={t("sheet.toggle.label")} previewState="pressed" /></State>
-            <State label={t("sheet.states.focus")}><Toggle label={t("sheet.toggle.label")} previewState="focus" /></State>
-            <State label={t("sheet.states.disabled")}><Toggle label={t("sheet.toggle.label")} disabled /></State>
+            <State label={t("sheet.states.off")}>
+              <Toggle label={t("sheet.toggle.label")} />
+            </State>
+            <State label={t("sheet.states.on")}>
+              <Toggle label={t("sheet.toggle.label")} defaultChecked />
+            </State>
+            <State label={t("sheet.states.pressed")}>
+              <Toggle label={t("sheet.toggle.label")} previewState="pressed" />
+            </State>
+            <State label={t("sheet.states.focus")}>
+              <Toggle label={t("sheet.toggle.label")} previewState="focus" />
+            </State>
+            <State label={t("sheet.states.disabled")}>
+              <Toggle label={t("sheet.toggle.label")} disabled />
+            </State>
           </div>
         </Spec>
 
@@ -364,7 +463,9 @@ export default function ComponentsPage() {
                   value={selected ? "one" : ""}
                   busy={disabled}
                   onChange={() => {}}
-                  options={[{ value: "one", title: t("sheet.cards.oneTitle"), text: t("sheet.cards.oneText"), previewState }]}
+                  options={[
+                    { value: "one", title: t("sheet.cards.oneTitle"), text: t("sheet.cards.oneText"), previewState },
+                  ]}
                 />
               </State>
             ))}
@@ -376,16 +477,29 @@ export default function ComponentsPage() {
             <div className={`${styles.cols} ${styles.cols2}`}>
               <TextInput label={t("sheet.fields.titleLabel")} defaultValue={t("sheet.fields.titleValue")} />
               <TextInput label={t("sheet.fields.titleEmpty")} placeholder={t("sheet.fields.titlePlaceholder")} />
-              <TextInput label={t("sheet.fields.focus")} defaultValue={t("sheet.fields.focusValue")} previewState="focus" />
+              <TextInput
+                label={t("sheet.fields.focus")}
+                defaultValue={t("sheet.fields.focusValue")}
+                previewState="focus"
+              />
               <TextInput label={t("sheet.fields.disabled")} defaultValue={t("sheet.fields.disabledValue")} disabled />
-              <TextInput label={t("sheet.fields.notes")} multiline defaultValue={t("sheet.fields.notesValue")} hint={t("sheet.fields.notesHint")} />
+              <TextInput
+                label={t("sheet.fields.notes")}
+                multiline
+                defaultValue={t("sheet.fields.notesValue")}
+                hint={t("sheet.fields.notesHint")}
+              />
               <TextInput label={t("sheet.fields.interval")} look="num" type="number" defaultValue="3" />
             </div>
           </div>
           <div className={`${styles.specimen} ${styles.states}`}>
             {states.map(([label, previewState, disabled]) => (
               <State key={label} label={label}>
-                <Select aria-label={t("sheet.fields.room", { state: label })} previewState={previewState} disabled={disabled}>
+                <Select
+                  aria-label={t("sheet.fields.room", { state: label })}
+                  previewState={previewState}
+                  disabled={disabled}
+                >
                   <option>{t("sheet.fields.garage")}</option>
                   <option>{t("sheet.fields.kitchen")}</option>
                   <option>{t("sheet.fields.attic")}</option>
@@ -418,7 +532,12 @@ export default function ComponentsPage() {
                 title={t("sheet.task.curb")}
                 href="/tasks/new"
                 meta={t("sheet.task.curbMeta")}
-                chips={<><Chip variant="person" name={people.julien} /><Chip variant="room" name={t("sheet.task.garage")} /></>}
+                chips={
+                  <>
+                    <Chip variant="person" name={people.julien} />
+                    <Chip variant="room" name={t("sheet.task.garage")} />
+                  </>
+                }
                 onDiscard={() => {}}
               />
               <TaskCard
@@ -428,7 +547,12 @@ export default function ComponentsPage() {
                 chips={<Chip variant="room" name={t("sheet.task.garden")} />}
                 onDiscard={() => {}}
               />
-              <TaskCard title={t("sheet.task.smoke")} href="/tasks/new" meta={t("sheet.task.smokeMeta")} onDiscard={() => {}} />
+              <TaskCard
+                title={t("sheet.task.smoke")}
+                href="/tasks/new"
+                meta={t("sheet.task.smokeMeta")}
+                onDiscard={() => {}}
+              />
               <TaskCard
                 title={t("sheet.task.fridge")}
                 href="/tasks/new"
@@ -460,7 +584,9 @@ export default function ComponentsPage() {
                 undo={<UndoRow kind="discarded" frozenAt={0.35} />}
               />
             </ul>
-            <Label as="p" className={styles.sub}>{t("sheet.undo.caption")}</Label>
+            <Label as="p" className={styles.sub}>
+              {t("sheet.undo.caption")}
+            </Label>
           </div>
         </Spec>
 
@@ -478,7 +604,11 @@ export default function ComponentsPage() {
             <EmptyState
               iconPath="M1 2h2v2H1zM5 2h10v2H5zM1 7h2v2H1zM5 7h10v2H5zM1 12h2v2H1zM5 12h10v2H5z"
               title={t("sheet.empty.noMatchTitle")}
-              action={<Button variant="quiet" size="sm">{t("sheet.empty.showAll")}</Button>}
+              action={
+                <Button variant="quiet" size="sm">
+                  {t("sheet.empty.showAll")}
+                </Button>
+              }
             >
               {t("sheet.empty.noMatchText")}
             </EmptyState>
@@ -495,15 +625,33 @@ export default function ComponentsPage() {
         <Spec id="nav" title={t("sheet.nav.title")} note={t("sheet.nav.note")}>
           <div className={`${styles.specimen} ${styles.onPage}`}>
             <nav className={styles.navSpecimen} aria-label={t("sheet.nav.example")}>
-              <a href="#nav" className={navStyles.item} aria-current="page"><Icon name="now" />{t("shell.nav.now")}</a>
-              <a href="#nav" className={navStyles.item}><Icon name="upcoming" />{t("shell.nav.upcoming")}</a>
-              <a href="#nav" className={navStyles.item}><Icon name="tasks" />{t("shell.nav.tasks")}</a>
-              <a href="#nav" className={`${navStyles.item} ${navStyles.addItem}`}><Icon name="add" />{t("shell.nav.add")}</a>
+              <a href="#nav" className={navStyles.item} aria-current="page">
+                <Icon name="now" />
+                {t("shell.nav.now")}
+              </a>
+              <a href="#nav" className={navStyles.item}>
+                <Icon name="upcoming" />
+                {t("shell.nav.upcoming")}
+              </a>
+              <a href="#nav" className={navStyles.item}>
+                <Icon name="tasks" />
+                {t("shell.nav.tasks")}
+              </a>
+              <a href="#nav" className={`${navStyles.item} ${navStyles.addItem}`}>
+                <Icon name="add" />
+                {t("shell.nav.add")}
+              </a>
             </nav>
             <div className={styles.row} style={{ marginTop: 18 }}>
               <Label>{t("sheet.nav.topBar")}</Label>
-              <ButtonLink to="#nav" variant="quiet" size="sm" className={navStyles.railHouse}><Icon name="house" />{t("shell.nav.house")}</ButtonLink>
-              <ButtonLink to="#nav" variant="quiet" size="sm" className={navStyles.railHouse} aria-current="page"><Icon name="house" />{t("shell.nav.house")}</ButtonLink>
+              <ButtonLink to="#nav" variant="quiet" size="sm" className={navStyles.railHouse}>
+                <Icon name="house" />
+                {t("shell.nav.house")}
+              </ButtonLink>
+              <ButtonLink to="#nav" variant="quiet" size="sm" className={navStyles.railHouse} aria-current="page">
+                <Icon name="house" />
+                {t("shell.nav.house")}
+              </ButtonLink>
               <Label>{t("sheet.nav.restCurrent")}</Label>
             </div>
           </div>
@@ -517,17 +665,26 @@ export default function ComponentsPage() {
               title={t("sheet.dialog.heading")}
               actions={
                 <>
-                  <Button variant="quiet" tabIndex={-1}>{t("sheet.dialog.keep")}</Button>
-                  <Button variant="discard" tabIndex={-1}>{t("sheet.dialog.delete")}</Button>
+                  <Button variant="quiet" tabIndex={-1}>
+                    {t("sheet.dialog.keep")}
+                  </Button>
+                  <Button variant="discard" tabIndex={-1}>
+                    {t("sheet.dialog.delete")}
+                  </Button>
                 </>
               }
             >
               <p>
-                <Trans i18nKey="sheet.dialog.body" components={{ strong: <b style={{ color: "var(--text-strong)" }} /> }} />
+                <Trans
+                  i18nKey="sheet.dialog.body"
+                  components={{ strong: <b style={{ color: "var(--text-strong)" }} /> }}
+                />
               </p>
             </DialogSurface>
             <p style={{ marginTop: 22 }}>
-              <Button variant="secondary" onClick={() => setOpen(true)}>{t("sheet.dialog.openReal")}</Button>
+              <Button variant="secondary" onClick={() => setOpen(true)}>
+                {t("sheet.dialog.openReal")}
+              </Button>
             </p>
           </div>
           <Dialog
@@ -537,8 +694,12 @@ export default function ComponentsPage() {
             title={t("sheet.dialog.heading")}
             actions={
               <>
-                <Button variant="quiet" onClick={() => setOpen(false)}>{t("sheet.dialog.keep")}</Button>
-                <Button variant="discard" onClick={() => setOpen(false)}>{t("sheet.dialog.delete")}</Button>
+                <Button variant="quiet" onClick={() => setOpen(false)}>
+                  {t("sheet.dialog.keep")}
+                </Button>
+                <Button variant="discard" onClick={() => setOpen(false)}>
+                  {t("sheet.dialog.delete")}
+                </Button>
               </>
             }
           >

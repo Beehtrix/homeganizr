@@ -1,7 +1,17 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
 import {
-  chooseLanguageAndSave, createMember, expect, fillSignIn, newBrowserContext, open, pressLanguage,
-  submitSignIn, test, whoAmI, words, type Member,
+  chooseLanguageAndSave,
+  createMember,
+  expect,
+  fillSignIn,
+  newBrowserContext,
+  open,
+  pressLanguage,
+  submitSignIn,
+  test,
+  whoAmI,
+  words,
+  type Member,
 } from "./support";
 
 const phone = { width: 375, height: 812 };
@@ -35,7 +45,10 @@ for (const viewport of [phone, computer]) {
   test.describe(`live updates at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("signing out sends another tab to sign-in; it returns to its route, the signing-out tab starts at Now", async ({ page, context }) => {
+    test("signing out sends another tab to sign-in; it returns to its route, the signing-out tab starts at Now", async ({
+      page,
+      context,
+    }) => {
       const member = await createMember(context.request);
       const peer = await context.newPage();
       const live = observeFrames(peer);
@@ -65,7 +78,12 @@ for (const viewport of [phone, computer]) {
       await expect(peer).toHaveURL(/\/upcoming$/);
     });
 
-    test("language follows both devices and sessions and frames stay within their audience", async ({ page, context, browser, baseURL }) => {
+    test("language follows both devices and sessions and frames stay within their audience", async ({
+      page,
+      context,
+      browser,
+      baseURL,
+    }) => {
       const member = await createMember(context.request);
       const otherDevice = await newBrowserContext(browser, { viewport, baseURL });
       const otherHouse = await newBrowserContext(browser, { viewport, baseURL });
@@ -114,7 +132,12 @@ for (const viewport of [phone, computer]) {
   });
 }
 
-test("a disconnected window catches up quietly when the real live connection returns", async ({ page, context, browser, baseURL }) => {
+test("a disconnected window catches up quietly when the real live connection returns", async ({
+  page,
+  context,
+  browser,
+  baseURL,
+}) => {
   const member = await createMember(context.request);
   const other = await newBrowserContext(browser, { baseURL });
   try {

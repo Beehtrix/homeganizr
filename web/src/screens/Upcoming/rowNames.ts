@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 export type KeyedRow = { entry: { task_id: string; occurrence_id?: string }; pending?: unknown };
 
 /** The names given on one date: by occurrence, by task (the row that is not waiting out its window), and all of them. */
-type DateNames = { byOccurrence: ReadonlyMap<string, string>; byTask: ReadonlyMap<string, string>; all: ReadonlySet<string> };
+type DateNames = {
+  byOccurrence: ReadonlyMap<string, string>;
+  byTask: ReadonlyMap<string, string>;
+  all: ReadonlySet<string>;
+};
 export type RowNames = ReadonlyMap<string, DateNames>;
 
 /**
@@ -19,7 +23,10 @@ export type RowNames = ReadonlyMap<string, DateNames>;
  *
  * Pure: the same rows and names give the same answer, however often it is called.
  */
-export function nameRows<R extends KeyedRow>(before: RowNames, lists: Readonly<Record<string, readonly R[]>>): { names: Record<string, string[]>; after: RowNames } {
+export function nameRows<R extends KeyedRow>(
+  before: RowNames,
+  lists: Readonly<Record<string, readonly R[]>>,
+): { names: Record<string, string[]>; after: RowNames } {
   const names: Record<string, string[]> = {};
   const after = new Map<string, DateNames>();
   for (const [date, rows] of Object.entries(lists)) {
@@ -31,7 +38,9 @@ export function nameRows<R extends KeyedRow>(before: RowNames, lists: Readonly<R
       out[i] = name;
       used.add(name);
     };
-    rows.forEach((row, i) => row.entry.occurrence_id !== undefined && take(i, was?.byOccurrence.get(row.entry.occurrence_id)));
+    rows.forEach(
+      (row, i) => row.entry.occurrence_id !== undefined && take(i, was?.byOccurrence.get(row.entry.occurrence_id)),
+    );
     rows.forEach((row, i) => !row.pending && take(i, was?.byTask.get(row.entry.task_id)));
     rows.forEach((row, i) => {
       for (let n = 0; out[i] === undefined; n++) {

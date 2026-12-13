@@ -1,11 +1,29 @@
-import { chooseLanguageAndSave, pressLanguage, createMember, uniqueEmail, expect, fillSignIn, newBrowserContext, open, password, submitSignIn, test, whoAmI, words } from "./support";
+import {
+  chooseLanguageAndSave,
+  pressLanguage,
+  createMember,
+  uniqueEmail,
+  expect,
+  fillSignIn,
+  newBrowserContext,
+  open,
+  password,
+  submitSignIn,
+  test,
+  whoAmI,
+  words,
+} from "./support";
 
 const signInTitle = words("en", "screens.signIn.welcome");
 
 test.describe("the member's language", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test("chosen on House, it is saved with the account and follows the member into another browser after sign-in", async ({ page, context, browser }) => {
+  test("chosen on House, it is saved with the account and follows the member into another browser after sign-in", async ({
+    page,
+    context,
+    browser,
+  }) => {
     const member = await createMember(context.request);
     await open(page, "/house", "House");
     await chooseLanguageAndSave(page, "Español");
@@ -28,7 +46,9 @@ test.describe("the member's language", () => {
     await other.close();
   });
 
-  test("before anyone is signed in the sign-in screen follows the browser's language, and the server's notes come in it", async ({ browser }) => {
+  test("before anyone is signed in the sign-in screen follows the browser's language, and the server's notes come in it", async ({
+    browser,
+  }) => {
     const spanish = await newBrowserContext(browser, { locale: "es-ES", viewport: { width: 375, height: 812 } });
     const page = await spanish.newPage();
     await open(page, "/signin", words("es", "screens.signIn.welcome"));
@@ -50,7 +70,10 @@ test.describe("the member's language, leaving at once", () => {
   // On this machine the save is answered in milliseconds, before any reload: a test that only reloads cannot tell a
   // kept choice from a saved one. So the save is made to go wrong on purpose, and only what the app does about it can hold the choice.
 
-  test("chosen on House, the save lost on the way and the page reloaded, the choice holds and is sent again", async ({ page, context }) => {
+  test("chosen on House, the save lost on the way and the page reloaded, the choice holds and is sent again", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     // the first save never arrives, as when the page is left (or the network drops) while it is on its way
@@ -72,7 +95,10 @@ test.describe("the member's language, leaving at once", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
   });
 
-  test("chosen on House and the page left while the save is still in flight, the save still arrives", async ({ page, context }) => {
+  test("chosen on House and the page left while the save is still in flight, the save still arrives", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     // hold the save until the reload has begun

@@ -1,5 +1,8 @@
 /* The create-household screen's own parts; the stage, panel and form are in ../Auth/Auth.module.css. */
-.languageKeys { display: flex; justify-content: flex-start; }
+.languageKeys {
+  display: flex;
+  justify-content: flex-start;
+}
 /* The keys are touch targets here: 44px */
 .languageKeys {
   --seg-sm-gap: 8px;

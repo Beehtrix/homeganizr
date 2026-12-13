@@ -35,7 +35,12 @@ export function useRowFeedback<N>() {
  * The server's own words for a read it refused (they are in our language), or null. After a change of language they are
  * not shown (ours stand in), and the read is made again to get them in the new one.
  */
-export function useReadFailure(read: { isError: boolean; error: unknown; errorUpdatedAt: number; refetch: () => unknown }): string | null {
+export function useReadFailure(read: {
+  isError: boolean;
+  error: unknown;
+  errorUpdatedAt: number;
+  refetch: () => unknown;
+}): string | null {
   const language = useLanguage();
   const [languageChangedAt, setLanguageChangedAt] = useState(0);
   const lastLanguage = useRef(language);
@@ -47,5 +52,7 @@ export function useReadFailure(read: { isError: boolean; error: unknown; errorUp
     setLanguageChangedAt(Date.now());
     if (failed) void refetch();
   }, [language, failed, refetch]);
-  return read.isError && read.error instanceof ServerMessage && read.errorUpdatedAt >= languageChangedAt ? read.error.message : null;
+  return read.isError && read.error instanceof ServerMessage && read.errorUpdatedAt >= languageChangedAt
+    ? read.error.message
+    : null;
 }

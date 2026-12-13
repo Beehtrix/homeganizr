@@ -35,7 +35,12 @@ export function UpcomingCalendar({ today, to, planned, onJump, todayTo = "/now" 
   function cell(day: string) {
     const number = dayOfMonth(day);
     // The month on the first day of one, so that the grid needs no month title.
-    const mark = number === 1 ? <span className={styles.month} aria-hidden="true">{format.monthShort(day)}</span> : null;
+    const mark =
+      number === 1 ? (
+        <span className={styles.month} aria-hidden="true">
+          {format.monthShort(day)}
+        </span>
+      ) : null;
     const full = format.longDay(day);
     if (day < today || day > to) {
       return (
@@ -48,7 +53,9 @@ export function UpcomingCalendar({ today, to, planned, onJump, todayTo = "/now" 
     if (day === today) {
       return (
         <Link key={day} to={todayTo} className={`${styles.day} ${styles.today}`}>
-          <span className="sr-only">{t("screens.upcoming.calendarToday", { date: format.weekdayDayMonth(day, today) })}</span>
+          <span className="sr-only">
+            {t("screens.upcoming.calendarToday", { date: format.weekdayDayMonth(day, today) })}
+          </span>
           <span aria-hidden="true">
             {mark}
             {number}
@@ -85,7 +92,12 @@ export function UpcomingCalendar({ today, to, planned, onJump, todayTo = "/now" 
         <Heading look="h3" as="h2" id={titleId}>
           {t("screens.upcoming.calendarTitle")}
         </Heading>
-        <Label>{t("screens.upcoming.calendarRange", { from: format.dayMonthShort(first), to: format.dayMonthShort(addDays(first, weeks * 7 - 1)) })}</Label>
+        <Label>
+          {t("screens.upcoming.calendarRange", {
+            from: format.dayMonthShort(first),
+            to: format.dayMonthShort(addDays(first, weeks * 7 - 1)),
+          })}
+        </Label>
       </div>
       <div className={styles.grid}>
         {[0, 1, 2, 3, 4, 5, 6].map((index) => (

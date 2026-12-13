@@ -1,6 +1,13 @@
 /* The panels, one after the other; Panel.module.css numbers them with this counter. */
-.house { display: grid; gap: var(--space-5); counter-reset: panel; }
-.note { margin-bottom: var(--space-4); color: var(--text-dim); }
+.house {
+  display: grid;
+  gap: var(--space-5);
+  counter-reset: panel;
+}
+.note {
+  margin-bottom: var(--space-4);
+  color: var(--text-dim);
+}
 .foot {
   display: flex;
   flex-wrap: wrap;
@@ -12,4 +19,7 @@
   border: 2px dashed var(--border-line);
   border-radius: var(--radius-md);
 }
-.signedIn { min-width: 0; overflow-wrap: anywhere; }
+.signedIn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

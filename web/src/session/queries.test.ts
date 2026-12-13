@@ -22,7 +22,9 @@ test("the keys state who each entry belongs to and that none of them follows the
 });
 
 test("me is null on a 401 and the member otherwise", async () => {
-  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(json(401, { code: "not_signed_in", message: "Sign in first." }));
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(json(401, { code: "not_signed_in", message: "Sign in first." }));
   const client = new QueryClient();
   await expect(client.fetchQuery(meQuery())).resolves.toBeNull();
   fetchSpy.mockResolvedValueOnce(json(200, sam));
@@ -47,10 +49,24 @@ test("a language change does not refetch me or the household-creation answer", a
   const calls = { me: 0, creation: 0, text: 0 };
   const subscriptions = [
     new QueryObserver(client, { ...meQuery(), queryFn: async () => (++calls.me, sam) }).subscribe(() => {}),
-    new QueryObserver(client, { ...householdCreationQuery(), queryFn: async () => (++calls.creation, { open: true }) }).subscribe(() => {}),
-    new QueryObserver(client, { queryKey: publicKey("follows", "text"), queryFn: async () => ++calls.text, staleTime: Infinity }).subscribe(() => {}),
+    new QueryObserver(client, {
+      ...householdCreationQuery(),
+      queryFn: async () => (++calls.creation, { open: true }),
+    }).subscribe(() => {}),
+    new QueryObserver(client, {
+      queryKey: publicKey("follows", "text"),
+      queryFn: async () => ++calls.text,
+      staleTime: Infinity,
+    }).subscribe(() => {}),
   ];
-  await vi.waitFor(() => expect(client.getQueryCache().getAll().every((query) => query.state.data !== undefined)).toBe(true));
+  await vi.waitFor(() =>
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .every((query) => query.state.data !== undefined),
+    ).toBe(true),
+  );
   await refetchFollowingQueries(client);
   expect(calls).toEqual({ me: 1, creation: 1, text: 2 });
   subscriptions.forEach((unsubscribe) => unsubscribe());

@@ -8,8 +8,16 @@
   text-align: center;
   color: var(--text-dim);
 }
-.page { padding: 40px 20px 36px; background: var(--surface-card); }
-.icon { width: 40px; height: 40px; margin-bottom: 4px; fill: var(--state-lit); }
+.page {
+  padding: 40px 20px 36px;
+  background: var(--surface-card);
+}
+.icon {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  fill: var(--state-lit);
+}
 .title {
   display: block;
   font-family: var(--font-display);
@@ -18,5 +26,10 @@
   line-height: 1.2;
   color: var(--state-lit);
 }
-.text { max-width: 36ch; }
-.action { margin-top: 10px; margin-right: var(--depth-sm); }
+.text {
+  max-width: 36ch;
+}
+.action {
+  margin-top: 10px;
+  margin-right: var(--depth-sm);
+}

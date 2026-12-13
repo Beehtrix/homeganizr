@@ -4,7 +4,14 @@ import { Button, ButtonLink } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { AuthHeading, AuthLayout, authStyles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
-import { forgetLink, linkFailure, newPasswordProblem, useLinkEntry, useOpenAccount, type LinkMap } from "../Auth/emailLink";
+import {
+  forgetLink,
+  linkFailure,
+  newPasswordProblem,
+  useLinkEntry,
+  useOpenAccount,
+  type LinkMap,
+} from "../Auth/emailLink";
 import { maxPasswordLength } from "../Auth/password";
 import { RedirectIfMember, SessionStatus } from "../../session/RequireMember";
 import { useCookieRequest, useMe, useResetPassword } from "../../session/queries";
@@ -17,7 +24,13 @@ type Phase = "idle" | "working" | "entered";
  * read from the fragment, taken off the visible address at once and kept in memory only, in an entry of its own that
  * the browser history points to; it is sent only in the body of the request the person starts by pressing the key.
  */
-export function ResetPasswordScreen({ links, setLinks }: { links: ResetLinks; setLinks: Dispatch<SetStateAction<ResetLinks>> }) {
+export function ResetPasswordScreen({
+  links,
+  setLinks,
+}: {
+  links: ResetLinks;
+  setLinks: Dispatch<SetStateAction<ResetLinks>>;
+}) {
   const { cleaning, entry } = useLinkEntry("resetEntry", setLinks);
 
   // A session is sent on to Now only when this screen's own action confirmed it ("entered"). One found any other way,
@@ -32,12 +45,7 @@ export function ResetPasswordScreen({ links, setLinks }: { links: ResetLinks; se
   if (me.data && phase === "idle" && token) return <ResetSignedIn />;
   const form =
     entry !== undefined && token ? (
-      <ResetForm
-        key={entry}
-        token={token}
-        setPhase={setPhase}
-        forgetLink={() => forgetLink(setLinks, entry)}
-      />
+      <ResetForm key={entry} token={token} setPhase={setPhase} forgetLink={() => forgetLink(setLinks, entry)} />
     ) : (
       <ResetUnusable signedIn={Boolean(me.data)} />
     );
@@ -86,11 +94,18 @@ function ResetUnusable({ signedIn }: { signedIn: boolean }) {
 }
 
 type Note = { field?: "password" } & (
-  | { kind: "passwordShort" | "passwordLong" | "unavailable" | "conflict" }
-  | { kind: "server"; message: string }
+  { kind: "passwordShort" | "passwordLong" | "unavailable" | "conflict" } | { kind: "server"; message: string }
 );
 
-function ResetForm({ token, setPhase, forgetLink: forget }: { token: string; setPhase: (phase: Phase) => void; forgetLink: () => void }) {
+function ResetForm({
+  token,
+  setPhase,
+  forgetLink: forget,
+}: {
+  token: string;
+  setPhase: (phase: Phase) => void;
+  forgetLink: () => void;
+}) {
   const { t } = useTranslation();
   const passwordField = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);

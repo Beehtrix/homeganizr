@@ -4,41 +4,72 @@ import { clock, computer, createRoom, phone } from "./tasks";
 
 const cases = [
   {
-    language: "en", viewport: phone, timeZone: "America/New_York",
-    start: "2026-03-08T05:00:00Z", midnight: "2026-03-09T04:00:00Z",
-    before: "2026-03-08", after: "2026-03-09",
-    beforeLabel: "Sunday 8 March 2026", afterLabel: "Monday 9 March 2026",
+    language: "en",
+    viewport: phone,
+    timeZone: "America/New_York",
+    start: "2026-03-08T05:00:00Z",
+    midnight: "2026-03-09T04:00:00Z",
+    before: "2026-03-08",
+    after: "2026-03-09",
+    beforeLabel: "Sunday 8 March 2026",
+    afterLabel: "Monday 9 March 2026",
   },
   {
-    language: "fr", viewport: computer, timeZone: "America/New_York",
-    start: "2026-11-01T04:00:00Z", midnight: "2026-11-02T05:00:00Z",
-    before: "2026-11-01", after: "2026-11-02",
-    beforeLabel: "dimanche 1er novembre 2026", afterLabel: "lundi 2 novembre 2026",
+    language: "fr",
+    viewport: computer,
+    timeZone: "America/New_York",
+    start: "2026-11-01T04:00:00Z",
+    midnight: "2026-11-02T05:00:00Z",
+    before: "2026-11-01",
+    after: "2026-11-02",
+    beforeLabel: "dimanche 1er novembre 2026",
+    afterLabel: "lundi 2 novembre 2026",
   },
   {
-    language: "es", viewport: phone, timeZone: "America/New_York",
-    start: "2026-03-08T05:00:00Z", midnight: "2026-03-09T04:00:00Z",
-    before: "2026-03-08", after: "2026-03-09",
-    beforeLabel: "domingo 8 de marzo de 2026", afterLabel: "lunes 9 de marzo de 2026",
+    language: "es",
+    viewport: phone,
+    timeZone: "America/New_York",
+    start: "2026-03-08T05:00:00Z",
+    midnight: "2026-03-09T04:00:00Z",
+    before: "2026-03-08",
+    after: "2026-03-09",
+    beforeLabel: "domingo 8 de marzo de 2026",
+    afterLabel: "lunes 9 de marzo de 2026",
   },
   {
     // Go accepts this zone, which some browsers' Intl databases omit.
-    language: "en", viewport: computer, timeZone: "Factory", refreshAllowance: 15_000,
-    start: "2026-03-08T23:59:05Z", midnight: "2026-03-09T00:00:00Z",
-    before: "2026-03-08", after: "2026-03-09",
-    beforeLabel: "Sunday 8 March 2026", afterLabel: "Monday 9 March 2026",
+    language: "en",
+    viewport: computer,
+    timeZone: "Factory",
+    refreshAllowance: 15_000,
+    start: "2026-03-08T23:59:05Z",
+    midnight: "2026-03-09T00:00:00Z",
+    before: "2026-03-08",
+    after: "2026-03-09",
+    beforeLabel: "Sunday 8 March 2026",
+    afterLabel: "Monday 9 March 2026",
   },
   {
-    language: "en", viewport: computer, timeZone: "America/St_Johns",
-    start: "2009-11-01T02:25:00Z", midnight: "2009-11-01T02:30:00Z",
-    before: "2009-10-31", after: "2009-11-01",
-    beforeLabel: "Saturday 31 October 2009", afterLabel: "Sunday 1 November 2009",
+    language: "en",
+    viewport: computer,
+    timeZone: "America/St_Johns",
+    start: "2009-11-01T02:25:00Z",
+    midnight: "2009-11-01T02:30:00Z",
+    before: "2009-10-31",
+    after: "2009-11-01",
+    beforeLabel: "Saturday 31 October 2009",
+    afterLabel: "Sunday 1 November 2009",
   },
   {
-    language: "en", viewport: phone, timeZone: "America/Santiago",
-    start: "2026-09-06T03:55:00Z", midnight: "2026-09-06T04:00:00Z",
-    before: "2026-09-05", after: "2026-09-06",
-    beforeLabel: "Saturday 5 September 2026", afterLabel: "Sunday 6 September 2026",
+    language: "en",
+    viewport: phone,
+    timeZone: "America/Santiago",
+    start: "2026-09-06T03:55:00Z",
+    midnight: "2026-09-06T04:00:00Z",
+    before: "2026-09-05",
+    after: "2026-09-06",
+    beforeLabel: "Saturday 5 September 2026",
+    afterLabel: "Sunday 6 September 2026",
   },
 ] as const;
 
@@ -51,17 +82,21 @@ for (const scenario of cases) {
       await createMember(context.request, { language, timeZone });
 
       // An open, quiet connection and two server snapshots of the same occurrences.
-      await page.routeWebSocket("**/api/v1/live", (socket) => socket.send(JSON.stringify({ type: "hello", version: "dev" })));
+      await page.routeWebSocket("**/api/v1/live", (socket) =>
+        socket.send(JSON.stringify({ type: "hello", version: "dev" })),
+      );
       const planned: components["schemas"]["NowEntry"] = {
         task_id: "10000000-0000-4000-8000-000000000001",
         occurrence_id: "10000000-0000-4000-8000-000000000002",
-        title: "Water the plants", date: before,
+        title: "Water the plants",
+        date: before,
         schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: before } },
       };
       const deadline: components["schemas"]["NowEntry"] = {
         task_id: "10000000-0000-4000-8000-000000000003",
         occurrence_id: "10000000-0000-4000-8000-000000000004",
-        title: "Return the library book", date: after,
+        title: "Return the library book",
+        date: after,
         schedule: { kind: "oneOff", when: { mode: "deadline", date: after } },
       };
       const boundary = Date.parse(midnight);
@@ -91,7 +126,7 @@ for (const scenario of cases) {
 
       // The New York days last 23 and 25 hours. UTC midnight passes before either household boundary.
       await clock.freeze(page);
-      const remaining = boundary - await page.evaluate(() => Date.now());
+      const remaining = boundary - (await page.evaluate(() => Date.now()));
       await page.clock.fastForward(remaining - 1_000);
       await expect(page.getByText(beforeLabel, { exact: true })).toBeVisible();
       expect(reads).toBe(1);
@@ -111,9 +146,14 @@ for (const scenario of cases) {
 }
 
 for (const sendDate of [true, false]) {
-  test(`Now recovers from a fast device clock ${sendDate ? "with HTTP Date" : "without HTTP Date"}`, async ({ context, page }) => {
+  test(`Now recovers from a fast device clock ${sendDate ? "with HTTP Date" : "without HTTP Date"}`, async ({
+    context,
+    page,
+  }) => {
     await createMember(context.request, { timeZone: "America/Phoenix" });
-    await page.routeWebSocket("**/api/v1/live", (socket) => socket.send(JSON.stringify({ type: "hello", version: "dev" })));
+    await page.routeWebSocket("**/api/v1/live", (socket) =>
+      socket.send(JSON.stringify({ type: "hello", version: "dev" })),
+    );
 
     const before = "2026-12-02";
     const after = "2026-12-03";
@@ -132,7 +172,10 @@ for (const sendDate of [true, false]) {
     const browserReads = () => page.evaluate(() => Reflect.get(window, "nowReads"));
     await page.route("**/api/v1/now", async (route) => {
       const snapshot: components["schemas"]["Now"] = {
-        today: serverTime < midnight ? before : after, due_today: [], still_open: [], any_time: [],
+        today: serverTime < midnight ? before : after,
+        due_today: [],
+        still_open: [],
+        any_time: [],
       };
       const headers: Record<string, string> = {};
       if (sendDate) headers.date = new Date(serverTime).toUTCString();
@@ -148,10 +191,11 @@ for (const sendDate of [true, false]) {
     await clock.freeze(page);
     const initialReads = await browserReads();
     const advanceTo = async (deviceTime: number) => {
-      const remaining = deviceTime - await page.evaluate(() => Date.now());
+      const remaining = deviceTime - (await page.evaluate(() => Date.now()));
       await page.clock.fastForward(remaining);
     };
-    const nextRead = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/now", { timeout: 5_000 });
+    const nextRead = () =>
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/now", { timeout: 5_000 });
 
     serverTime = midnight - skew + 1_000;
     if (sendDate) {
@@ -182,19 +226,28 @@ for (const sendDate of [true, false]) {
   });
 }
 
-test("Now catches up when a headerless first read lands after device midnight but before household midnight", async ({ context, page }) => {
+test("Now catches up when a headerless first read lands after device midnight but before household midnight", async ({
+  context,
+  page,
+}) => {
   await createMember(context.request, { timeZone: "America/Phoenix" });
-  await page.routeWebSocket("**/api/v1/live", (socket) => socket.send(JSON.stringify({ type: "hello", version: "dev" })));
+  await page.routeWebSocket("**/api/v1/live", (socket) =>
+    socket.send(JSON.stringify({ type: "hello", version: "dev" })),
+  );
   const midnight = Date.parse("2026-12-03T07:00:00Z");
   const skew = 120_000;
   let serverTime = midnight - 60_000;
   await page.route("**/api/v1/now", async (route) => {
     const snapshot: components["schemas"]["Now"] = {
-      today: serverTime < midnight ? "2026-12-02" : "2026-12-03", due_today: [], still_open: [], any_time: [],
+      today: serverTime < midnight ? "2026-12-02" : "2026-12-03",
+      due_today: [],
+      still_open: [],
+      any_time: [],
     };
     await route.fulfill({ json: snapshot });
   });
-  const nextRead = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/now", { timeout: 5_000 });
+  const nextRead = () =>
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/now", { timeout: 5_000 });
 
   // The first read is one minute before household midnight and one minute after device midnight.
   await page.clock.install({ time: serverTime + skew });
@@ -211,7 +264,7 @@ test("Now catches up when a headerless first read lands after device midnight bu
 
   serverTime = midnight + 60_000;
   const rollover = nextRead();
-  const remaining = midnight + skew - await page.evaluate(() => Date.now());
+  const remaining = midnight + skew - (await page.evaluate(() => Date.now()));
   // The first follow-up can still see the old day. The second is due within a minute of midnight.
   await page.clock.fastForward(remaining + 60_000);
   await page.clock.resume();
@@ -227,14 +280,19 @@ for (const viewport of [phone, computer]) {
       test(`restores visibly appropriate focus from ${focused}`, async ({ context, page }) => {
         await createMember(context.request, { timeZone: "America/Phoenix" });
         const room = await createRoom(context.request, "Kitchen");
-        await page.routeWebSocket("**/api/v1/live", (socket) => socket.send(JSON.stringify({ type: "hello", version: "dev" })));
+        await page.routeWebSocket("**/api/v1/live", (socket) =>
+          socket.send(JSON.stringify({ type: "hello", version: "dev" })),
+        );
         const before = "2026-12-02";
         const after = "2026-12-03";
         const midnight = Date.parse(`${after}T07:00:00Z`);
         const task: components["schemas"]["NowEntry"] = {
           task_id: "10000000-0000-4000-8000-000000000001",
           occurrence_id: "10000000-0000-4000-8000-000000000002",
-          title: "Water the plants", date: before, time_of_day: "08:00", room,
+          title: "Water the plants",
+          date: before,
+          time_of_day: "08:00",
+          room,
           schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: before } },
         };
         await page.route("**/api/v1/now", async (route) => {
@@ -271,14 +329,15 @@ for (const viewport of [phone, computer]) {
         }
         const initialScroll = await page.evaluate(() => window.scrollY);
         await clock.freeze(page);
-        await page.clock.fastForward(midnight + 1_000 - await page.evaluate(() => Date.now()));
+        await page.clock.fastForward(midnight + 1_000 - (await page.evaluate(() => Date.now())));
         await page.clock.resume();
 
         await expect(page.getByText("Thursday 3 December 2026", { exact: true })).toBeVisible();
         await expect(today.getByText("Nothing planned for today")).toBeVisible();
-        const restored = focused === "Discard"
-          ? page.getByRole("region", { name: "Still open" }).getByRole("button", { name: discardName })
-          : heading;
+        const restored =
+          focused === "Discard"
+            ? page.getByRole("region", { name: "Still open" }).getByRole("button", { name: discardName })
+            : heading;
         await expect(restored).toBeFocused();
         if (byPointer) {
           await expect(restored).toHaveCSS("outline-style", "none");
@@ -292,10 +351,14 @@ for (const viewport of [phone, computer]) {
             const bounds = await restored.boundingBox();
             const ring = 6;
             expect(bounds!.y - ring).toBeGreaterThanOrEqual(0);
-            expect(bounds!.y + bounds!.height + ring, "bottom of the focus ring above the fixed navigation").toBeLessThanOrEqual(nav!.y);
+            expect(
+              bounds!.y + bounds!.height + ring,
+              "bottom of the focus ring above the fixed navigation",
+            ).toBeLessThanOrEqual(nav!.y);
           }
         }
-        if (viewport === computer || focused !== "Discard") expect(await page.evaluate(() => window.scrollY)).toBe(initialScroll);
+        if (viewport === computer || focused !== "Discard")
+          expect(await page.evaluate(() => window.scrollY)).toBe(initialScroll);
       });
     }
   });

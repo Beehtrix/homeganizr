@@ -1,11 +1,33 @@
 import { id, task, type Task } from "../test/tasks";
 import { backTarget, savedFor } from "./backTarget";
-import { defaultPolicyOf, draftOf, inputOf, isDay, isDayOfMonth, isEvery, newDraft, policyOf, policyShown, problemOf, refusedFieldOf, scheduleOf, withChange } from "./taskDraft";
+import {
+  defaultPolicyOf,
+  draftOf,
+  inputOf,
+  isDay,
+  isDayOfMonth,
+  isEvery,
+  newDraft,
+  policyOf,
+  policyShown,
+  problemOf,
+  refusedFieldOf,
+  scheduleOf,
+  withChange,
+} from "./taskDraft";
 
 const today = "2026-12-02";
 
 test("a new task: nothing typed, on a day, today, nobody, no room", () => {
-  expect(newDraft(today)).toMatchObject({ title: "", notes: "", kind: "oneOff", mode: "scheduledDay", date: today, assigneeId: "", roomId: "" });
+  expect(newDraft(today)).toMatchObject({
+    title: "",
+    notes: "",
+    kind: "oneOff",
+    mode: "scheduledDay",
+    date: today,
+    assigneeId: "",
+    roomId: "",
+  });
 });
 
 test("made to repeat, a new task starts at every 1 month, first due today, with no end", () => {
@@ -13,8 +35,21 @@ test("made to repeat, a new task starts at every 1 month, first due today, with 
 });
 
 test("a task becomes a draft and back, whatever its date", () => {
-  const dated = task(1, "A", { notes: "n", schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-20" } }, assignee_id: id("a", 1), room_id: id("b", 1) });
-  expect(draftOf(dated, today)).toMatchObject({ title: "A", notes: "n", kind: "oneOff", mode: "deadline", date: "2026-12-20", assigneeId: id("a", 1), roomId: id("b", 1) });
+  const dated = task(1, "A", {
+    notes: "n",
+    schedule: { kind: "oneOff", when: { mode: "deadline", date: "2026-12-20" } },
+    assignee_id: id("a", 1),
+    room_id: id("b", 1),
+  });
+  expect(draftOf(dated, today)).toMatchObject({
+    title: "A",
+    notes: "n",
+    kind: "oneOff",
+    mode: "deadline",
+    date: "2026-12-20",
+    assigneeId: id("a", 1),
+    roomId: id("b", 1),
+  });
   expect(inputOf(draftOf(dated, today))).toEqual({
     title: "A",
     notes: "n",
@@ -23,12 +58,22 @@ test("a task becomes a draft and back, whatever its date", () => {
     assignee_id: id("a", 1),
     room_id: id("b", 1),
   });
-  expect(draftOf(task(2, "B"), today)).toMatchObject({ mode: "noDate", date: today, notes: "", assigneeId: "", roomId: "" });
+  expect(draftOf(task(2, "B"), today)).toMatchObject({
+    mode: "noDate",
+    date: today,
+    notes: "",
+    assigneeId: "",
+    roomId: "",
+  });
 });
 
 test("the body leaves out what is empty, and never cuts or cleans what was typed", () => {
   const draft = { ...newDraft(today), title: "  spaced title  ", notes: "   ", mode: "noDate" as const };
-  expect(inputOf(draft)).toEqual({ title: "  spaced title  ", schedule: { kind: "oneOff", when: { mode: "noDate" } }, miss_policy: "staysUntilHandled" });
+  expect(inputOf(draft)).toEqual({
+    title: "  spaced title  ",
+    schedule: { kind: "oneOff", when: { mode: "noDate" } },
+    miss_policy: "staysUntilHandled",
+  });
   expect(inputOf({ ...draft, notes: " a\n\nb " })?.notes).toBe(" a\n\nb ");
 });
 
@@ -41,7 +86,15 @@ test("a day mode without a valid day has no schedule", () => {
 test("the editor comes back to a path of this app, and to Now otherwise", () => {
   expect(backTarget({ from: "/house" })).toBe("/house");
   expect(backTarget({ from: "/now?x=1" })).toBe("/now?x=1");
-  for (const bad of [undefined, null, {}, { from: 3 }, { from: "https://evil.example" }, { from: "//evil.example" }, { from: "/tasks/abc" }]) {
+  for (const bad of [
+    undefined,
+    null,
+    {},
+    { from: 3 },
+    { from: "https://evil.example" },
+    { from: "//evil.example" },
+    { from: "/tasks/abc" },
+  ]) {
     expect(backTarget(bad)).toBe("/now");
   }
 });
@@ -61,7 +114,14 @@ describe("a task that repeats after completion", () => {
 
   test("opens as itself and saves back unchanged when untouched, even with a first due date in the past", () => {
     const draft = draftOf(repeating, today);
-    expect(draft).toMatchObject({ kind: "afterCompletion", every: "2", unit: "weeks", firstDue: "2026-11-20", hasEnd: true, endDate: "2027-06-30" });
+    expect(draft).toMatchObject({
+      kind: "afterCompletion",
+      every: "2",
+      unit: "weeks",
+      firstDue: "2026-11-20",
+      hasEnd: true,
+      endDate: "2027-06-30",
+    });
     expect(inputOf(draft)).toEqual({
       title: "Change AC filter",
       notes: "n",
@@ -126,20 +186,46 @@ describe("a task that repeats on the calendar", () => {
   const calendar = { ...newDraft(today), kind: "calendar" as const };
 
   test("made to repeat on the calendar, a new task starts at every 1 week counted from today, with no end", () => {
-    expect(calendar).toMatchObject({ pattern: "interval", calEvery: "1", calUnit: "weeks", calFrom: today, hasEnd: false, weekdays: [] });
-    expect(scheduleOf(calendar)).toEqual({ kind: "calendar", from: today, rule: { pattern: "interval", every: 1, unit: "weeks" } });
+    expect(calendar).toMatchObject({
+      pattern: "interval",
+      calEvery: "1",
+      calUnit: "weeks",
+      calFrom: today,
+      hasEnd: false,
+      weekdays: [],
+    });
+    expect(scheduleOf(calendar)).toEqual({
+      kind: "calendar",
+      from: today,
+      rule: { pattern: "interval", every: 1, unit: "weeks" },
+    });
   });
 
   test("each pattern becomes the contract's rule, the weekdays Monday first and the end only while the switch is on", () => {
-    expect(scheduleOf({ ...calendar, pattern: "weekdays", weekdays: ["sunday", "monday", "thursday"], calEvery: "2" })).toEqual({
+    expect(
+      scheduleOf({ ...calendar, pattern: "weekdays", weekdays: ["sunday", "monday", "thursday"], calEvery: "2" }),
+    ).toEqual({
       kind: "calendar",
       from: today,
       rule: { pattern: "weekdays", every: 2, weekdays: ["monday", "thursday", "sunday"] },
     });
-    expect(scheduleOf({ ...calendar, pattern: "dayOfMonth", day: "31", calEvery: "6" })?.kind === "calendar" && scheduleOf({ ...calendar, pattern: "dayOfMonth", day: "31", calEvery: "6" })).toMatchObject({
+    expect(
+      scheduleOf({ ...calendar, pattern: "dayOfMonth", day: "31", calEvery: "6" })?.kind === "calendar" &&
+        scheduleOf({ ...calendar, pattern: "dayOfMonth", day: "31", calEvery: "6" }),
+    ).toMatchObject({
       rule: { pattern: "dayOfMonth", every: 6, day: 31 },
     });
-    expect(scheduleOf({ ...calendar, pattern: "nthWeekday", ordinal: "last", weekday: "friday", calEvery: "1", hasEnd: true, endDate: "2027-01-01" })).toEqual({
+    expect(
+      scheduleOf({
+        ...calendar,
+        pattern: "nthWeekday",
+        ordinal: "last",
+        weekday: "friday",
+        calEvery: "1",
+        hasEnd: true,
+        endDate: "2027-01-01",
+      }),
+    ).toEqual({
       kind: "calendar",
       from: today,
       end: "2027-01-01",
@@ -161,7 +247,9 @@ describe("a task that repeats on the calendar", () => {
     expect(problemOf({ ...calendar, calFrom: "" })).toBe("from");
     expect(problemOf({ ...calendar, hasEnd: true })).toBe("end");
     expect(inputOf({ ...calendar, title: "x", pattern: "weekdays" })).toBeNull();
-    expect(["1", "31", "15"].every(isDayOfMonth) && ["", "0", "32", "1.5", "abc"].every((day) => !isDayOfMonth(day))).toBe(true);
+    expect(
+      ["1", "31", "15"].every(isDayOfMonth) && ["", "0", "32", "1.5", "abc"].every((day) => !isDayOfMonth(day)),
+    ).toBe(true);
   });
 
   test("a past counted-from date is a date like any other", () => {
@@ -176,9 +264,18 @@ describe("a task that repeats on the calendar", () => {
       { pattern: "nthWeekday", every: 3, ordinal: "first", weekday: "wednesday" },
     ];
     for (const rule of rules) {
-      const stored = task(5, "Bulk", { schedule: { kind: "calendar", from: "2026-03-01", end: "2028-12-31", rule }, miss_policy: "staysUntilHandled" });
+      const stored = task(5, "Bulk", {
+        schedule: { kind: "calendar", from: "2026-03-01", end: "2028-12-31", rule },
+        miss_policy: "staysUntilHandled",
+      });
       const draft = draftOf(stored, today);
-      expect(draft).toMatchObject({ kind: "calendar", pattern: rule.pattern, calFrom: "2026-03-01", hasEnd: true, endDate: "2028-12-31" });
+      expect(draft).toMatchObject({
+        kind: "calendar",
+        pattern: rule.pattern,
+        calFrom: "2026-03-01",
+        hasEnd: true,
+        endDate: "2028-12-31",
+      });
       expect(inputOf(draft)).toEqual({ title: "Bulk", schedule: stored.schedule, miss_policy: "staysUntilHandled" });
     }
   });
@@ -215,7 +312,8 @@ describe("what happens if the day passes", () => {
     for (const stored of ["autoDiscard", "staysUntilHandled"] as const) {
       const draft = draftOf(task(6, "T", { miss_policy: stored }), today);
       expect(draft).toMatchObject({ missPolicy: stored, policyTouched: true });
-      for (const kind of ["calendar", "afterCompletion", "oneOff"] as const) expect(withChange(draft, { kind }).missPolicy).toBe(stored);
+      for (const kind of ["calendar", "afterCompletion", "oneOff"] as const)
+        expect(withChange(draft, { kind }).missPolicy).toBe(stored);
     }
   });
 

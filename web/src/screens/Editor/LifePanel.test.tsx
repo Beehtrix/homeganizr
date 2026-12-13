@@ -20,8 +20,12 @@ function held<T extends Response>(answer: () => T) {
 }
 const refusal = (status: number, code: string, message = "Server words.") => json(status, { code, message });
 
-const repeating = task(1, "Mow the lawn", { schedule: { kind: "afterCompletion", every: 2, unit: "weeks", firstDue: "2026-12-02" } });
-const oneOff = task(2, "Fix the door", { schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: "2026-12-12" } } });
+const repeating = task(1, "Mow the lawn", {
+  schedule: { kind: "afterCompletion", every: 2, unit: "weeks", firstDue: "2026-12-02" },
+});
+const oneOff = task(2, "Fix the door", {
+  schedule: { kind: "oneOff", when: { mode: "scheduledDay", date: "2026-12-12" } },
+});
 const url = (stored: Task) => `/api/v1/tasks/${stored.id}`;
 
 type Handlers = NonNullable<Parameters<typeof mockSession>[1]>;
@@ -30,11 +34,19 @@ async function open(stored: Task, extra: Handlers = {}, from?: string) {
     "GET /api/v1/now": () => json(200, emptyNow("2026-12-02")),
     "GET /api/v1/members": () => json(200, [samMember, alex]),
     "GET /api/v1/rooms": () => json(200, [kitchen, garage]),
-    "POST /api/v1/schedule/preview": () => json(200, { sentence: "Every 2 weeks.", note: "", nextDates: ["2026-12-16"] }),
+    "POST /api/v1/schedule/preview": () =>
+      json(200, { sentence: "Every 2 weeks.", note: "", nextDates: ["2026-12-16"] }),
     [`GET ${url(stored)}`]: () => json(200, stored),
     ...extra,
   });
-  const view = renderApp(from ? { pathname: `/tasks/${stored.id}`, state: { from, ...(/^\/tasks\/?(\?|$)/i.test(from) ? { tasks: true } : {}) } } : `/tasks/${stored.id}`);
+  const view = renderApp(
+    from
+      ? {
+          pathname: `/tasks/${stored.id}`,
+          state: { from, ...(/^\/tasks\/?(\?|$)/i.test(from) ? { tasks: true } : {}) },
+        }
+      : `/tasks/${stored.id}`,
+  );
   await screen.findByLabelText("Title");
   return { user: userEvent.setup(), ...view };
 }
@@ -48,10 +60,17 @@ describe("the panel", () => {
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     // The mockup's order: What, When, If the day passes, Who and where, Done before, Pause or delete.
     expect(headings.slice(headings.indexOf("What"), headings.indexOf("Pause or delete") + 1)).toEqual([
-      "What", "When", "If the day passes", "Who and where", "Done before", "Pause or delete",
+      "What",
+      "When",
+      "If the day passes",
+      "Who and where",
+      "Done before",
+      "Pause or delete",
     ]);
     expect(pausedSwitch()).not.toBeChecked();
-    expect(pausedSwitch()).toHaveAccessibleDescription(/While it is paused, it is off Now and Upcoming and nothing new turns up\. Turn the switch off to pick it up again\./);
+    expect(pausedSwitch()).toHaveAccessibleDescription(
+      /While it is paused, it is off Now and Upcoming and nothing new turns up\. Turn the switch off to pick it up again\./,
+    );
     expect(within(life()).getByRole("button", { name: "Delete task" })).toBeVisible();
   });
 
@@ -62,7 +81,10 @@ describe("the panel", () => {
   });
 
   test("a new task has no such panel", async () => {
-    server = mockSession(sam, { "GET /api/v1/now": () => json(200, emptyNow("2026-12-02")), "POST /api/v1/schedule/preview": () => json(200, { sentence: "x", note: "", nextDates: [] }) });
+    server = mockSession(sam, {
+      "GET /api/v1/now": () => json(200, emptyNow("2026-12-02")),
+      "POST /api/v1/schedule/preview": () => json(200, { sentence: "x", note: "", nextDates: [] }),
+    });
     renderApp("/tasks/new");
     await screen.findByLabelText("Title");
     expect(screen.queryByRole("region", { name: "Pause or delete" })).toBeNull();
@@ -116,29 +138,36 @@ describe("pausing and resuming", () => {
   test.each([
     ["task_ended", "It has ended. Give it a later end date to pick it up again."],
     ["too_many_tasks", "The household has as many tasks as it can hold."],
-  ])("a resume refused with %s shows the server's note at the switch, and the switch goes back to paused", async (code, message) => {
-    const stored = { ...repeating, paused: true };
-    const { user } = await open(stored, { [`POST ${url(stored)}/resume`]: () => refusal(409, code, message) });
-    await user.type(screen.getByLabelText("Title"), "!");
-    await user.click(pausedSwitch());
-    expect(await screen.findByText(message)).toBeVisible();
-    expect(pausedSwitch()).toBeChecked();
-    expect(pausedSwitch()).toHaveAccessibleDescription(new RegExp(message.slice(0, 20)));
-    expect(screen.getByLabelText("Title")).toHaveValue("Mow the lawn!");
-    // the next try clears the note
-    await user.click(pausedSwitch());
-    await waitFor(() => expect(count(`POST ${url(stored)}/resume`)).toBe(2));
-  });
+  ])(
+    "a resume refused with %s shows the server's note at the switch, and the switch goes back to paused",
+    async (code, message) => {
+      const stored = { ...repeating, paused: true };
+      const { user } = await open(stored, { [`POST ${url(stored)}/resume`]: () => refusal(409, code, message) });
+      await user.type(screen.getByLabelText("Title"), "!");
+      await user.click(pausedSwitch());
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(pausedSwitch()).toBeChecked();
+      expect(pausedSwitch()).toHaveAccessibleDescription(new RegExp(message.slice(0, 20)));
+      expect(screen.getByLabelText("Title")).toHaveValue("Mow the lawn!");
+      // the next try clears the note
+      await user.click(pausedSwitch());
+      await waitFor(() => expect(count(`POST ${url(stored)}/resume`)).toBe(2));
+    },
+  );
 
   test("a pause refused because the household has too many paused tasks says so, and the switch goes back off", async () => {
-    const { user } = await open(repeating, { [`POST ${url(repeating)}/pause`]: () => refusal(409, "too_many_paused_tasks", "Too many paused tasks.") });
+    const { user } = await open(repeating, {
+      [`POST ${url(repeating)}/pause`]: () => refusal(409, "too_many_paused_tasks", "Too many paused tasks."),
+    });
     await user.click(pausedSwitch());
     expect(await screen.findByText("Too many paused tasks.")).toBeVisible();
     expect(pausedSwitch()).not.toBeChecked();
   });
 
   test("a pause refused because the task has ended shows the server's note and puts the switch back off", async () => {
-    const { user } = await open(repeating, { [`POST ${url(repeating)}/pause`]: () => refusal(409, "task_ended", "It has ended.") });
+    const { user } = await open(repeating, {
+      [`POST ${url(repeating)}/pause`]: () => refusal(409, "task_ended", "It has ended."),
+    });
     await user.click(pausedSwitch());
     expect(await screen.findByText("It has ended.")).toBeVisible();
     expect(pausedSwitch()).not.toBeChecked();
@@ -193,31 +222,34 @@ describe("pausing and resuming", () => {
   test.each([
     ["pause", false, true],
     ["resume", true, false],
-  ])("a %s answered late, with the read that follows failing, keeps the newer snapshot of what another member did", async (action, startsPaused, answerPaused) => {
-    const first: Task = { ...repeating, paused: startsPaused };
-    let stored: Task = first;
-    let failing = false;
-    const answer = held(() => json(200, { ...first, paused: answerPaused }));
-    const { user } = await open(first, {
-      [`GET ${url(first)}`]: () => (failing ? refusal(503, "unavailable", "Try later.") : json(200, stored)),
-      [`POST ${url(first)}/${action}`]: answer.handler,
-    });
-    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
-    const socket = FakeWebSocket.all[0]!;
-    act(() => socket.open());
-    await user.click(pausedSwitch());
-    await waitFor(() => expect(count(`POST ${url(first)}/${action}`)).toBe(1));
-    // Another member undid it meanwhile: the live read lands with that, before our answer does.
-    stored = { ...first, paused: startsPaused };
-    act(() => socket.receive({ type: "tasks.changed" }));
-    await waitFor(() => expect(count(`GET ${url(first)}`)).toBe(2));
-    failing = true;
-    answer.release();
-    await waitFor(() => expect(pausedSwitch()).not.toBeDisabled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    if (startsPaused) expect(pausedSwitch()).toBeChecked();
-    else expect(pausedSwitch()).not.toBeChecked();
-  });
+  ])(
+    "a %s answered late, with the read that follows failing, keeps the newer snapshot of what another member did",
+    async (action, startsPaused, answerPaused) => {
+      const first: Task = { ...repeating, paused: startsPaused };
+      let stored: Task = first;
+      let failing = false;
+      const answer = held(() => json(200, { ...first, paused: answerPaused }));
+      const { user } = await open(first, {
+        [`GET ${url(first)}`]: () => (failing ? refusal(503, "unavailable", "Try later.") : json(200, stored)),
+        [`POST ${url(first)}/${action}`]: answer.handler,
+      });
+      await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
+      const socket = FakeWebSocket.all[0]!;
+      act(() => socket.open());
+      await user.click(pausedSwitch());
+      await waitFor(() => expect(count(`POST ${url(first)}/${action}`)).toBe(1));
+      // Another member undid it meanwhile: the live read lands with that, before our answer does.
+      stored = { ...first, paused: startsPaused };
+      act(() => socket.receive({ type: "tasks.changed" }));
+      await waitFor(() => expect(count(`GET ${url(first)}`)).toBe(2));
+      failing = true;
+      answer.release();
+      await waitFor(() => expect(pausedSwitch()).not.toBeDisabled());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (startsPaused) expect(pausedSwitch()).toBeChecked();
+      else expect(pausedSwitch()).not.toBeChecked();
+    },
+  );
 
   test("a pause or resume made elsewhere shows in the open editor without losing typed text", async () => {
     let stored: Task = repeating;
@@ -243,7 +275,9 @@ describe("deleting", () => {
     await user.click(within(life()).getByRole("button", { name: "Delete task" }));
     const dialog = screen.getByRole("dialog", { name: "Delete this task?" });
     expect(within(dialog).getByText("Mow the lawn")).toBeVisible();
-    expect(dialog).toHaveTextContent("leaves every list for good. This cannot be undone. If you only need a break from it, pause it instead.");
+    expect(dialog).toHaveTextContent(
+      "leaves every list for good. This cannot be undone. If you only need a break from it, pause it instead.",
+    );
     expect(within(dialog).getByRole("button", { name: "Keep it" })).toHaveFocus();
     await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -293,7 +327,14 @@ describe("deleting", () => {
     server.restore();
 
     // A save for a later day stays here too: that is where the task shows.
-    const third = await open(repeating, { [`PUT ${url(repeating)}`]: () => json(200, { ...repeating, shows_on_now_from: "2026-12-09" }), "GET /api/v1/tasks": list }, "/tasks");
+    const third = await open(
+      repeating,
+      {
+        [`PUT ${url(repeating)}`]: () => json(200, { ...repeating, shows_on_now_from: "2026-12-09" }),
+        "GET /api/v1/tasks": list,
+      },
+      "/tasks",
+    );
     await third.user.click(screen.getByRole("button", { name: "Save task" }));
     expect(await screen.findByRole("heading", { level: 1, name: "All tasks" })).toBeVisible();
     expect(screen.queryByText(/It will show on Now/)).toBeNull();
@@ -319,7 +360,14 @@ describe("deleting", () => {
     second.unmount();
     server.restore();
 
-    const third = await open(repeating, { [`PUT ${url(repeating)}`]: () => json(200, { ...repeating, shows_on_now_from: "2026-12-09" }), "GET /api/v1/tasks": list }, at);
+    const third = await open(
+      repeating,
+      {
+        [`PUT ${url(repeating)}`]: () => json(200, { ...repeating, shows_on_now_from: "2026-12-09" }),
+        "GET /api/v1/tasks": list,
+      },
+      at,
+    );
     await third.user.click(screen.getByRole("button", { name: "Save task" }));
     expect(await screen.findByRole("heading", { level: 1, name: "All tasks" })).toBeVisible();
     expect(third.location()).toBe(at);
@@ -336,7 +384,8 @@ describe("deleting", () => {
           deleted = true;
           return wait.handler();
         },
-        [`GET ${url(repeating)}`]: () => (deleted ? refusal(404, "task_not_found", "No such task.") : json(200, repeating)),
+        [`GET ${url(repeating)}`]: () =>
+          deleted ? refusal(404, "task_not_found", "No such task.") : json(200, repeating),
         "GET /api/v1/tasks": () => json(200, taskList([])),
       },
       at,
@@ -370,12 +419,16 @@ describe("deleting", () => {
     const { user } = await open(repeating, { [`DELETE ${url(repeating)}`]: () => refusal(500, "internal", "Broke.") });
     await user.click(within(life()).getByRole("button", { name: "Delete task" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }));
-    expect(await within(screen.getByRole("dialog")).findByText("That did not work. Try again in a moment.")).toBeVisible();
+    expect(
+      await within(screen.getByRole("dialog")).findByText("That did not work. Try again in a moment."),
+    ).toBeVisible();
   });
 
   test("a task deleted elsewhere shows that it isn't here any more", async () => {
     let gone = false;
-    await open(repeating, { [`GET ${url(repeating)}`]: () => (gone ? refusal(404, "task_not_found", "No such task.") : json(200, repeating)) });
+    await open(repeating, {
+      [`GET ${url(repeating)}`]: () => (gone ? refusal(404, "task_not_found", "No such task.") : json(200, repeating)),
+    });
     await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
     const socket = FakeWebSocket.all[0]!;
     act(() => socket.open());

@@ -14,6 +14,6 @@ Your job is to build screens and components in `web/` for the task you are given
 - One press, one request (owner's rule, 2026-12-06): no button or form may send its request twice, whether by a fast double click, Enter pressed twice, or Enter then a click. A check on a pending flag from render state does not hold, because the second press arrives before the next render; guard synchronously (a ref set on submit, cleared when the request settles). Each such control has a test that presses twice and counts the requests sent.
 - Nothing in the UI may show missed, discarded, expired or superseded occurrences, or counts derived from them.
 - Keyboard use, visible focus and reduced motion are requirements, not polish.
-- Before reporting, run lint, typecheck, tests and build through `mise`, and open the screen in a browser at both widths.
+- Before reporting, run `mise run fmt`, then run lint, typecheck, tests and build through `mise`, and open the screen in a browser at both widths.
 
 End with a report: what you did or found, exactly what you ran to verify it and the result, what you could not verify, and anything in `docs/` that is wrong or missing.

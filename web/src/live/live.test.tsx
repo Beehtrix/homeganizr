@@ -13,7 +13,10 @@ import { sessionKeys } from "../session/queries";
 import { handshakeTimeout, liveUrl, maxDelay, openLiveConnection, retryDelay, stableAfter } from "./connection";
 import { isNewVersion, releaseOf } from "./version";
 
-vi.mock("../lib/report-error", async (original) => ({ ...(await original<typeof import("../lib/report-error")>()), reportError: vi.fn() }));
+vi.mock("../lib/report-error", async (original) => ({
+  ...(await original<typeof import("../lib/report-error")>()),
+  reportError: vi.fn(),
+}));
 vi.mock("../lib/reload", () => ({ reloadPage: vi.fn() }));
 
 let server: ReturnType<typeof mockSession>;
@@ -93,7 +96,8 @@ test("a choice of this device that the server has not confirmed wins over a mess
   let saved = false; // once the save is answered, the account holds Spanish, and a read says so
   const { socket } = await openApp({
     "GET /api/v1/me": () => json(200, saved ? spanishSam : sam),
-    "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (confirm = () => ((saved = true), resolve(json(200, spanishSam))))),
+    "PATCH /api/v1/me": () =>
+      new Promise<Response>((resolve) => (confirm = () => ((saved = true), resolve(json(200, spanishSam))))),
   });
   await user.click(screen.getByRole("radio", { name: "Español" }));
   await waitFor(() => expect(currentLanguage()).toBe("es"));
@@ -152,7 +156,9 @@ test("a server that accepts and drops, at any rhythm, gets growing waits, and re
   act(() => socket.receive(hello));
   const invalidate = client.invalidateQueries.bind(client);
   const refetchedAt: number[] = [];
-  vi.spyOn(client, "invalidateQueries").mockImplementation((...args) => (refetchedAt.push(Date.now()), invalidate(...args)));
+  vi.spyOn(client, "invalidateQueries").mockImplementation(
+    (...args) => (refetchedAt.push(Date.now()), invalidate(...args)),
+  );
   act(() => socket.drop());
   const waits: number[] = [];
   // Each one is accepted, says hello, and is dropped after a while that never reaches stableAfter.
@@ -409,9 +415,7 @@ describe("the order in which the language reaches the screen", () => {
       hold: () => (held = true),
       release: () => release(),
       handler: () =>
-        held
-          ? new Promise<Response>((resolve) => (release = () => resolve(json(200, answer))))
-          : json(200, sam),
+        held ? new Promise<Response>((resolve) => (release = () => resolve(json(200, answer)))) : json(200, sam),
     };
   }
 
@@ -454,43 +458,48 @@ describe("the order in which the language reaches the screen", () => {
   test.each([
     ["the save's answer comes first", true],
     ["the read's answer comes first", false],
-  ])("a confirmed save is not undone by a reconnect's read that started before the save was answered: %s", async (_name, saveFirst) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    let answerSave: () => void = () => undefined;
-    let saved = false; // a read made once the save is answered finds Spanish
-    const me = slowMe(sam); // the read finds English: it is made just before the save is written
-    const { socket, client } = await openApp({
-      "GET /api/v1/me": () => (saved ? json(200, spanishSam) : me.handler()),
-      "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (answerSave = () => ((saved = true), resolve(json(200, spanishSam))))),
-    });
-    act(() => socket.receive({ type: "hello", version: "dev" }));
-    await user.click(screen.getByRole("radio", { name: "Español" }));
-    await waitFor(() => expect(currentLanguage()).toBe("es"));
-    act(() => socket.drop()); // the save's live echo is missed while away
-    await act(() => vi.advanceTimersByTimeAsync(2000));
-    me.hold();
-    const before = meRequests();
-    act(() => lastSocket().open());
-    act(() => lastSocket().receive({ type: "hello", version: "dev" }));
-    await waitFor(() => expect(meRequests()).toBeGreaterThan(before));
-    if (saveFirst) answerSave();
-    else me.release();
-    await act(() => vi.advanceTimersByTimeAsync(20));
-    if (saveFirst) me.release();
-    else answerSave();
-    await act(() => vi.advanceTimersByTimeAsync(100));
-    expect(client.getQueryData<Me>(sessionKeys.me)?.member.language).toBe("es");
-    expect(currentLanguage()).toBe("es");
-    expect(readPendingLanguage()).toBeNull();
-  });
+  ])(
+    "a confirmed save is not undone by a reconnect's read that started before the save was answered: %s",
+    async (_name, saveFirst) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let answerSave: () => void = () => undefined;
+      let saved = false; // a read made once the save is answered finds Spanish
+      const me = slowMe(sam); // the read finds English: it is made just before the save is written
+      const { socket, client } = await openApp({
+        "GET /api/v1/me": () => (saved ? json(200, spanishSam) : me.handler()),
+        "PATCH /api/v1/me": () =>
+          new Promise<Response>((resolve) => (answerSave = () => ((saved = true), resolve(json(200, spanishSam))))),
+      });
+      act(() => socket.receive({ type: "hello", version: "dev" }));
+      await user.click(screen.getByRole("radio", { name: "Español" }));
+      await waitFor(() => expect(currentLanguage()).toBe("es"));
+      act(() => socket.drop()); // the save's live echo is missed while away
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      me.hold();
+      const before = meRequests();
+      act(() => lastSocket().open());
+      act(() => lastSocket().receive({ type: "hello", version: "dev" }));
+      await waitFor(() => expect(meRequests()).toBeGreaterThan(before));
+      if (saveFirst) answerSave();
+      else me.release();
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      if (saveFirst) me.release();
+      else answerSave();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(client.getQueryData<Me>(sessionKeys.me)?.member.language).toBe("es");
+      expect(currentLanguage()).toBe("es");
+      expect(readPendingLanguage()).toBeNull();
+    },
+  );
 
   test("a confirmation by live message ends the pending choice even if the save's answer is lost", async () => {
     const user = userEvent.setup();
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     let lose: () => void = () => undefined;
     const { socket } = await openApp({
-      "PATCH /api/v1/me": () => new Promise<Response>((_resolve, reject) => (lose = () => reject(new TypeError("Failed to fetch")))),
+      "PATCH /api/v1/me": () =>
+        new Promise<Response>((_resolve, reject) => (lose = () => reject(new TypeError("Failed to fetch")))),
     });
     await user.click(screen.getByRole("radio", { name: "Español" }));
     await waitFor(() => expect(currentLanguage()).toBe("es"));
@@ -526,43 +535,47 @@ describe("the order in which the language reaches the screen", () => {
   test.each([
     ["the save's answer comes first", true],
     ["the read's answer comes first", false],
-  ])("a save's answer and a reconnect's read of a newer change from another device end on what the account holds: %s", async (_name, saveFirst) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    let holds: Me = sam; // what the account holds
-    let releaseRead: () => void = () => undefined;
-    let holdReads = false;
-    let answerSave: () => void = () => undefined;
-    const { socket, client } = await openApp({
-      "GET /api/v1/me": () => {
-        if (!holdReads) return json(200, holds);
-        holdReads = false; // only the reconnect's read is held
-        const answer = holds;
-        return new Promise<Response>((resolve) => (releaseRead = () => resolve(json(200, answer))));
-      },
-      "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (answerSave = () => resolve(json(200, spanishSam)))),
-    });
-    act(() => socket.receive(hello));
-    await user.click(screen.getByRole("radio", { name: "Español" }));
-    await waitFor(() => expect(currentLanguage()).toBe("es"));
-    act(() => socket.drop()); // away: the save is written (Spanish), then another device chooses French; no echo is heard
-    holds = frenchSam;
-    await act(() => vi.advanceTimersByTimeAsync(2000));
-    holdReads = true;
-    const before = meRequests();
-    act(() => lastSocket().open());
-    act(() => lastSocket().receive(hello)); // the reconnect's read finds French, and is held
-    await waitFor(() => expect(meRequests()).toBeGreaterThan(before));
-    if (saveFirst) answerSave();
-    else releaseRead();
-    await act(() => vi.advanceTimersByTimeAsync(20));
-    if (saveFirst) releaseRead();
-    else answerSave();
-    await act(() => vi.advanceTimersByTimeAsync(100));
-    expect(client.getQueryData<Me>(sessionKeys.me)?.member.language).toBe("fr");
-    expect(currentLanguage()).toBe("fr");
-    expect(readPendingLanguage()).toBeNull();
-  });
+  ])(
+    "a save's answer and a reconnect's read of a newer change from another device end on what the account holds: %s",
+    async (_name, saveFirst) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let holds: Me = sam; // what the account holds
+      let releaseRead: () => void = () => undefined;
+      let holdReads = false;
+      let answerSave: () => void = () => undefined;
+      const { socket, client } = await openApp({
+        "GET /api/v1/me": () => {
+          if (!holdReads) return json(200, holds);
+          holdReads = false; // only the reconnect's read is held
+          const answer = holds;
+          return new Promise<Response>((resolve) => (releaseRead = () => resolve(json(200, answer))));
+        },
+        "PATCH /api/v1/me": () =>
+          new Promise<Response>((resolve) => (answerSave = () => resolve(json(200, spanishSam)))),
+      });
+      act(() => socket.receive(hello));
+      await user.click(screen.getByRole("radio", { name: "Español" }));
+      await waitFor(() => expect(currentLanguage()).toBe("es"));
+      act(() => socket.drop()); // away: the save is written (Spanish), then another device chooses French; no echo is heard
+      holds = frenchSam;
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      holdReads = true;
+      const before = meRequests();
+      act(() => lastSocket().open());
+      act(() => lastSocket().receive(hello)); // the reconnect's read finds French, and is held
+      await waitFor(() => expect(meRequests()).toBeGreaterThan(before));
+      if (saveFirst) answerSave();
+      else releaseRead();
+      await act(() => vi.advanceTimersByTimeAsync(20));
+      if (saveFirst) releaseRead();
+      else answerSave();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(client.getQueryData<Me>(sessionKeys.me)?.member.language).toBe("fr");
+      expect(currentLanguage()).toBe("fr");
+      expect(readPendingLanguage()).toBeNull();
+    },
+  );
 });
 
 test("me.updated refreshes an open preview and updates Now and House without saving the preference again", async () => {
@@ -572,7 +585,11 @@ test("me.updated refreshes an open preview and updates Now and House without sav
   });
   let sentence = "Once, on Wednesday 2 December 2026, at 8:00 PM.";
   const { socket, navigate } = await openApp({
-    "GET /api/v1/now": () => json(200, { ...emptyNow(), due_today: [entry(1, timed.title, { time_of_day: timed.time_of_day, schedule: timed.schedule })] }),
+    "GET /api/v1/now": () =>
+      json(200, {
+        ...emptyNow(),
+        due_today: [entry(1, timed.title, { time_of_day: timed.time_of_day, schedule: timed.schedule })],
+      }),
     [`GET /api/v1/tasks/${timed.id}`]: () => json(200, timed),
     "POST /api/v1/schedule/preview": () => json(200, { sentence, nextDates: [] }),
   });

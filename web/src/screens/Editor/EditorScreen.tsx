@@ -100,7 +100,11 @@ export function EditorScreen() {
           onDeleting={setDeleting}
           returnsHere={upcoming || openedFromTasks(state)}
           completions={task.data?.done_before}
-          current={task.data ? { title: task.data.title, paused: task.data.paused, repeats: task.data.schedule.kind !== "oneOff" } : undefined}
+          current={
+            task.data
+              ? { title: task.data.title, paused: task.data.paused, repeats: task.data.schedule.kind !== "oneOff" }
+              : undefined
+          }
         />
       ) : (
         <p className={styles.hint}>{t("screens.editor.loading")}</p>

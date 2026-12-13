@@ -15,13 +15,7 @@ type Look = {
 };
 
 function classes({ variant = "quiet", size = "md", block, className }: Look & { className?: string }) {
-  return [
-    styles.btn,
-    styles[variant],
-    size !== "md" && styles[size],
-    block && styles.block,
-    className,
-  ]
+  return [styles.btn, styles[variant], size !== "md" && styles[size], block && styles.block, className]
     .filter(Boolean)
     .join(" ");
 }
@@ -41,7 +35,8 @@ export function Button({ variant, size, block, previewState, className, type = "
   );
 }
 
-export type ButtonLinkProps = Look & Omit<LinkProps, "className"> & { className?: string; children: ReactNode; ref?: Ref<HTMLAnchorElement> };
+export type ButtonLinkProps = Look &
+  Omit<LinkProps, "className"> & { className?: string; children: ReactNode; ref?: Ref<HTMLAnchorElement> };
 
 /** A link that looks and presses like a Button. */
 export function ButtonLink({ variant, size, block, previewState, className, ...rest }: ButtonLinkProps) {

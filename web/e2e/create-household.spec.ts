@@ -1,13 +1,35 @@
 import { type Page } from "@playwright/test";
 import { waitForSignupMail } from "./mailpit";
-import { createMember, expect, field, fillCreate, finishSignup, inboxHeading, newBrowserContext, note, open, openConfirmation, password, pressLanguage, signupEndpoint, submitCreate, submitSignIn, test, uniqueEmail, whoAmI, words } from "./support";
+import {
+  createMember,
+  expect,
+  field,
+  fillCreate,
+  finishSignup,
+  inboxHeading,
+  newBrowserContext,
+  note,
+  open,
+  openConfirmation,
+  password,
+  pressLanguage,
+  signupEndpoint,
+  submitCreate,
+  submitSignIn,
+  test,
+  uniqueEmail,
+  whoAmI,
+  words,
+} from "./support";
 
 const phone = { width: 375, height: 812 };
 const computer = { width: 1280, height: 800 };
 const createTitle = words("en", "screens.create.title");
 const signInTitle = words("en", "screens.signIn.welcome");
-const zoneButton = (page: import("@playwright/test").Page) => page.getByRole("button", { name: /^(Change|Done with) time zone$/ });
-const languageButton = (page: import("@playwright/test").Page) => page.getByRole("button", { name: /^(Change|Done with) language$/ });
+const zoneButton = (page: import("@playwright/test").Page) =>
+  page.getByRole("button", { name: /^(Change|Done with) time zone$/ });
+const languageButton = (page: import("@playwright/test").Page) =>
+  page.getByRole("button", { name: /^(Change|Done with) language$/ });
 
 // The server's own note (the screen shows what the server says, in the member's language) for a name with nothing to read.
 const blankNameNote = "Your name needs at least one visible character.";
@@ -17,7 +39,9 @@ const emailShapeNote = "That doesn't look like an email address.";
 test.describe("creating a household", () => {
   test.use({ viewport: phone });
 
-  test("from the sign-in screen: the first person becomes the owner and lands in the app with a colour marker", async ({ page }) => {
+  test("from the sign-in screen: the first person becomes the owner and lands in the app with a colour marker", async ({
+    page,
+  }) => {
     await open(page, "/signin", signInTitle);
     await page.getByRole("link", { name: "Start a new household" }).click();
     await expect(page.getByRole("heading", { level: 1, name: createTitle })).toBeVisible();
@@ -40,7 +64,9 @@ test.describe("creating a household", () => {
     await expect(page.locator("[data-colour]").first()).toHaveText("S");
   });
 
-  test("the whole form down to its button fits one phone screen, and the screen says what the password rule is", async ({ page }) => {
+  test("the whole form down to its button fits one phone screen, and the screen says what the password rule is", async ({
+    page,
+  }) => {
     await open(page, "/create", createTitle);
     await expect(page.getByText(words("en", "screens.create.passwordHint"))).toBeVisible();
     const button = await submitCreate(page).boundingBox();
@@ -77,10 +103,16 @@ test.describe("creating a household", () => {
   });
 
   /** Sends a form whose one field is over its length; the server's own note lands at that field and nothing is created. */
-  async function expectServerNoteAtField(page: Page, which: "name" | "email", values: { name?: string; email?: string }, expected: string) {
+  async function expectServerNoteAtField(
+    page: Page,
+    which: "name" | "email",
+    values: { name?: string; email?: string },
+    expected: string,
+  ) {
     const created: number[] = [];
     page.on("response", (response) => {
-      if (response.url().endsWith(signupEndpoint) && response.request().method() === "POST") created.push(response.status());
+      if (response.url().endsWith(signupEndpoint) && response.request().method() === "POST")
+        created.push(response.status());
     });
     await open(page, "/create", createTitle);
     await fillCreate(page, values);
@@ -100,11 +132,16 @@ test.describe("creating a household", () => {
     await expectServerNoteAtField(page, "name", { name: "n".repeat(81) }, longNameNote);
   });
 
-  test("an email of 255 characters is sent as typed and the server's note lands at the email field", async ({ page }) => {
+  test("an email of 255 characters is sent as typed and the server's note lands at the email field", async ({
+    page,
+  }) => {
     await expectServerNoteAtField(page, "email", { email: `${"a".repeat(243)}@example.com` }, emailShapeNote);
   });
 
-  test("the existing account can still sign in after requesting signup with an uppercase address", async ({ page, browser }) => {
+  test("the existing account can still sign in after requesting signup with an uppercase address", async ({
+    page,
+    browser,
+  }) => {
     const email = uniqueEmail("taken");
     const first = await newBrowserContext(browser);
     await createMember(first.request, { name: "First", email, timeZone: "UTC" });
@@ -143,7 +180,9 @@ test.describe("creating a household", () => {
       await expect(page).toHaveURL(/\/create$/);
     }
     // the server refuses it too, with its own refusal, if the screen is bypassed
-    const response = await page.request.post(signupEndpoint, { data: { name: "\u200B\u200B", email: uniqueEmail(), password, time_zone: "UTC" } });
+    const response = await page.request.post(signupEndpoint, {
+      data: { name: "\u200B\u200B", email: uniqueEmail(), password, time_zone: "UTC" },
+    });
     expect(response.status()).toBe(422);
   });
 
@@ -174,7 +213,8 @@ test.describe("creating a household", () => {
       if (request.url().endsWith(signupEndpoint) && request.method() === "POST") sent++;
     });
     page.on("response", (response) => {
-      if (response.url().endsWith(signupEndpoint) && response.request().method() === "POST") answered.push(response.status());
+      if (response.url().endsWith(signupEndpoint) && response.request().method() === "POST")
+        answered.push(response.status());
     });
     await open(page, "/create", createTitle);
     await fillCreate(page, { email });
@@ -219,7 +259,9 @@ test.describe("creating a household", () => {
 test.describe("the time zone and the language of a new household", () => {
   test.use({ viewport: phone });
 
-  test("the zone line names the city; Change moves focus into the picker, Done puts it back, and the chosen zone is the household's", async ({ page }) => {
+  test("the zone line names the city; Change moves focus into the picker, Done puts it back, and the chosen zone is the household's", async ({
+    page,
+  }) => {
     await open(page, "/create", createTitle);
     const line = page.locator("p", { hasText: "Your days follow" });
     await expect(line).toContainText("Your days follow");
@@ -256,7 +298,9 @@ test.describe("the time zone and the language of a new household", () => {
     });
   });
 
-  test("the language line starts from the device, Change shows the keys, and the choice is the member's language", async ({ page }) => {
+  test("the language line starts from the device, Change shows the keys, and the choice is the member's language", async ({
+    page,
+  }) => {
     await open(page, "/create", createTitle);
     await expect(page.locator("p", { hasText: "Language:" })).toContainText("English");
     await languageButton(page).click();

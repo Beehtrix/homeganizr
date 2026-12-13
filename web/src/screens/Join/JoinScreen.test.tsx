@@ -12,9 +12,21 @@ import { json, mockSession, renderApp, sam } from "../../test/server";
 const endpoint = "POST /api/v1/invite-acceptances";
 const link = "/join#token=invite-token";
 const password = " correct horse ";
-const unusable = { code: "invite_link_unusable", message: "This link can't be used. Ask the person who invited you to send it again." };
+const unusable = {
+  code: "invite_link_unusable",
+  message: "This link can't be used. Ask the person who invited you to send it again.",
+};
 const join = () => screen.getByRole("button", { name: "Join" });
-const kim = { ...sam, member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000031", name: "Kim", email: "kim@example.com", owner: false } };
+const kim = {
+  ...sam,
+  member: {
+    ...sam.member,
+    id: "0198a000-0000-7000-8000-000000000031",
+    name: "Kim",
+    email: "kim@example.com",
+    owner: false,
+  },
+};
 let server: ReturnType<typeof mockSession>;
 
 afterEach(() => {
@@ -58,7 +70,14 @@ test("the token is taken off the address, held in memory, and sent only in the b
   expect(server.bodies[endpoint]).toEqual([{ token: "invite-token", password }]);
   expect(client.getQueryData(sessionKeys.me)).toEqual(kim);
   expect(JSON.stringify(window.history.state)).not.toContain("invite-token");
-  expect(JSON.stringify(client.getQueryCache().getAll().map(({ state }) => state.data))).not.toContain("invite-token");
+  expect(
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    ),
+  ).not.toContain("invite-token");
   for (const storage of [localStorage, sessionStorage]) {
     expect(JSON.stringify(storage)).not.toContain("invite-token");
     expect(JSON.stringify(storage)).not.toContain(password);
@@ -84,7 +103,9 @@ test("the device's language is sent, so that it becomes the member's language", 
 
 test("a short password is told so without a request; a refused one by the server's words", async () => {
   const user = userEvent.setup();
-  server = mockSession(null, { [endpoint]: () => json(422, { code: "password_too_short", message: "Server words about length." }) });
+  server = mockSession(null, {
+    [endpoint]: () => json(422, { code: "password_too_short", message: "Server words about length." }),
+  });
   renderApp(link);
   const field = await screen.findByLabelText("Password");
   await user.type(field, "short");
@@ -155,7 +176,8 @@ test("a browser already signed in is not joined: the link stays usable and the p
   const message = "You're already signed in. Sign out and reopen the same link to join.";
   let signedInElsewhere = false;
   server = mockSession(null, {
-    "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." })),
+    "GET /api/v1/me": () =>
+      signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." }),
     [endpoint]: () => json(409, { code: "invite_already_signed_in", message: "Server words." }),
   });
   const { client } = renderApp(link);
@@ -190,7 +212,14 @@ test("a wait note (429) and an unexpected failure keep the form usable", async (
   let attempts = 0;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   server = mockSession(null, {
-    [endpoint]: () => (++attempts === 1 ? json(429, { code: "too_many_requests", message: "Too many tries. Wait a little and try again." }, { "Retry-After": "30" }) : json(503, { code: "unavailable", message: "Busy." })),
+    [endpoint]: () =>
+      ++attempts === 1
+        ? json(
+            429,
+            { code: "too_many_requests", message: "Too many tries. Wait a little and try again." },
+            { "Retry-After": "30" },
+          )
+        : json(503, { code: "unavailable", message: "Busy." }),
   });
   renderApp(link);
   const field = await screen.findByLabelText("Password");
@@ -206,7 +235,8 @@ test("a wait note (429) and an unexpected failure keep the form usable", async (
 test("a session found later by the session read explains itself instead of opening Now, and sends nothing", async () => {
   let signedInElsewhere = false;
   server = mockSession(null, {
-    "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." })),
+    "GET /api/v1/me": () =>
+      signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." }),
   });
   const { client } = renderApp(link);
   await screen.findByLabelText("Password");
@@ -224,7 +254,8 @@ test("a session found by a passive read while Join is pending stays on the confl
   let release: () => void = () => undefined;
   const wait = new Promise<void>((resolve) => (release = resolve));
   server = mockSession(null, {
-    "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." })),
+    "GET /api/v1/me": () =>
+      signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." }),
     [endpoint]: async () => {
       await wait;
       return json(409, { code: "invite_already_signed_in", message: "Server words." });

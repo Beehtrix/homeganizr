@@ -18,7 +18,9 @@
   box-shadow: var(--depth-lg) var(--depth-lg) 0 0 var(--action-face);
   margin: 0 var(--depth-lg) var(--depth-lg) 0;
 }
-.dialog:focus { outline: none; }
+.dialog:focus {
+  outline: none;
+}
 .bar {
   display: flex;
   align-items: center;
@@ -32,6 +34,17 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.body { padding: 20px 18px 6px; }
-.body p { margin-top: 10px; color: var(--text-dim); }
-.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 14px; padding: 18px 22px 22px 18px; }
+.body {
+  padding: 20px 18px 6px;
+}
+.body p {
+  margin-top: 10px;
+  color: var(--text-dim);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 18px 22px 22px 18px;
+}

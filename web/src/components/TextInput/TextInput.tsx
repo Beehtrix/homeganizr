@@ -17,7 +17,10 @@ type Common = {
 
 export type TextInputProps = Common &
   (
-    | ({ multiline?: false; look?: "num" | "date" | "time" | "title"; ref?: Ref<HTMLInputElement> } & Omit<InputHTMLAttributes<HTMLInputElement>, "className">)
+    | ({ multiline?: false; look?: "num" | "date" | "time" | "title"; ref?: Ref<HTMLInputElement> } & Omit<
+        InputHTMLAttributes<HTMLInputElement>,
+        "className"
+      >)
     | ({ multiline: true; look?: undefined } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className">)
   );
 
@@ -28,9 +31,14 @@ export function TextInput(props: TextInputProps) {
   const id = (rest as { id?: string }).id ?? autoId;
   const hintId = hint ? `${id}-hint` : undefined;
   const cls = [styles.input, multiline && styles.multiline, look && styles[look]].filter(Boolean).join(" ");
-  const describedBy = [(rest as { "aria-describedby"?: string })["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined;
+  const describedBy =
+    [(rest as { "aria-describedby"?: string })["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined;
   const common = { id, className: cls, "aria-describedby": describedBy, "data-preview": previewState };
-  const help = hint ? <span className={styles.hint} id={hintId}>{hint}</span> : null;
+  const help = hint ? (
+    <span className={styles.hint} id={hintId}>
+      {hint}
+    </span>
+  ) : null;
 
   return (
     <div className={styles.field}>

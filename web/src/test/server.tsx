@@ -12,7 +12,15 @@ import { openSettings } from "./agents";
 export type Me = components["schemas"]["Me"];
 
 export const sam: Me = {
-  member: { id: "0198a000-0000-7000-8000-000000000001", name: "Sam", email: "sam@example.com", colour: "yellow", language: "en", time_format: "h12", owner: true },
+  member: {
+    id: "0198a000-0000-7000-8000-000000000001",
+    name: "Sam",
+    email: "sam@example.com",
+    colour: "yellow",
+    language: "en",
+    time_format: "h12",
+    owner: true,
+  },
   household: { id: "0198a000-0000-7000-8000-000000000002", time_zone: "Europe/Paris" },
 };
 
@@ -106,23 +114,31 @@ const taskInputProperties = ["title", "notes", "schedule", "miss_policy", "assig
 function bodyProblem(key: string, body: unknown): string | null {
   if (key === "POST /api/v1/schedule/preview") {
     const parsed = zSchedule.safeParse(body);
-    return parsed.success ? null : `${key}: ${parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`;
+    return parsed.success
+      ? null
+      : `${key}: ${parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`;
   }
   // A task's definition is nested, so it is held to the contract's own schema (generated with the types).
   if (key === "POST /api/v1/tasks" || /^PUT \/api\/v1\/tasks\/[^/]+$/.test(key)) {
     const parsed = zTaskInput.safeParse(body);
-    if (!parsed.success) return `${key}: ${parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`;
+    if (!parsed.success)
+      return `${key}: ${parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`;
     const extra = Object.keys(body as object).filter((name) => !taskInputProperties.includes(name));
     return extra.length ? `${key}: the contract has no property ${extra.map((name) => `"${name}"`).join(", ")}` : null;
   }
   // A path with an id in it is looked up by its template: "PATCH /api/v1/rooms/<id>" is "PATCH /api/v1/rooms/{roomId}".
-  const shape = (bodyShapes as Record<string, Record<string, "string" | "strings" | "boolean" | readonly (string | number)[]>>)[key.replace(/\/rooms\/[^/]+$/, "/rooms/{roomId}")];
+  const shape = (
+    bodyShapes as Record<string, Record<string, "string" | "strings" | "boolean" | readonly (string | number)[]>>
+  )[key.replace(/\/rooms\/[^/]+$/, "/rooms/{roomId}")];
   if (!shape) return body === undefined ? null : `${key} is not an operation of the contract that takes a body`;
   if (typeof body !== "object" || body === null || Array.isArray(body)) return `${key}: the body is not an object`;
   const sent = body as Record<string, unknown>;
-  if (key === "PATCH /api/v1/me" && Object.keys(sent).length === 0) return `${key}: at least one preference is required`;
-  if (key === "PATCH /api/v1/agent-settings" && Object.keys(sent).length === 0) return `${key}: at least one setting is required`;
-  if (key === "POST /api/v1/agent-tokens" && Array.isArray(sent.tools) && sent.tools.length === 0) return `${key}: tools needs at least one tool, or none sent`;
+  if (key === "PATCH /api/v1/me" && Object.keys(sent).length === 0)
+    return `${key}: at least one preference is required`;
+  if (key === "PATCH /api/v1/agent-settings" && Object.keys(sent).length === 0)
+    return `${key}: at least one setting is required`;
+  if (key === "POST /api/v1/agent-tokens" && Array.isArray(sent.tools) && sent.tools.length === 0)
+    return `${key}: tools needs at least one tool, or none sent`;
   for (const [name, type] of Object.entries(shape)) {
     const value = sent[name];
     if (value === undefined) {
@@ -134,15 +150,18 @@ function bodyProblem(key: string, body: unknown): string | null {
       continue;
     }
     if (type === "strings") {
-      if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) return `${key}: property "${name}" must be a list of strings`;
+      if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
+        return `${key}: property "${name}" must be a list of strings`;
       continue;
     }
     if (typeof type !== "string" && type.some((allowed) => typeof allowed === "number")) {
-      if (typeof value !== "number" || !type.includes(value)) return `${key}: property "${name}" must be one of ${type.join(", ")}`;
+      if (typeof value !== "number" || !type.includes(value))
+        return `${key}: property "${name}" must be one of ${type.join(", ")}`;
       continue;
     }
     if (typeof value !== "string") return `${key}: property "${name}" must be a string`;
-    if (type !== "string" && !(type as readonly (string | number)[]).includes(value)) return `${key}: property "${name}" must be one of ${type.join(", ")}`;
+    if (type !== "string" && !(type as readonly (string | number)[]).includes(value))
+      return `${key}: property "${name}" must be one of ${type.join(", ")}`;
   }
   const extra = Object.keys(sent).filter((name) => !(name in shape));
   return extra.length ? `${key}: the contract has no property ${extra.map((name) => `"${name}"`).join(", ")}` : null;
@@ -207,17 +226,30 @@ export function mockSession(me: Me | null, extra: Record<string, Handler> = {}, 
     // Every House screen asks for the rooms and the members (and the owner for the waiting invites); a test about them
     // says what they are.
     "GET /api/v1/rooms": () => json(200, []),
-    "GET /api/v1/members": () => json(200, me ? [{ id: me.member.id, name: me.member.name, colour: me.member.colour, owner: me.member.owner }] : []),
+    "GET /api/v1/members": () =>
+      json(
+        200,
+        me ? [{ id: me.member.id, name: me.member.name, colour: me.member.colour, owner: me.member.owner }] : [],
+      ),
     "GET /api/v1/invites": () => json(200, []),
     // Every House screen also asks for the household's limits on agents and the member's own tokens.
     "GET /api/v1/agent-settings": () => json(200, openSettings),
     "GET /api/v1/agent-tokens": () => json(200, []),
     // Signing in lands on Now: nothing is planned unless a test says what is.
-    "GET /api/v1/now": () => json(200, { today: "2026-12-02", due_today: [], still_open: [], any_time: [] } satisfies Schemas["Now"]),
+    "GET /api/v1/now": () =>
+      json(200, { today: "2026-12-02", due_today: [], still_open: [], any_time: [] } satisfies Schemas["Now"]),
     // Upcoming likewise: nothing is planned unless a test says what is.
-    "GET /api/v1/upcoming": () => json(200, { today: "2026-12-02", from: "2026-12-03", to: "2027-01-06", tasks: [], days: [] } satisfies Schemas["Upcoming"]),
+    "GET /api/v1/upcoming": () =>
+      json(200, {
+        today: "2026-12-02",
+        from: "2026-12-03",
+        to: "2027-01-06",
+        tasks: [],
+        days: [],
+      } satisfies Schemas["Upcoming"]),
     // All tasks likewise.
-    "GET /api/v1/tasks": () => json(200, { today: "2026-12-02", running: [], paused: [] } satisfies Schemas["TaskList"]),
+    "GET /api/v1/tasks": () =>
+      json(200, { today: "2026-12-02", running: [], paused: [] } satisfies Schemas["TaskList"]),
     ...extra,
   });
 }
@@ -228,7 +260,9 @@ export function renderApp(entry: string | { pathname: string; state: unknown }) 
   let navigate: NavigateFunction;
   function NavigationControl() {
     const navigateTo = useNavigate();
-    useLayoutEffect(() => { navigate = navigateTo; }, [navigateTo]);
+    useLayoutEffect(() => {
+      navigate = navigateTo;
+    }, [navigateTo]);
     return null;
   }
   let where = "";

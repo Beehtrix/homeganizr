@@ -23,7 +23,8 @@ type Props = {
   helpId: string;
 };
 
-const reduceMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduceMotion = () =>
+  typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * One room of the list. Renaming is in place and its state is this row's own: a live message that replaces the list
@@ -33,7 +34,9 @@ const reduceMotion = () => typeof window.matchMedia === "function" && window.mat
  */
 export function RoomRow({ room, onMove, onRemove, onRenamed, say, helpId }: Props) {
   const { t } = useTranslation();
-  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: room.id });
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({
+    id: room.id,
+  });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(room.name);
   const [problem, setProblem] = useState<NameProblem | null>(null);
@@ -97,7 +100,12 @@ export function RoomRow({ room, onMove, onRemove, onRenamed, say, helpId }: Prop
       } catch (error) {
         const reason = refusalOf(error);
         // someone removed it: the list refreshes by itself
-        after = reason === "room_not_found" ? "close" : reason === "invalid_name" || reason === "room_name_taken" ? reason : "failed";
+        after =
+          reason === "room_not_found"
+            ? "close"
+            : reason === "invalid_name" || reason === "room_name_taken"
+              ? reason
+              : "failed";
       }
       busy.current = false;
       setSaving(false);
@@ -116,7 +124,15 @@ export function RoomRow({ room, onMove, onRemove, onRenamed, say, helpId }: Prop
 
   function onHandleKey(event: KeyboardEvent) {
     const move: Move | null =
-      event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : event.key === "Home" ? "first" : event.key === "End" ? "last" : null;
+      event.key === "ArrowUp"
+        ? -1
+        : event.key === "ArrowDown"
+          ? 1
+          : event.key === "Home"
+            ? "first"
+            : event.key === "End"
+              ? "last"
+              : null;
     if (move === null) return;
     event.preventDefault();
     onMove(move);
@@ -184,7 +200,13 @@ export function RoomRow({ room, onMove, onRemove, onRenamed, say, helpId }: Prop
         <span className={styles.name}>{room.name}</span>
       </span>
       <span className={styles.keys}>
-        <Button ref={renameKey} size="sm" onClick={open} aria-label={t("rooms.renameName", { name: room.name })} data-room-key="rename">
+        <Button
+          ref={renameKey}
+          size="sm"
+          onClick={open}
+          aria-label={t("rooms.renameName", { name: room.name })}
+          data-room-key="rename"
+        >
           {t("rooms.renameKey")}
         </Button>
         <Button

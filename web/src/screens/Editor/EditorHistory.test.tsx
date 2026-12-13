@@ -9,7 +9,9 @@ afterEach(() => server.restore());
 
 const today = "2026-12-02";
 const preview = () => json(200, { sentence: "Every month.", note: "", nextDates: ["2026-12-12"] });
-const repeating = task(7, "Water the plants", { schedule: { kind: "afterCompletion", every: 1, unit: "weeks", firstDue: "2026-12-10" } });
+const repeating = task(7, "Water the plants", {
+  schedule: { kind: "afterCompletion", every: 1, unit: "weeks", firstDue: "2026-12-10" },
+});
 const path = `/api/v1/tasks/${repeating.id}`;
 
 async function openTask(detail: object, extra: Record<string, () => Response> = {}) {
@@ -68,7 +70,10 @@ test("the panel comes after Who and where and before Pause or delete", async () 
 });
 
 test("a new task has no history panel", async () => {
-  server = mockSession(sam, { "GET /api/v1/now": () => json(200, emptyNow(today)), "POST /api/v1/schedule/preview": preview });
+  server = mockSession(sam, {
+    "GET /api/v1/now": () => json(200, emptyNow(today)),
+    "POST /api/v1/schedule/preview": preview,
+  });
   renderApp("/tasks/new");
   await screen.findByLabelText("Title");
   expect(screen.queryByRole("region", { name: "Done before" })).toBeNull();
@@ -82,7 +87,13 @@ test("a live change brings a new completion and takes an undone one away, withou
   const socket = FakeWebSocket.all[0]!;
   act(() => socket.open());
 
-  detail = { ...repeating, done_before: [{ date: "2026-12-01", member_id: alex.id }, { date: "2026-11-24", member_id: samMember.id }] };
+  detail = {
+    ...repeating,
+    done_before: [
+      { date: "2026-12-01", member_id: alex.id },
+      { date: "2026-11-24", member_id: samMember.id },
+    ],
+  };
   act(() => socket.receive({ type: "tasks.changed" }));
   await within(panel()).findByText("Alex");
   expect(within(panel()).getAllByRole("listitem")).toHaveLength(2);
@@ -100,7 +111,13 @@ test("a row that was there keeps its element when a newer completion arrives abo
   await openTask(detail, { [`GET ${path}`]: () => json(200, detail) });
   const row = within(panel()).getAllByRole("listitem")[0]!;
   act(() => FakeWebSocket.all[0]!.open());
-  detail = { ...repeating, done_before: [{ date: "2026-12-01", member_id: alex.id }, { date: "2026-11-24", member_id: samMember.id }] };
+  detail = {
+    ...repeating,
+    done_before: [
+      { date: "2026-12-01", member_id: alex.id },
+      { date: "2026-11-24", member_id: samMember.id },
+    ],
+  };
   act(() => FakeWebSocket.all[0]!.receive({ type: "tasks.changed" }));
   await within(panel()).findByText("Alex");
   expect(within(panel()).getAllByRole("listitem")[1]).toBe(row);

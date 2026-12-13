@@ -59,7 +59,14 @@ test("the token is taken off the address, held in memory, and sent only in the b
   expect(server.bodies[endpoint]).toEqual([{ token: "reset-token", password }]);
   expect(client.getQueryData(sessionKeys.me)).toEqual(sam);
   expect(JSON.stringify(window.history.state)).not.toContain("reset-token");
-  expect(JSON.stringify(client.getQueryCache().getAll().map(({ state }) => state.data))).not.toContain("reset-token");
+  expect(
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    ),
+  ).not.toContain("reset-token");
   for (const storage of [localStorage, sessionStorage]) {
     expect(JSON.stringify(storage)).not.toContain("reset-token");
     expect(JSON.stringify(storage)).not.toContain(password);
@@ -85,7 +92,9 @@ test("the device's language is sent", async () => {
 
 test("a short password is told so without a request; a refused one by the server's words", async () => {
   const user = userEvent.setup();
-  server = mockSession(null, { [endpoint]: () => json(422, { code: "password_too_short", message: "Server words about length." }) });
+  server = mockSession(null, {
+    [endpoint]: () => json(422, { code: "password_too_short", message: "Server words about length." }),
+  });
   renderApp(link);
   const field = await screen.findByLabelText("New password");
   await user.type(field, "short");
@@ -121,22 +130,27 @@ test("one press, one request: a double click and Enter twice send one", async ()
   expect(server.requests.filter((request) => request === endpoint)).toHaveLength(1);
 });
 
-test.each(["missing", "unusable"])("a %s link shows the one plain screen, with a way to ask for a new one", async (kind) => {
-  const user = userEvent.setup();
-  server = mockSession(null, { [endpoint]: () => json(410, unusable) });
-  const { client } = renderApp(kind === "missing" ? "/reset-password" : link);
-  if (kind === "unusable") {
-    await user.type(await screen.findByLabelText("New password"), password);
-    await user.click(save());
-  }
-  expect(await screen.findByRole("heading", { name: "This link can’t be used any more." })).toHaveFocus();
-  expect(screen.getByText("A link works once, and for 1 hour. Ask for a new one and it will be on its way.")).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Open signed-in account" })).not.toBeInTheDocument();
-  expect(client.getQueryData(sessionKeys.me)).toBeNull();
-  expect(server.requests.filter((request) => request === endpoint)).toHaveLength(kind === "missing" ? 0 : 1);
-  await user.click(screen.getByRole("link", { name: "Ask for a new link" }));
-  expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument();
-});
+test.each(["missing", "unusable"])(
+  "a %s link shows the one plain screen, with a way to ask for a new one",
+  async (kind) => {
+    const user = userEvent.setup();
+    server = mockSession(null, { [endpoint]: () => json(410, unusable) });
+    const { client } = renderApp(kind === "missing" ? "/reset-password" : link);
+    if (kind === "unusable") {
+      await user.type(await screen.findByLabelText("New password"), password);
+      await user.click(save());
+    }
+    expect(await screen.findByRole("heading", { name: "This link can’t be used any more." })).toHaveFocus();
+    expect(
+      screen.getByText("A link works once, and for 1 hour. Ask for a new one and it will be on its way."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open signed-in account" })).not.toBeInTheDocument();
+    expect(client.getQueryData(sessionKeys.me)).toBeNull();
+    expect(server.requests.filter((request) => request === endpoint)).toHaveLength(kind === "missing" ? 0 : 1);
+    await user.click(screen.getByRole("link", { name: "Ask for a new link" }));
+    expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument();
+  },
+);
 
 test("a link that cannot be used, in a browser that is signed in, also offers the account", async () => {
   const user = userEvent.setup();
@@ -153,7 +167,8 @@ test("a browser already signed in is not changed: the link stays usable and the 
   const user = userEvent.setup();
   let signedInElsewhere = false;
   server = mockSession(null, {
-    "GET /api/v1/me": () => (signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." })),
+    "GET /api/v1/me": () =>
+      signedInElsewhere ? json(200, sam) : json(401, { code: "not_signed_in", message: "Sign in first." }),
     [endpoint]: () => json(409, { code: "password_reset_already_signed_in", message: "Server words." }),
   });
   const { client } = renderApp(link);
@@ -190,7 +205,11 @@ test("a wait note (429) and an unexpected failure keep the form usable", async (
   server = mockSession(null, {
     [endpoint]: () =>
       ++attempts === 1
-        ? json(429, { code: "too_many_requests", message: "Too many tries. Wait a little and try again." }, { "Retry-After": "30" })
+        ? json(
+            429,
+            { code: "too_many_requests", message: "Too many tries. Wait a little and try again." },
+            { "Retry-After": "30" },
+          )
         : json(503, { code: "unavailable", message: "Busy." }),
   });
   renderApp(link);
@@ -200,6 +219,8 @@ test("a wait note (429) and an unexpected failure keep the form usable", async (
   expect(await screen.findByText("Too many tries. Wait a little and try again.")).toBeInTheDocument();
   await user.type(field, password);
   await user.click(save());
-  expect(await screen.findByText("We couldn’t save your password right now. Try again in a moment.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("We couldn’t save your password right now. Try again in a moment."),
+  ).toBeInTheDocument();
   expect(save()).not.toHaveAttribute("aria-disabled");
 });

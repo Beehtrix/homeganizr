@@ -1,0 +1,18 @@
+gen/
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+screenshots/
+mockup-screenshots/
+
+*-lock.json
+npm-shrinkwrap.json
+pnpm-lock.yaml
+*.lock
+
+# Preserve the order and layout of ignore rules.
+.gitignore
+.prettierignore

@@ -12,7 +12,8 @@ export function readPendingLanguage(): PendingLanguage | null {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(pendingKey) ?? "null");
     if (typeof value === "object" && value !== null && "member" in value && "language" in value) {
-      if (typeof value.member === "string" && isLanguage(value.language)) return { member: value.member, language: value.language };
+      if (typeof value.member === "string" && isLanguage(value.language))
+        return { member: value.member, language: value.language };
     }
   } catch {
     // blocked storage or a value that is not ours: nothing is pending

@@ -5,9 +5,21 @@ import { chooseLanguageAndSave, expect, signedIn as test } from "./support";
 // specs run against a real backend.
 // The answer depends on the Accept-Language the app sends, as the real server's does.
 const words = {
-  en: { sentence: "Monday and Thursday, every week.", note: "Fixed to the calendar.", problem: "The end date is before the start date." },
-  fr: { sentence: "Lundi et jeudi, chaque semaine.", note: "Fixé au calendrier.", problem: "La date de fin est avant la date de début." },
-  es: { sentence: "Lunes y jueves, cada semana.", note: "Fijado al calendario.", problem: "La fecha de fin es anterior a la de inicio." },
+  en: {
+    sentence: "Monday and Thursday, every week.",
+    note: "Fixed to the calendar.",
+    problem: "The end date is before the start date.",
+  },
+  fr: {
+    sentence: "Lundi et jeudi, chaque semaine.",
+    note: "Fixé au calendrier.",
+    problem: "La date de fin est avant la date de début.",
+  },
+  es: {
+    sentence: "Lunes y jueves, cada semana.",
+    note: "Fijado al calendario.",
+    problem: "La fecha de fin es anterior a la de inicio.",
+  },
 } as const;
 
 async function mockPreview(page: Page) {
@@ -20,7 +32,9 @@ async function mockPreview(page: Page) {
       await route.fulfill({ status: 422, json: { code: "invalid_schedule", message: text.problem } });
       return;
     }
-    await route.fulfill({ json: { sentence: text.sentence, note: text.note, nextDates: ["2026-12-07", "2026-12-10"] } });
+    await route.fulfill({
+      json: { sentence: text.sentence, note: text.note, nextDates: ["2026-12-07", "2026-12-10"] },
+    });
   });
 }
 
@@ -42,7 +56,9 @@ test("schedule sentences, notes, errors and dates follow the chosen language", a
   await expect(section.getByText("lundi 7 décembre 2026").first()).toBeVisible();
 });
 
-test("changing the language inside the app, then coming back, shows the new language without a reload", async ({ page }) => {
+test("changing the language inside the app, then coming back, shows the new language without a reload", async ({
+  page,
+}) => {
   await mockPreview(page);
   await page.goto("/components#schedule");
   await expect(page.locator("#schedule").getByText(words.en.sentence).first()).toBeVisible();
@@ -60,5 +76,10 @@ test("changing the language inside the app, then coming back, shows the new lang
 test("a plain sentence of ours shows when the server cannot be reached", async ({ page }) => {
   await page.route("**/api/v1/schedule/preview", (route) => route.abort());
   await page.goto("/components#schedule");
-  await expect(page.locator("#schedule").getByText(/could not be read out just now/).first()).toBeVisible();
+  await expect(
+    page
+      .locator("#schedule")
+      .getByText(/could not be read out just now/)
+      .first(),
+  ).toBeVisible();
 });

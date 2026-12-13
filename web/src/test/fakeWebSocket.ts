@@ -34,7 +34,9 @@ export class FakeWebSocket {
 
   /** `message` is sent as JSON, unless it is a string, which is sent as it is. */
   receive(message: unknown) {
-    this.onmessage?.(new MessageEvent("message", { data: typeof message === "string" ? message : JSON.stringify(message) }));
+    this.onmessage?.(
+      new MessageEvent("message", { data: typeof message === "string" ? message : JSON.stringify(message) }),
+    );
   }
 
   drop() {

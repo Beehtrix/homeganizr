@@ -21,33 +21,97 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.title:hover { text-decoration: underline; text-decoration-color: var(--state-lit); text-underline-offset: 4px; text-decoration-thickness: 2px; }
-.time { margin-bottom: 6px; line-height: 1; }
-.meta { margin-top: 2px; font-size: var(--fs-small); color: var(--text-dim); }
-.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.check { display: flex; }
-.discard { margin-left: auto; margin-right: var(--depth-sm); margin-bottom: var(--depth-sm); }
+.title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--state-lit);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+.time {
+  margin-bottom: 6px;
+  line-height: 1;
+}
+.meta {
+  margin-top: 2px;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.check {
+  display: flex;
+}
+.discard {
+  margin-left: auto;
+  margin-right: var(--depth-sm);
+  margin-bottom: var(--depth-sm);
+}
 
-.done { border-color: var(--border-line); background: transparent; }
-.done .title { color: var(--text-faint); text-decoration: line-through; text-decoration-thickness: 2px; }
-.done .meta { color: var(--text-faint); }
-.done .chips > * { opacity: 0.6; }
-.done .discard { display: none; }
-.pending .discard { display: none; }
-.done.pending { border-color: var(--state-lit); }
+.done {
+  border-color: var(--border-line);
+  background: transparent;
+}
+.done .title {
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.done .meta {
+  color: var(--text-faint);
+}
+.done .chips > * {
+  opacity: 0.6;
+}
+.done .discard {
+  display: none;
+}
+.pending .discard {
+  display: none;
+}
+.done.pending {
+  border-color: var(--state-lit);
+}
 
-.discarded { border-style: dashed; border-color: var(--text-faint); background: transparent; }
-.discarded .check { visibility: hidden; }
-.discarded .title { color: var(--text-faint); }
+.discarded {
+  border-style: dashed;
+  border-color: var(--text-faint);
+  background: transparent;
+}
+.discarded .check {
+  visibility: hidden;
+}
+.discarded .title {
+  color: var(--text-faint);
+}
 .discarded .meta,
-.discarded .chips { display: none; }
-.discarded .foot { margin-top: 0; }
+.discarded .chips {
+  display: none;
+}
+.discarded .foot {
+  margin-top: 0;
+}
 
-.compact { gap: 12px; padding: 12px; }
-.compact .foot { margin-top: 8px; }
+.compact {
+  gap: 12px;
+  padding: 12px;
+}
+.compact .foot {
+  margin-top: 8px;
+}
 /* No check on a row that can only be read: the room it would take stays, so the titles line up (the check is 36px wide). */
-.plain .check { width: 36px; }
+.plain .check {
+  width: 36px;
+}
 
 /* Leaving: the row folds away (see TaskCard; the screen does not use it with reduced motion). */
 .leaving {

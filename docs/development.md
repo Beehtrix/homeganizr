@@ -24,13 +24,14 @@ Follow the getting-started instructions in `README.md`. In a linked worktree, co
 - `mise.lock` pins tool versions and records checksums for downloaded tool artifacts where supported. CI actions are pinned to commit hashes.
 - `mise run govulncheck` scans the backend Go module against the official Go vulnerability database and fails when the code reaches a known vulnerable symbol.
 - Fonts are bundled with the app from npm packages; nothing is loaded from Google at runtime.
+- Prettier is pinned in `web/package.json` and installed by `mise run setup:web`. Run `mise run fmt` to format `web/`. See [[frontend#Formatting]] for the files it covers.
 - **Worktrees are independent.** Ports, the Compose project name and the URLs built from them come from variables: defaults in `mise.toml`, overrides in `.env`. In a linked git worktree, `worktree:env` (run by `mise run setup`) derives the project name from the folder plus a hash of the full path (`homeganizr-<folder>-<hash>`) and nine ports from blocks of ten, selected by hashing the path, skipping blocks that are busy or reserved in another worktree's `.env`, and keeps them across runs. The managed block sets the loopback metrics address from the assigned metrics port, so it takes precedence over an inherited address. The block records its path and owns its variables: a copied or damaged block is regenerated, and earlier assignments of those variables in `.env` are commented out. Tasks that run the worktree's own Compose services or use its ports refuse to run before `worktree:guard` confirms the block. The shared `obs:up` task exits in a linked worktree. The tool is `backend/tools/worktreeenv`. `mise run dev` starts Vite with a strict port in every checkout. The main checkout keeps the default ports. `mise run worktree:clean` removes a worktree's containers, network and volumes; `db:down` removes the current Compose project's containers and network and keeps its volumes.
 - Tests that need PostgreSQL skip when none is reachable; run `mise run db:up` first. They also skip, with a reason saying to run `mise run db:up`, when the migration role does not exist yet (a database volume older than [[#Database roles|the role split]]). Any other failure to create a test database fails the test. CI starts a PostgreSQL service, and there (`CI=true`) no test skips for want of a database: a test that cannot reach it fails. `mise run test` lists skipped tests and their reasons; a plain `go test ./...` shows them only with `-v`. Each test creates its own database, owned and migrated by the migration role; see [[#Database roles]].
 - `mise run test` runs the Go tests through gotestsum (`gotestsum --format pkgname -- ./...`), with the same `go test` flags and database settings as a plain `go test ./...`. To run a subset, call it directly from `backend/`, with `go test` arguments after the `--`: `gotestsum -- ./internal/schedule/... -run TestName`.
 - CI runs the same task. There, gotestsum also writes a JUnit report and a JSON log (through `GOTESTSUM_JUNITFILE` and `GOTESTSUM_JSONFILE`, outside the checkout); the job summary shows the totals, any failed tests and the slowest tests, and the JUnit file is kept for 7 days as the `go-test-report` artifact.
 - CI runs the cheap checks first and restores Go's caches from `main`; see [[workflow#Repository settings]]. It sets `GOFLAGS=-count=1` so that every test runs; a local run keeps Go's test cache.
 - `mise run lint`, `mise run test` and `mise run setup` each run their parts in order and stop at the first failure. The parts can be run alone, and the CI jobs do so: `lint:go`, `lint:web`, `test:go`, `test:web`, and `setup:web` (the web dependencies only).
-- `mise run lint` type-checks the web app. `mise run build` only bundles it (`npm --prefix web run build:bundle`), so run lint to find a type error. `npm --prefix web run build` still does both.
+- The `lint:web` task checks Prettier formatting and runs ESLint and TypeScript. `mise run build` only bundles the web app (`npm --prefix web run build:bundle`). `npm --prefix web run build` still bundles and type-checks it.
 - Go's module cache and npm's cache stay in their default locations in the home directory. They are caches, not installed tools.
 
 ## Browser tests and screenshots
@@ -93,6 +94,8 @@ Open <http://localhost:3000>, sign in with the development account (`admin` / `a
 4. CI regenerates and fails if the result differs from what is committed.
 
 WebSocket event payloads are defined as schemas in the same OpenAPI document, so their types are generated on both sides as well.
+
+Run `git blame --ignore-revs-file .git-blame-ignore-revs -- <path>` to trace lines back past the bulk Prettier reformat.
 
 ## Secrets
 

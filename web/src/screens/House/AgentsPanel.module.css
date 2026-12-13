@@ -8,22 +8,83 @@
   border-top: 2px dashed var(--border-line);
   min-width: 0;
 }
-.first { margin-top: 0; padding-top: 0; border-top: 0; }
-.section:focus, .once:focus { outline: none; }
+.first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.section:focus,
+.once:focus {
+  outline: none;
+}
 
-.lead { margin: 0; overflow-wrap: anywhere; }
-.keyRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 0 var(--depth-sm) var(--depth-sm) 0; }
+.lead {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--depth-sm) var(--depth-sm) 0;
+}
 
-.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
-.group legend { padding: 0; margin-bottom: var(--space-2); }
-.tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.tool { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-width: 0; min-height: 44px; }
-.toolName { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
-.reason { flex: 1 1 100%; margin: 0 0 var(--space-2); font-size: var(--fs-small); color: var(--text-dim); overflow-wrap: anywhere; }
-.tag { flex: none; }
+.groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.group legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  min-height: 44px;
+}
+.toolName {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reason {
+  flex: 1 1 100%;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.tag {
+  flex: none;
+}
 
-.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
 
 /* The shown-once block: the secret in a lit frame so that it is seen as the one thing to act on. */
 .once {
@@ -37,21 +98,48 @@
   box-shadow: 0 0 14px var(--action-glow);
   min-width: 0;
 }
-.copyNote { margin: 0; min-height: 1.5em; color: var(--text-strong); }
+.copyNote {
+  margin: 0;
+  min-height: 1.5em;
+  color: var(--text-strong);
+}
 
 /* A switch's words wrap inside the panel (the long French and Spanish names, and "Undo a completed or discarded task"). */
 .section > label,
-.tools label { display: flex; max-width: 100%; min-width: 0; }
+.tools label {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+}
 .section > label > span:last-child,
-.tools label > span:last-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.tools label > span:last-child {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* A key's label wraps when it is longer than the panel is wide ("Elegir herramientas permitidas" at 320px). */
-.keyRow > button { max-width: 100%; white-space: normal; text-align: left; line-height: 1.3; }
+.keyRow > button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+}
 
 /* Agent access is off: the tool switches keep their stored state and stay operable, but read as not in effect. */
-.notInEffect input:checked + span[class] { border-color: var(--border-line); box-shadow: none; }
-.notInEffect input:checked + span[class] > span { background: var(--border-line); box-shadow: none; }
-.notInEffect label > span:last-child { color: var(--text-off); }
+.notInEffect input:checked + span[class] {
+  border-color: var(--border-line);
+  box-shadow: none;
+}
+.notInEffect input:checked + span[class] > span {
+  background: var(--border-line);
+  box-shadow: none;
+}
+.notInEffect label > span:last-child {
+  color: var(--text-off);
+}
 
 /* The Revoke key goes under the text of a token on a narrow screen, instead of squeezing the name into a column. */
-.tokenMain { flex-basis: 8rem; }
+.tokenMain {
+  flex-basis: 8rem;
+}

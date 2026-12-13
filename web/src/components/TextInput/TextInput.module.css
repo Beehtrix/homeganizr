@@ -1,6 +1,16 @@
-.field { display: grid; align-content: start; gap: 6px; }
-.label { font-weight: 700; font-size: 0.9375rem; }
-.hint { font-size: var(--fs-small); color: var(--text-dim); }
+.field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.label {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+.hint {
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
 
 .input {
   width: 100%;
@@ -12,14 +22,28 @@
   color: var(--text-strong);
   box-shadow: inset 3px 3px 0 0 var(--well-shadow);
 }
-.multiline { min-height: 96px; resize: vertical; line-height: 1.45; }
-.input::placeholder { color: var(--text-faint); opacity: 1; }
+.multiline {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.input::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
 .input:hover,
-.input[data-preview="hover"] { border-color: var(--text-faint); }
+.input[data-preview="hover"] {
+  border-color: var(--text-faint);
+}
 .input:focus,
-.input[data-preview="focus"] { border-color: var(--state-lit); }
+.input[data-preview="focus"] {
+  border-color: var(--state-lit);
+}
 .input:focus-visible,
-.input[data-preview="focus"] { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.input[data-preview="focus"] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
 /* disabled, or busy while its request is on its way (read-only, aria-disabled, still focusable) */
 .input:disabled,
 .input[aria-disabled="true"] {
@@ -28,13 +52,38 @@
   box-shadow: none;
   cursor: not-allowed;
 }
-.num { width: 76px; text-align: center; font-weight: 700; }
+.num {
+  width: 76px;
+  text-align: center;
+  font-weight: 700;
+}
 /* It fills its field, as in the mockup, where the input is the field's own grid item. */
-.date { min-width: 170px; }
-.time { width: auto; min-width: 150px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.title { font-size: 1.125rem; font-weight: 700; }
+.date {
+  min-width: 170px;
+}
+.time {
+  width: auto;
+  min-width: 150px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
 
 /* An input with a small key beside it (Show/Hide on a password) */
-.withAction { display: flex; gap: 10px; align-items: flex-start; }
-.withAction > .input { flex: 1 1 auto; min-width: 0; }
-.withAction > :not(.input) { flex: none; margin: 0 var(--depth-sm) var(--depth-sm) 0; min-height: 44px; }
+.withAction {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.withAction > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.withAction > :not(.input) {
+  flex: none;
+  margin: 0 var(--depth-sm) var(--depth-sm) 0;
+  min-height: 44px;
+}

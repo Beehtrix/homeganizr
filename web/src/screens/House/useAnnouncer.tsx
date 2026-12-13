@@ -7,7 +7,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
  * `scope` names what the announcements belong to (Now passes the session epoch): when it changes, the region is empty
  * at once and an announcement still waiting is never made, so nothing said in one scope is heard in the next.
  */
-export function useAnnouncer(scope: unknown = null): { say: (text: string) => void; add: (text: string) => void; clear: () => void; region: ReactNode } {
+export function useAnnouncer(scope: unknown = null): {
+  say: (text: string) => void;
+  add: (text: string) => void;
+  clear: () => void;
+  region: ReactNode;
+} {
   const [said, setSaid] = useState<{ scope: unknown; text: string }>({ scope, text: "" });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scopeNow = useRef(scope);

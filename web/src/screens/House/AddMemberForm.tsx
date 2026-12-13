@@ -140,7 +140,9 @@ export function AddMemberForm({
             value={email}
             readOnly={adding}
             aria-disabled={adding || undefined}
-            aria-invalid={emailProblem?.reason === "invalid_email" || emailProblem?.reason === "already_invited" ? true : undefined}
+            aria-invalid={
+              emailProblem?.reason === "invalid_email" || emailProblem?.reason === "already_invited" ? true : undefined
+            }
             aria-describedby={emailProblem ? emailNoteId : undefined}
             hint={t("members.emailHint")}
             onChange={(event) => {

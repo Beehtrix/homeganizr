@@ -139,11 +139,14 @@ function catalogueCharacters(
 test("checks tag-shaped literal text in the plain sign-in prompt", () => {
   const key = "screens.signIn.press";
   expect(keyUses).toContainEqual(expect.objectContaining({ key, kind: "plain" }));
-  const characters = catalogueCharacters({
-    en: {},
-    es: {},
-    fr: { screens: { signIn: { press: "Appuie sur <Start\u202F>" } } },
-  }, keyUses);
+  const characters = catalogueCharacters(
+    {
+      en: {},
+      es: {},
+      fr: { screens: { signIn: { press: "Appuie sur <Start\u202F>" } } },
+    },
+    keyUses,
+  );
   for (const character of ["\u202F", "<", ">", "S"]) {
     expect(characters.get(character)).toEqual(new Set([`fr:${key}`]));
   }
@@ -177,13 +180,15 @@ test.each([
   ["silkscreen", 400],
   ["silkscreen", 700],
 ])("%s %i covers the web catalogues", (family, weight) => {
-  const faces = cssImports.filter((path) => path.startsWith(`@fontsource/${family}/`)).flatMap((path) => {
-    const cssFile = require.resolve(path);
-    const css = readFileSync(cssFile, "utf8");
-    return [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)]
-      .map((match) => ({ cssFile, css: match[1] }))
-      .filter(({ css }) => new RegExp(`font-weight:\\s*${weight}\\s*;`).test(css));
-  });
+  const faces = cssImports
+    .filter((path) => path.startsWith(`@fontsource/${family}/`))
+    .flatMap((path) => {
+      const cssFile = require.resolve(path);
+      const css = readFileSync(cssFile, "utf8");
+      return [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)]
+        .map((match) => ({ cssFile, css: match[1] }))
+        .filter(({ css }) => new RegExp(`font-weight:\\s*${weight}\\s*;`).test(css));
+    });
   // Revisit this check if we split a face across Unicode ranges.
   expect(faces, "expected one imported face for this weight").toHaveLength(1);
   const [{ cssFile, css }] = faces;

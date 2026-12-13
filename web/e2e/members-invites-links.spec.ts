@@ -1,8 +1,27 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createMember, expect, newBrowserContext, open, password, test, uniqueEmail, words } from "./support";
 import {
-  addEmail, addMember, createMemberAfterMail, addName, expectNoNewMail, expectUnusable, expectUnusableScreen, join, mailIds, openJoin, panel, panelNote,
-  pressJoin, removeDialog, removeKey, resendKey, rowOf, rows, waitForInviteMail, waitingInvites, withdrawKey,
+  addEmail,
+  addMember,
+  createMemberAfterMail,
+  addName,
+  expectNoNewMail,
+  expectUnusable,
+  expectUnusableScreen,
+  join,
+  mailIds,
+  openJoin,
+  panel,
+  panelNote,
+  pressJoin,
+  removeDialog,
+  removeKey,
+  resendKey,
+  rowOf,
+  rows,
+  waitForInviteMail,
+  waitingInvites,
+  withdrawKey,
 } from "./invites";
 import { observeLive } from "./tasks";
 
@@ -11,7 +30,11 @@ const computer = { width: 1280, height: 800 };
 test.describe("invite links and what the owner may do with them", () => {
   test.use({ viewport: computer });
 
-  test("an invite is withdrawn at once, its link is unusable, and its address can be invited again", async ({ page, context, browser }) => {
+  test("an invite is withdrawn at once, its link is unusable, and its address can be invited again", async ({
+    page,
+    context,
+    browser,
+  }) => {
     test.setTimeout(150_000);
     await createMember(context.request);
     await open(page, "/house", "House");
@@ -38,7 +61,10 @@ test.describe("invite links and what the owner may do with them", () => {
     const bare = await visitor.newPage();
     await bare.goto("/join");
     await expectUnusableScreen(bare);
-    await expect(bare.getByRole("main")).toHaveText((await withdrawn.getByRole("main").innerText()).replace(/\s+/g, " ").trim(), { useInnerText: true });
+    await expect(bare.getByRole("main")).toHaveText(
+      (await withdrawn.getByRole("main").innerText()).replace(/\s+/g, " ").trim(),
+      { useInnerText: true },
+    );
 
     // Wait for the address's mail cooldown, as in the removed-member flow.
     await sleep(61_000);
@@ -53,7 +79,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await visitor.close();
   });
 
-  test("a link works once: the second try, in another browser, gets the plain screen", async ({ page, context, browser }) => {
+  test("a link works once: the second try, in another browser, gets the plain screen", async ({
+    page,
+    context,
+    browser,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     const email = uniqueEmail("eli");
@@ -68,7 +98,10 @@ test.describe("invite links and what the owner may do with them", () => {
     await second.close();
   });
 
-  test("the same address twice is 'Already invited'; a bad name or email is refused with a plain note and keeps what was typed", async ({ page, context }) => {
+  test("the same address twice is 'Already invited'; a bad name or email is refused with a plain note and keeps what was typed", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     const email = uniqueEmail("fay");
@@ -103,7 +136,10 @@ test.describe("invite links and what the owner may do with them", () => {
     await expectNoNewMail(email, before);
   });
 
-  test("a household holds five people, members and waiting invites together: the sixth is refused with a plain note", async ({ page, context }) => {
+  test("a household holds five people, members and waiting invites together: the sixth is refused with a plain note", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     for (const name of ["Ann", "Bob", "Cat", "Dan"]) await addMember(page, name, uniqueEmail(name.toLowerCase()));
@@ -119,7 +155,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await expect(rowOf(page, "Eve")).toContainText("Invited");
   });
 
-  test("an address that already has an account looks like any invite to the owner; that address gets the short mail with no link", async ({ page, context, browser }) => {
+  test("an address that already has an account looks like any invite to the owner; that address gets the short mail with no link", async ({
+    page,
+    context,
+    browser,
+  }) => {
     const owner = await createMember(context.request, { name: "Olive" });
     const otherContext = await newBrowserContext(browser, { viewport: computer });
     const taken = await createMember(otherContext.request, { name: "Taken" });
@@ -140,7 +180,9 @@ test.describe("invite links and what the owner may do with them", () => {
     }
     // No member was made, and nothing changed for the account that exists.
     expect((await otherContext.request.get("/api/v1/members")).ok()).toBe(true);
-    const names = ((await (await otherContext.request.get("/api/v1/members")).json()) as { name: string }[]).map(({ name }) => name);
+    const names = ((await (await otherContext.request.get("/api/v1/members")).json()) as { name: string }[]).map(
+      ({ name }) => name,
+    );
     expect(names).toEqual(["Taken"]);
 
     // The owner's own address, too, is an address with an account.
@@ -152,7 +194,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await otherContext.close();
   });
 
-  test("an invite whose address gets an account of its own before the link is used can't be used", async ({ page, context, browser }) => {
+  test("an invite whose address gets an account of its own before the link is used can't be used", async ({
+    page,
+    context,
+    browser,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     const email = uniqueEmail("hal");
@@ -167,7 +213,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await visitor.close();
   });
 
-  test("a link opened in a browser that is signed in changes nothing, says so, and stays usable for someone else", async ({ page, context, browser }) => {
+  test("a link opened in a browser that is signed in changes nothing, says so, and stays usable for someone else", async ({
+    page,
+    context,
+    browser,
+  }) => {
     const owner = await createMember(context.request);
     await open(page, "/house", "House");
     const email = uniqueEmail("ida");
@@ -187,7 +237,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await visitor.close();
   });
 
-  test("a short password on the join screen is refused with a note and the link stays usable", async ({ page, context, browser }) => {
+  test("a short password on the join screen is refused with a note and the link stays usable", async ({
+    page,
+    context,
+    browser,
+  }) => {
     await createMember(context.request);
     await open(page, "/house", "House");
     const email = uniqueEmail("jo");
@@ -204,7 +258,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await visitor.close();
   });
 
-  test("an invite to an address that was removed earlier works again as a new member; the old password stays dead", async ({ page, context, browser }) => {
+  test("an invite to an address that was removed earlier works again as a new member; the old password stays dead", async ({
+    page,
+    context,
+    browser,
+  }) => {
     test.setTimeout(150_000);
     await createMember(context.request);
     await open(page, "/house", "House");
@@ -225,7 +283,9 @@ test.describe("invite links and what the owner may do with them", () => {
     const again = await waitForInviteMail(email, seen);
     const second = await newBrowserContext(browser, { viewport: computer });
     await join(await second.newPage(), again.link!, "second password here");
-    const oldPassword = await second.request.post("/api/v1/session", { data: { email, password: "first password here" } });
+    const oldPassword = await second.request.post("/api/v1/session", {
+      data: { email, password: "first password here" },
+    });
     expect(oldPassword.status()).toBe(401);
     await expect(rowOf(page, "Kit")).not.toContainText("Invited");
     await expect(removeKey(page, "Kit")).toBeVisible();
@@ -233,7 +293,11 @@ test.describe("invite links and what the owner may do with them", () => {
     await second.close();
   });
 
-  test("sending again within the minute says to wait and changes nothing; a minute later the new link works, the old one does not, and another window hears of it", async ({ page, context, browser }) => {
+  test("sending again within the minute says to wait and changes nothing; a minute later the new link works, the old one does not, and another window hears of it", async ({
+    page,
+    context,
+    browser,
+  }) => {
     test.setTimeout(150_000);
     await createMember(context.request);
     await open(page, "/house", "House");
@@ -249,7 +313,9 @@ test.describe("invite links and what the owner may do with them", () => {
     await peerLive.connected();
 
     // Too soon: the press is answered 429 with the time to wait, the screen says so, and nothing was sent or changed.
-    const refusal = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/resend"));
+    const refusal = page.waitForResponse(
+      (response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/resend"),
+    );
     await resendKey(page, "Lou").click();
     const refused = await refusal;
     expect(refused.status()).toBe(429);
@@ -275,7 +341,9 @@ test.describe("invite links and what the owner may do with them", () => {
     // The other window heard of the renewed invite and shows the same "Link good until" the owner's window shows. (The
     // text carries the day only, so the new moment itself is read from the server above.)
     await peerLive.received("invites.changed", heard + 1);
-    const until = await rowOf(page, "Lou").getByText(/Link good until/).innerText();
+    const until = await rowOf(page, "Lou")
+      .getByText(/Link good until/)
+      .innerText();
     await expect(rowOf(peer, "Lou")).toContainText(until);
 
     const visitor = await newBrowserContext(browser, { viewport: computer });

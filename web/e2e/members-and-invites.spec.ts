@@ -1,5 +1,30 @@
-import { createMember, expect, newBrowserContext, note, open, password, test, uniqueEmail, whoAmI, words } from "./support";
-import { addMember, join, panel, readable, removeDialog, removeKey, rowOf, rows, signInAs, waitForInviteMail, waitingInvites, householdMembers, inviteSubject } from "./invites";
+import {
+  createMember,
+  expect,
+  newBrowserContext,
+  note,
+  open,
+  password,
+  test,
+  uniqueEmail,
+  whoAmI,
+  words,
+} from "./support";
+import {
+  addMember,
+  join,
+  panel,
+  readable,
+  removeDialog,
+  removeKey,
+  rowOf,
+  rows,
+  signInAs,
+  waitForInviteMail,
+  waitingInvites,
+  householdMembers,
+  inviteSubject,
+} from "./invites";
 import { createTask, editor, now, observeLive } from "./tasks";
 
 const phone = { width: 375, height: 812 };
@@ -10,7 +35,11 @@ for (const viewport of [phone, computer]) {
   test.describe(`members and invites at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("the owner invites, the person joins, both lists follow live; the owner removes them and their window drops to sign-in", async ({ page, context, browser }) => {
+    test("the owner invites, the person joins, both lists follow live; the owner removes them and their window drops to sign-in", async ({
+      page,
+      context,
+      browser,
+    }) => {
       const owner = await createMember(context.request, { name: "Olive" });
       await open(page, "/house", "House");
 
@@ -136,7 +165,11 @@ for (const viewport of [phone, computer]) {
 test.describe("a second household", () => {
   test.use({ viewport: computer });
 
-  test("sees nothing of the first household's members or invites, and cannot reach them by id", async ({ page, context, browser }) => {
+  test("sees nothing of the first household's members or invites, and cannot reach them by id", async ({
+    page,
+    context,
+    browser,
+  }) => {
     await createMember(context.request, { name: "Olive" });
     const waiting = await (async () => {
       const email = uniqueEmail("pending");

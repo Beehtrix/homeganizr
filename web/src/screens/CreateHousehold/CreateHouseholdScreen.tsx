@@ -11,7 +11,11 @@ import { languageNames, useLanguage } from "../../i18n";
 import { useSingleShot } from "../../lib/useSingleShot";
 import { LanguageControl } from "../../shell/LanguageControl";
 import { SessionStatus } from "../../session/RequireMember";
-import { useRequestHouseholdConfirmation, useHouseholdCreation, useRefreshHouseholdCreation } from "../../session/queries";
+import {
+  useRequestHouseholdConfirmation,
+  useHouseholdCreation,
+  useRefreshHouseholdCreation,
+} from "../../session/queries";
 import { AuthHeading, AuthLayout, authStyles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
 import { maxPasswordLength } from "../Auth/password";
@@ -45,10 +49,7 @@ type About = Field | "timezone";
  * `server` is a sentence the server wrote.
  */
 type FieldIssue = "nameMissing" | "emailInvalid" | "passwordShort" | "passwordLong";
-type Note = { field?: About } & (
-  | { kind: FieldIssue | "unavailable" }
-  | { kind: "server"; text: string }
-);
+type Note = { field?: About } & ({ kind: FieldIssue | "unavailable" } | { kind: "server"; text: string });
 
 /** The field a refusal of the server is about, by its code. */
 const fieldOfCode: Record<string, About> = {
@@ -116,7 +117,12 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
   const once = useSingleShot();
 
   // What each field carries when a note is about it (its reason is read with it). Made here: attributes are text to the linter.
-  const marks = { name: about("name"), email: about("email"), password: about("password"), timezone: about("timezone") };
+  const marks = {
+    name: about("name"),
+    email: about("email"),
+    password: about("password"),
+    timezone: about("timezone"),
+  };
 
   function focusField(name: Field) {
     (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.focus();
@@ -247,12 +253,23 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
           }
         />
 
-        <TimeZoneRow line={<Trans i18nKey="screens.create.zoneLine" values={{ zone: zoneCity(canonicalTimeZone(zone)) }} components={{ b: <b /> }} />}>
+        <TimeZoneRow
+          line={
+            <Trans
+              i18nKey="screens.create.zoneLine"
+              values={{ zone: zoneCity(canonicalTimeZone(zone)) }}
+              components={{ b: <b /> }}
+            />
+          }
+        >
           <Button
             ref={zoneKey}
             size="sm"
             aria-label={zoneOpen ? t("screens.create.zoneDoneName") : t("screens.create.zoneChangeName")}
-            aria-expanded={zoneOpen} aria-controls={zonePickerId} onClick={toggleZone}>
+            aria-expanded={zoneOpen}
+            aria-controls={zonePickerId}
+            onClick={toggleZone}
+          >
             {zoneOpen ? t("screens.create.zoneDone") : t("screens.create.zoneChange")}
           </Button>
         </TimeZoneRow>
@@ -264,17 +281,32 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
             value={zone}
             onChange={setZone}
             zones={zones}
-            alternate={alternateZone ? { value: alternateZone, label: t("screens.create.browserZone", { zone: alternateZone }) } : undefined}
+            alternate={
+              alternateZone
+                ? { value: alternateZone, label: t("screens.create.browserZone", { zone: alternateZone }) }
+                : undefined
+            }
             {...marks.timezone}
           />
         ) : null}
 
-        <TimeZoneRow line={<Trans i18nKey="screens.create.languageLine" values={{ language: languageNames[language] }} components={{ b: <b lang={language} /> }} />}>
+        <TimeZoneRow
+          line={
+            <Trans
+              i18nKey="screens.create.languageLine"
+              values={{ language: languageNames[language] }}
+              components={{ b: <b lang={language} /> }}
+            />
+          }
+        >
           <Button
             ref={languageKey}
             size="sm"
             aria-label={languageOpen ? t("screens.create.languageDoneName") : t("screens.create.languageChangeName")}
-            aria-expanded={languageOpen} aria-controls={languageId} onClick={toggleLanguage}>
+            aria-expanded={languageOpen}
+            aria-controls={languageId}
+            onClick={toggleLanguage}
+          >
             {languageOpen ? t("screens.create.zoneDone") : t("screens.create.zoneChange")}
           </Button>
         </TimeZoneRow>
@@ -295,7 +327,10 @@ function CreateForm({ onAccepted }: { onAccepted: () => void }) {
       </form>
 
       <p className={authStyles.help}>
-        <Trans i18nKey="screens.create.haveAccount" components={{ signin: <Link className={authStyles.link} to="/signin" /> }} />
+        <Trans
+          i18nKey="screens.create.haveAccount"
+          components={{ signin: <Link className={authStyles.link} to="/signin" /> }}
+        />
       </p>
     </AuthLayout>
   );

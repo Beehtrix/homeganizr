@@ -5,7 +5,16 @@ import { vi } from "vitest";
 import { applyMessage } from "../live/applyMessage";
 import { useUndoWindow } from "../screens/Now/useUndoWindow";
 import { entry, emptyNow, type Now, type NowEntry } from "../test/tasks";
-import { intentsOf, nowQuery, nowSections, occurrenceWrites, taskKeys, useBusyOccurrences, useNow, withIntents } from "./queries";
+import {
+  intentsOf,
+  nowQuery,
+  nowSections,
+  occurrenceWrites,
+  taskKeys,
+  useBusyOccurrences,
+  useNow,
+  withIntents,
+} from "./queries";
 
 /**
  * The orders in which what reaches Now can arrive while one occurrence is completed and undone. Now holds X, A and B
@@ -35,7 +44,8 @@ const b = entry(3, "B");
 const start: Now = { ...emptyNow(), any_time: [x, a, b] };
 const order = [x, a, b].map((one) => one.occurrence_id);
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const noContent = () => new Response(null, { status: 204 });
 const titles = (now: Now | undefined) => (now?.any_time ?? []).map((one) => one.title).join(" ");
 
@@ -53,7 +63,13 @@ function fakeServer(complete: Complete, undo: Undo, next?: string) {
   const answerUndo = (resolve: (response: Response) => void) => () => {
     state.undoAnswered = true;
     if (undo === "ok") server.open = true;
-    resolve(undo === "ok" ? noContent() : undo === "late" ? json(409, { code: "cannot_undo", message: "Too late." }) : json(503, { code: "unavailable", message: "Busy." }));
+    resolve(
+      undo === "ok"
+        ? noContent()
+        : undo === "late"
+          ? json(409, { code: "cannot_undo", message: "Too late." })
+          : json(503, { code: "unavailable", message: "Busy." }),
+    );
   };
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const request = input as Request;
@@ -67,7 +83,13 @@ function fakeServer(complete: Complete, undo: Undo, next?: string) {
       }
       if (path.endsWith("/complete")) {
         return void (held.Ca = () =>
-          resolve(complete === "ok" ? json(200, next ? { next_date: next } : {}) : complete === "taken" ? json(409, { code: "occurrence_not_open", message: "Handled." }) : json(429, { code: "too_many_requests", message: "Slow down." })));
+          resolve(
+            complete === "ok"
+              ? json(200, next ? { next_date: next } : {})
+              : complete === "taken"
+                ? json(409, { code: "occurrence_not_open", message: "Handled." })
+                : json(429, { code: "too_many_requests", message: "Slow down." }),
+          ));
       }
       if (path.endsWith("/undo")) {
         held.V = answerUndo(resolve);
@@ -103,7 +125,9 @@ const settle = async () => {
 
 function permutations<T>(items: T[]): T[][] {
   if (items.length <= 1) return [items];
-  return items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+  );
 }
 
 /** The orders worth running for one pair of answers: an event that changes nothing there is left out, and repeats are dropped. */
@@ -114,7 +138,9 @@ function orders(complete: Complete): Event[][] {
     if (at("Cw") > at("Ca") || at("U") > at("V") || at("L") > at("Q")) continue;
     // Nothing is written for a refusal by the limit; an Undo pressed after a refusal has no row to press.
     const refusedFirst = complete !== "ok" && at("U") > at("Ca");
-    const effective = events.filter((event) => !(event === "Cw" && complete === "limited") && !(refusedFirst && (event === "U" || event === "V")));
+    const effective = events.filter(
+      (event) => !(event === "Cw" && complete === "limited") && !(refusedFirst && (event === "U" || event === "V")),
+    );
     seen.set(effective.join(" "), effective);
   }
   return [...seen.values()];
@@ -125,7 +151,10 @@ async function runWrites(events: Event[], complete: Complete, undo: Undo): Promi
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const watching = new QueryObserver(client, nowQuery()).subscribe(() => undefined); // a screen showing Now
   await settle();
-  const shown = () => titles(client.getQueryData<Now>(taskKeys.now) && withIntents(client.getQueryData<Now>(taskKeys.now)!, intentsOf(client)));
+  const shown = () =>
+    titles(
+      client.getQueryData<Now>(taskKeys.now) && withIntents(client.getQueryData<Now>(taskKeys.now)!, intentsOf(client)),
+    );
   const broken: string[] = [];
   const delivered = { completion: false, undo: false, pressed: false };
   /**
@@ -146,7 +175,8 @@ async function runWrites(events: Event[], complete: Complete, undo: Undo): Promi
     for (const completion of answered.completion && !delivered.completion ? [false, true] : [delivered.completion])
       for (const undone of server.undoAnswered() && !delivered.undo ? [false, true] : [delivered.undo])
         wants.add(shouldShowA({ completion, undo: undone }) ? "X A B" : "X B");
-    if (!wants.has(now) && !broken.some((line) => line.startsWith(`after ${step}`))) broken.push(`after ${step}: shown ${now}, should be ${[...wants].join(" or ")}`);
+    if (!wants.has(now) && !broken.some((line) => line.startsWith(`after ${step}`)))
+      broken.push(`after ${step}: shown ${now}, should be ${[...wants].join(" or ")}`);
   };
   // Checked at every change of the cache, not only between steps: a moment of an older state counts too.
   const unwatch = client.getQueryCache().subscribe(check);
@@ -194,7 +224,8 @@ test("every order of the writes, a live signal and its delayed read ends on what
     for (const undo of ["ok", "late", "busy"] as const) {
       for (const events of orders(complete)) {
         count += 1;
-        for (const why of await runWrites(events, complete, undo)) broken.push(`${events.join(" ")} | complete ${complete}, undo ${undo}: ${why}`);
+        for (const why of await runWrites(events, complete, undo))
+          broken.push(`${events.join(" ")} | complete ${complete}, undo ${undo}: ${why}`);
       }
     }
   }
@@ -217,7 +248,9 @@ describe("through the screen's hooks", () => {
   async function mount(complete: Complete, undo: Undo, next?: string) {
     const server = fakeServer(complete, undo, next);
     const client = new QueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
     const told: string[] = [];
     const quiet = {
       onActed: () => undefined,
@@ -229,8 +262,17 @@ describe("through the screen's hooks", () => {
     const view = renderHook(
       () => {
         const now = useNow();
-        const lists = useMemo(() => (now.data ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time } : undefined), [now.data]);
-        return { window: useUndoWindow(lists, nowSections, (entry: NowEntry) => entry.occurrence_id, "now", quiet), busy: useBusyOccurrences() };
+        const lists = useMemo(
+          () =>
+            now.data
+              ? { due_today: now.data.due_today, still_open: now.data.still_open, any_time: now.data.any_time }
+              : undefined,
+          [now.data],
+        );
+        return {
+          window: useUndoWindow(lists, nowSections, (entry: NowEntry) => entry.occurrence_id, "now", quiet),
+          busy: useBusyOccurrences(),
+        };
       },
       { wrapper },
     );
@@ -238,7 +280,10 @@ describe("through the screen's hooks", () => {
     await flush();
     const shown = () =>
       view.result.current.window.items.any_time
-        .map((item) => `${item.entry.title}${item.pending ? "*" : view.result.current.busy.has(item.entry.occurrence_id) ? "~" : ""}`)
+        .map(
+          (item) =>
+            `${item.entry.title}${item.pending ? "*" : view.result.current.busy.has(item.entry.occurrence_id) ? "~" : ""}`,
+        )
         .join(" ");
     const done = async () => {
       for (let i = 0; i < 3; i++) await act(() => vi.advanceTimersByTimeAsync(10_000));

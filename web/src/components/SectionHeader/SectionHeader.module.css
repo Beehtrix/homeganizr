@@ -7,4 +7,6 @@
   padding-bottom: 8px;
   border-bottom: 2px solid var(--border-line);
 }
-.note { text-align: right; }
+.note {
+  text-align: right;
+}

@@ -58,7 +58,11 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
   const off = new Set(settings?.disabled_tools ?? []);
   /** Why a tool cannot be chosen, or null. */
   const lockedBy = (tool: { name: string; changes: boolean }) =>
-    off.has(tool.name) ? t("agents.form.switchedOff") : access === "read" && tool.changes ? t("agents.form.needsWrite") : null;
+    off.has(tool.name)
+      ? t("agents.form.switchedOff")
+      : access === "read" && tool.changes
+        ? t("agents.form.needsWrite")
+        : null;
   const chosen = tools.filter((tool) => lockedBy(tool) === null && !left.has(tool.name)).map((tool) => tool.name);
 
   useEffect(() => {
@@ -109,7 +113,10 @@ export function NewTokenForm({ settings, say }: { settings: AgentSettings | unde
       } catch (error) {
         if (!here.current) return;
         const { reason, message } = agentRefusalOf(error);
-        setProblem({ text: message || t("agents.form.noteFailed"), field: reason === "invalid_name" ? "name" : undefined });
+        setProblem({
+          text: message || t("agents.form.noteFailed"),
+          field: reason === "invalid_name" ? "name" : undefined,
+        });
       } finally {
         creating.current = false;
         if (here.current) setBusy(false);

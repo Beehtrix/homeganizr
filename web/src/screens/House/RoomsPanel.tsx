@@ -103,7 +103,9 @@ export function RoomsPanel() {
   function rememberFocus(event: FocusEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     const room = target.closest<HTMLElement>("[data-room-id]")?.dataset.roomId;
-    lastFocus.current = room ? { room, key: target.dataset.roomKey === "handle" ? "handle" : "rename", order: shownIds } : null;
+    lastFocus.current = room
+      ? { room, key: target.dataset.roomKey === "handle" ? "handle" : "rename", order: shownIds }
+      : null;
   }
   function forgetFocus(event: FocusEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).isConnected) lastFocus.current = null; // a real move away, not a row that went
@@ -140,7 +142,9 @@ export function RoomsPanel() {
         say(t("rooms.added", { name: room.name }));
       } catch (error) {
         const reason = refusalOf(error);
-        setAddProblem(reason === "invalid_name" || reason === "room_name_taken" || reason === "too_many_rooms" ? reason : "failed");
+        setAddProblem(
+          reason === "invalid_name" || reason === "room_name_taken" || reason === "too_many_rooms" ? reason : "failed",
+        );
       } finally {
         addBusy.current = false;
         setAdding(false);
@@ -154,7 +158,8 @@ export function RoomsPanel() {
     const ids = list.map((room) => room.id);
     const from = ids.indexOf(id);
     if (from < 0) return;
-    const to = move === "first" ? 0 : move === "last" ? ids.length - 1 : Math.min(Math.max(from + move, 0), ids.length - 1);
+    const to =
+      move === "first" ? 0 : move === "last" ? ids.length - 1 : Math.min(Math.max(from + move, 0), ids.length - 1);
     askFocus({ room: id, key: "handle" }); // moving a row in the page can drop focus; put it back
     if (to === from) return;
     setReorderNote(null);
@@ -175,7 +180,13 @@ export function RoomsPanel() {
     if (!next) return; // nothing to move, or a room that is gone has nowhere to land
     setReorderNote(null);
     reorder(next);
-    say(t("rooms.moved", { name: list.find((room) => room.id === moved)!.name, position: next.indexOf(moved) + 1, total: next.length }));
+    say(
+      t("rooms.moved", {
+        name: list.find((room) => room.id === moved)!.name,
+        position: next.indexOf(moved) + 1,
+        total: next.length,
+      }),
+    );
   }
 
   // The room the dialog asks about was removed elsewhere: the dialog has nothing left to ask. Not while its own removal
@@ -185,7 +196,9 @@ export function RoomsPanel() {
     if (!removing || !list || removeBusy.current || list.some((room) => room.id === removing.id)) return;
     const was = removeOrder.current;
     const at = was.indexOf(removing.id);
-    const neighbour = [...was.slice(at + 1), ...was.slice(0, at).reverse()].find((id) => list.some((room) => room.id === id));
+    const neighbour = [...was.slice(at + 1), ...was.slice(0, at).reverse()].find((id) =>
+      list.some((room) => room.id === id),
+    );
     setRemoving(null);
     setRemoveProblem(false);
     askFocus(neighbour ? { room: neighbour, key: "rename" } : "add");

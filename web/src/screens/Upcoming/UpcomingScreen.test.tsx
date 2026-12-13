@@ -2,7 +2,17 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { json, mockSession, renderApp, sam, type Me } from "../../test/server";
 import { FakeWebSocket } from "../../test/fakeWebSocket";
-import { alex, garage, kitchen, projection, samMember, task, upcoming, upcomingEntry, type Upcoming } from "../../test/tasks";
+import {
+  alex,
+  garage,
+  kitchen,
+  projection,
+  samMember,
+  task,
+  upcoming,
+  upcomingEntry,
+  type Upcoming,
+} from "../../test/tasks";
 
 let server: ReturnType<typeof mockSession>;
 afterEach(() => {
@@ -32,11 +42,17 @@ const recycling = projection(2, "Take out the recycling", {
   assignee: samMember,
   room: kitchen,
   time_of_day: "18:00",
-  schedule: { kind: "calendar", from: "2026-12-07", rule: { pattern: "weekdays", every: 1, weekdays: ["monday", "wednesday"] } },
+  schedule: {
+    kind: "calendar",
+    from: "2026-12-07",
+    rule: { pattern: "weekdays", every: 1, weekdays: ["monday", "wednesday"] },
+  },
 });
 const boiler = upcomingEntry(3, "Book the boiler service", { deadline: true, assignee: alex });
 const lights = upcomingEntry(4, "Put up the lights", { room: garage });
-const oven = upcomingEntry(5, "Clean the oven", { schedule: { kind: "afterCompletion", every: 3, unit: "months", firstDue: "2026-12-19" } });
+const oven = upcomingEntry(5, "Clean the oven", {
+  schedule: { kind: "afterCompletion", every: 3, unit: "months", firstDue: "2026-12-19" },
+});
 const salt = projection(6, "Top up the softener salt");
 
 // Today is Wednesday 2 December 2026: the window is Thursday 3 December to Wednesday 6 January.
@@ -52,9 +68,17 @@ const sample: Upcoming = upcoming([
 
 type Handlers = NonNullable<Parameters<typeof mockSession>[1]>;
 type State = { upcoming: Upcoming };
-async function open(data: Upcoming = sample, extra: Handlers | ((state: State) => Handlers) = {}, me: Me = sam, path: string | { pathname: string; state: unknown } = "/upcoming") {
+async function open(
+  data: Upcoming = sample,
+  extra: Handlers | ((state: State) => Handlers) = {},
+  me: Me = sam,
+  path: string | { pathname: string; state: unknown } = "/upcoming",
+) {
   const state: State = { upcoming: structuredClone(data) };
-  server = mockSession(me, { "GET /api/v1/upcoming": () => json(200, state.upcoming), ...(typeof extra === "function" ? extra(state) : extra) });
+  server = mockSession(me, {
+    "GET /api/v1/upcoming": () => json(200, state.upcoming),
+    ...(typeof extra === "function" ? extra(state) : extra),
+  });
   const view = renderApp(path);
   await screen.findByRole("heading", { level: 1, name: "Upcoming" });
   await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
@@ -93,7 +117,17 @@ describe("the dates", () => {
   });
 
   test("the words follow the language and every day is a plain date, not the device's", async () => {
-    await open(upcoming([{ date: "2026-12-14", entries: [salt] }, { date: "2026-12-15", entries: [lights] }], "2026-12-13", "2026-12-14", "2027-01-17"));
+    await open(
+      upcoming(
+        [
+          { date: "2026-12-14", entries: [salt] },
+          { date: "2026-12-15", entries: [lights] },
+        ],
+        "2026-12-13",
+        "2026-12-14",
+        "2027-01-17",
+      ),
+    );
     expect(await screen.findByText("Monday 14 December")).toBeVisible(); // tomorrow, a Monday, the day after a Sunday
     expect(screen.getByText("15 December · next week")).toBeVisible();
   });
@@ -135,7 +169,10 @@ describe("the rows", () => {
     expect(within(plain).queryByRole("button")).toBeNull();
     expect(plain.querySelector("[aria-disabled], [disabled]")).toBeNull();
     // still readable and the title opens the editor
-    expect(within(plain).getByRole("link", { name: "Take out the recycling" })).toHaveAttribute("href", `/tasks/${recycling.task_id}`);
+    expect(within(plain).getByRole("link", { name: "Take out the recycling" })).toHaveAttribute(
+      "href",
+      `/tasks/${recycling.task_id}`,
+    );
     expect(within(plain).getByText("Sam")).toBeVisible();
     expect(within(plain).getByText("Kitchen")).toBeVisible();
   });
@@ -181,7 +218,9 @@ describe("the rows", () => {
   test("a deadline row on Now's list and here are the same occurrence: it can be acted on here", async () => {
     await open();
     await screen.findByText("Tomorrow");
-    expect(within(row("Book the boiler service")).getByRole("checkbox", { name: "Done early: Book the boiler service" })).toBeVisible();
+    expect(
+      within(row("Book the boiler service")).getByRole("checkbox", { name: "Done early: Book the boiler service" }),
+    ).toBeVisible();
   });
 });
 
@@ -238,7 +277,9 @@ describe("empty, and a read the server cannot answer", () => {
   });
 
   test("a read that failed without the server's words says ours", async () => {
-    server = mockSession(sam, { "GET /api/v1/upcoming": () => new Response("<html>Bad gateway</html>", { status: 502 }) });
+    server = mockSession(sam, {
+      "GET /api/v1/upcoming": () => new Response("<html>Bad gateway</html>", { status: 502 }),
+    });
     renderApp("/upcoming");
     expect(await screen.findByText("Upcoming could not be loaded.")).toBeVisible();
   });
@@ -254,7 +295,9 @@ describe("acting early", () => {
   /** What the server holds once the one-off has been handled: its date is gone. */
   const without = (data: Upcoming, ids: string[]): Upcoming => ({
     ...data,
-    days: data.days.map((d) => ({ ...d, entries: d.entries.filter((e) => !e.occurrence_id || !ids.includes(e.occurrence_id)) })).filter((d) => d.entries.length),
+    days: data.days
+      .map((d) => ({ ...d, entries: d.entries.filter((e) => !e.occurrence_id || !ids.includes(e.occurrence_id)) }))
+      .filter((d) => d.entries.length),
   });
 
   test("a check completes the one-off: the row stays 6 seconds with Undo, then leaves, with no Next one", async () => {
@@ -279,8 +322,16 @@ describe("acting early", () => {
   });
 
   test("a task that repeats: the row says Next one on, and the server's fresh answer makes the following row actionable", async () => {
-    const next = upcomingEntry(11, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: vacuum.schedule });
-    const later = projection(1, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: vacuum.schedule });
+    const next = upcomingEntry(11, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: vacuum.schedule,
+    });
+    const later = projection(1, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: vacuum.schedule,
+    });
     const data = upcoming([
       { date: "2026-12-03", entries: [vacuum] },
       { date: "2026-12-17", entries: [later] },
@@ -295,7 +346,11 @@ describe("acting early", () => {
     expect(within(row("Vacuum the stairs", 1)).queryByRole("checkbox")).toBeNull();
     act(() => check("Vacuum the stairs").click());
     expect(await screen.findByText("Next one on Thu 17 Dec.")).toBeVisible();
-    await waitFor(() => expect(within(row("Vacuum the stairs", 1)).getByRole("checkbox", { name: "Done early: Vacuum the stairs" })).toBeVisible());
+    await waitFor(() =>
+      expect(
+        within(row("Vacuum the stairs", 1)).getByRole("checkbox", { name: "Done early: Vacuum the stairs" }),
+      ).toBeVisible(),
+    );
     await advance(6500);
     await waitFor(() => expect(screen.getAllByRole("link", { name: "Vacuum the stairs" })).toHaveLength(1));
   });
@@ -320,14 +375,22 @@ describe("acting early", () => {
     expect(within(row("Put up the lights")).getByText("Discarded")).toBeVisible();
     await user.click(within(row("Put up the lights")).getByRole("button", { name: "Undo discard: Put up the lights" }));
     await waitFor(() => expect(count(undoPath(lights))).toBe(1));
-    expect(within(row("Put up the lights")).getByRole("checkbox", { name: "Done early: Put up the lights" })).toBeVisible();
+    expect(
+      within(row("Put up the lights")).getByRole("checkbox", { name: "Done early: Put up the lights" }),
+    ).toBeVisible();
     expect(dateHeadings().slice(0, 3)).toEqual(["Tomorrow", "Saturday", "Monday"]);
   });
 
   test("Undo held: the restored row is laid back between the projections it sat between, in the server's order", async () => {
-    const early = projection(21, "Feed the cat", { time_of_day: "08:00", schedule: { kind: "calendar", from: "2026-12-01", rule: { pattern: "interval", every: 1, unit: "days" } } });
+    const early = projection(21, "Feed the cat", {
+      time_of_day: "08:00",
+      schedule: { kind: "calendar", from: "2026-12-01", rule: { pattern: "interval", every: 1, unit: "days" } },
+    });
     const middle = upcomingEntry(22, "Water the fern", { time_of_day: "09:00" });
-    const late = projection(23, "Wind the clock", { time_of_day: "10:00", schedule: { kind: "calendar", from: "2026-12-01", rule: { pattern: "interval", every: 1, unit: "days" } } });
+    const late = projection(23, "Wind the clock", {
+      time_of_day: "10:00",
+      schedule: { kind: "calendar", from: "2026-12-01", rule: { pattern: "interval", every: 1, unit: "days" } },
+    });
     const data = upcoming([{ date: "2026-12-03", entries: [early, middle, late] }]);
     const answer = held(noContent);
     const { user } = await open(data, (s) => ({
@@ -346,7 +409,10 @@ describe("acting early", () => {
     await waitFor(() => expect(count("GET /api/v1/upcoming")).toBeGreaterThan(reads)); // the read after the answer, without it
     await user.click(within(row("Water the fern")).getByRole("button", { name: "Undo done: Water the fern" }));
     await waitFor(() => expect(count(undoPath(middle))).toBe(1));
-    const titles = () => within(day("Tomorrow Thursday 3 December")).getAllByRole("link").map((link) => link.textContent);
+    const titles = () =>
+      within(day("Tomorrow Thursday 3 December"))
+        .getAllByRole("link")
+        .map((link) => link.textContent);
     expect(titles()).toEqual(["Feed the cat", "Water the fern", "Wind the clock"]);
     answer.release();
     await waitFor(() => expect(count("GET /api/v1/upcoming")).toBeGreaterThan(reads + 1));
@@ -355,8 +421,16 @@ describe("acting early", () => {
 
   describe("Undo of an early completion takes back the occurrence that followed", () => {
     const every2 = vacuum.schedule;
-    const later = projection(1, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: every2 });
-    const next = upcomingEntry(11, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: every2 });
+    const later = projection(1, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: every2,
+    });
+    const next = upcomingEntry(11, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: every2,
+    });
 
     test("a calendar task: while the undo is held, and once it is answered with the next read failing, one row can be acted on", async () => {
       const before = upcoming([
@@ -503,16 +577,26 @@ describe("acting early", () => {
   });
 
   test("a server that cannot answer: the note says so in its words, and the row is as the server has it", async () => {
-    await open(sample, { [completePath(lights)]: () => refusal(503, "unavailable", "The server is busy. Try again in a moment.") });
+    await open(sample, {
+      [completePath(lights)]: () => refusal(503, "unavailable", "The server is busy. Try again in a moment."),
+    });
     await screen.findByText("Tomorrow");
     act(() => check("Put up the lights").click());
     expect(await screen.findByText("The server is busy. Try again in a moment.")).toBeVisible();
-    await waitFor(() => expect(within(row("Put up the lights")).getByRole("checkbox", { name: "Done early: Put up the lights" })).toBeVisible());
+    await waitFor(() =>
+      expect(
+        within(row("Put up the lights")).getByRole("checkbox", { name: "Done early: Put up the lights" }),
+      ).toBeVisible(),
+    );
   });
 
   test("one press, one request: two presses of the check, of Discard and of Undo send one each", async () => {
     const answer = held(noContent);
-    await open(sample, { [completePath(lights)]: answer.handler, [`POST /api/v1/occurrences/${boiler.occurrence_id}/discard`]: noContent, [undoPath(lights)]: noContent });
+    await open(sample, {
+      [completePath(lights)]: answer.handler,
+      [`POST /api/v1/occurrences/${boiler.occurrence_id}/discard`]: noContent,
+      [undoPath(lights)]: noContent,
+    });
     await screen.findByText("Tomorrow");
     pressTwice(check("Put up the lights"));
     pressTwice(discard("Book the boiler service"));
@@ -542,8 +626,16 @@ describe("live", () => {
   });
 
   describe("a row keeps its place, and the keyboard its focus", () => {
-    const later = projection(1, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: vacuum.schedule });
-    const next = upcomingEntry(11, "Vacuum the stairs", { task_id: vacuum.task_id, time_of_day: "12:30", schedule: vacuum.schedule });
+    const later = projection(1, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: vacuum.schedule,
+    });
+    const next = upcomingEntry(11, "Vacuum the stairs", {
+      task_id: vacuum.task_id,
+      time_of_day: "12:30",
+      schedule: vacuum.schedule,
+    });
     const twoDates = upcoming([
       { date: "2026-12-03", entries: [vacuum] },
       { date: "2026-12-17", entries: [later] },
@@ -589,11 +681,23 @@ describe("live", () => {
       const { state } = await open(both);
       await screen.findByText("Saturday");
       act(() => check("Put up the lights").focus());
-      await liveRead(state, upcoming([{ date: "2026-12-05", entries: [boiler] }, { date: "2026-12-14", entries: [salt, projection(8, "Descale the kettle")] }]));
+      await liveRead(
+        state,
+        upcoming([
+          { date: "2026-12-05", entries: [boiler] },
+          { date: "2026-12-14", entries: [salt, projection(8, "Descale the kettle")] },
+        ]),
+      );
       await waitFor(() => expect(screen.queryByRole("link", { name: "Put up the lights" })).toBeNull());
       expect(document.activeElement).toBe(check("Book the boiler service"));
       act(() => screen.getByRole("link", { name: "Top up the softener salt" }).focus());
-      await liveRead(state, upcoming([{ date: "2026-12-05", entries: [boiler] }, { date: "2026-12-14", entries: [projection(8, "Descale the kettle")] }]));
+      await liveRead(
+        state,
+        upcoming([
+          { date: "2026-12-05", entries: [boiler] },
+          { date: "2026-12-14", entries: [projection(8, "Descale the kettle")] },
+        ]),
+      );
       await waitFor(() => expect(screen.queryByRole("link", { name: "Top up the softener salt" })).toBeNull());
       expect(document.activeElement).toBe(screen.getByRole("link", { name: "Descale the kettle" }));
     });
@@ -644,14 +748,23 @@ describe("the calendar", () => {
     expect(document.activeElement).toHaveTextContent("Monday");
     expect(day("Monday 14 December · in two weeks").contains(document.activeElement)).toBe(true);
     // what a reader hears on arriving: the day and its date, not "Monday" alone
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Monday 14 December · in two weeks" }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 2, name: "Monday 14 December · in two weeks" }),
+    );
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start", behavior: "smooth" }));
   });
 
   test("with reduced motion the list jumps without scrolling smoothly", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    }));
     const { user } = await open();
     const calendar = await screen.findByRole("navigation", { name: "Calendar" });
     await user.click(within(calendar).getByRole("button", { name: "Saturday 5 December 2026" }));
@@ -661,28 +774,44 @@ describe("the calendar", () => {
 });
 
 describe("the editor", () => {
-  const preview = () => json(200, { sentence: "Once, on Saturday 12 December 2026.", note: "", nextDates: ["2026-12-12"] });
-  const later = (date: string) => ({ ...task(30, "Sweep", { schedule: { kind: "oneOff", when: { mode: "scheduledDay", date } } }), shows_on_now_from: date });
+  const preview = () =>
+    json(200, { sentence: "Once, on Saturday 12 December 2026.", note: "", nextDates: ["2026-12-12"] });
+  const later = (date: string) => ({
+    ...task(30, "Sweep", { schedule: { kind: "oneOff", when: { mode: "scheduledDay", date } } }),
+    shows_on_now_from: date,
+  });
 
   test("a title opens the editor and Cancel returns to Upcoming", async () => {
-    const { user } = await open(sample, { [`GET /api/v1/tasks/${vacuum.task_id}`]: () => json(200, task(1, "Vacuum the stairs")), "POST /api/v1/schedule/preview": preview });
+    const { user } = await open(sample, {
+      [`GET /api/v1/tasks/${vacuum.task_id}`]: () => json(200, task(1, "Vacuum the stairs")),
+      "POST /api/v1/schedule/preview": preview,
+    });
     await user.click((await screen.findAllByRole("link", { name: "Vacuum the stairs" }))[0]!);
     await user.click(await screen.findByRole("link", { name: "Cancel" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Upcoming" })).toBeVisible();
   });
 
-  test.each(["/upcoming", "/upcoming/", "/Upcoming", "/upcoming?from=calendar", "/%75pcoming?view=all", "/UP%43OMING/"])(
-    "Add task from %s returns there after saving a task for a later day, with no word about Now",
-    async (path) => {
-      const { user } = await open(sample, { "POST /api/v1/tasks": () => json(201, later("2026-12-12")), "POST /api/v1/schedule/preview": preview }, sam, path);
-      await user.click(screen.getAllByRole("link", { name: "Add task" })[0]!);
-      fireEvent.change(await screen.findByLabelText("Scheduled day"), { target: { value: "2026-12-12" } });
-      await user.type(screen.getByLabelText("Title"), "Sweep");
-      await user.click(screen.getByRole("button", { name: "Add task" }));
-      expect(await screen.findByRole("heading", { level: 1, name: "Upcoming" })).toBeVisible();
-      expect(screen.queryByText(/It will show on Now/)).toBeNull();
-    },
-  );
+  test.each([
+    "/upcoming",
+    "/upcoming/",
+    "/Upcoming",
+    "/upcoming?from=calendar",
+    "/%75pcoming?view=all",
+    "/UP%43OMING/",
+  ])("Add task from %s returns there after saving a task for a later day, with no word about Now", async (path) => {
+    const { user } = await open(
+      sample,
+      { "POST /api/v1/tasks": () => json(201, later("2026-12-12")), "POST /api/v1/schedule/preview": preview },
+      sam,
+      path,
+    );
+    await user.click(screen.getAllByRole("link", { name: "Add task" })[0]!);
+    fireEvent.change(await screen.findByLabelText("Scheduled day"), { target: { value: "2026-12-12" } });
+    await user.type(screen.getByLabelText("Title"), "Sweep");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Upcoming" })).toBeVisible();
+    expect(screen.queryByText(/It will show on Now/)).toBeNull();
+  });
 
   test("an encoded spelling of Upcoming, which the router opens, is gone back to as it was written, search included", async () => {
     const path = "/%75pcoming?view=all";

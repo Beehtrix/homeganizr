@@ -2,8 +2,26 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Page, type Request } from "@playwright/test";
 import { waitForSignupMail } from "./mailpit";
 import {
-  confirmationEndpoint, createMember, expect, field, fillCreate, fillSignIn, inboxHeading, note, open, openConfirmation,
-  password, signedIn, signupEndpoint, submitConfirmation, submitCreate, submitSignIn, test, uniqueEmail, whoAmI, words,
+  confirmationEndpoint,
+  createMember,
+  expect,
+  field,
+  fillCreate,
+  fillSignIn,
+  inboxHeading,
+  note,
+  open,
+  openConfirmation,
+  password,
+  signedIn,
+  signupEndpoint,
+  submitConfirmation,
+  submitCreate,
+  submitSignIn,
+  test,
+  uniqueEmail,
+  whoAmI,
+  words,
 } from "./support";
 
 const createTitle = words("en", "screens.create.title");
@@ -13,7 +31,9 @@ const newLink = words("en", "screens.confirmation.newLink");
 const waitForCooldown = () => sleep(61_000);
 
 function nextPost(page: Page, path: string) {
-  return page.waitForResponse((response) => new URL(response.url()).pathname === path && response.request().method() === "POST");
+  return page.waitForResponse(
+    (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
+  );
 }
 
 async function requestSignup(page: Page, email: string) {
@@ -35,7 +55,9 @@ async function submitPassword(page: Page) {
   return pending;
 }
 
-test("a signup stays signed out until the email and password are confirmed, and the used link cannot sign in again", async ({ page }) => {
+test("a signup stays signed out until the email and password are confirmed, and the used link cannot sign in again", async ({
+  page,
+}) => {
   const email = uniqueEmail("confirm");
   let confirmationPosts = 0;
   page.on("request", (request) => {
@@ -64,7 +86,9 @@ test("a signup stays signed out until the email and password are confirmed, and 
   const confirmationURL = new URL(confirmationEndpoint, page.url()).href;
   let backendResponded = false;
   let releaseResponse: () => void = () => {};
-  const responseReleased = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  const responseReleased = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
   // Let the backend process the request, but keep the form pending throughout the double-click.
   await page.route(confirmationURL, async (route) => {
     const response = await route.fetch();
@@ -111,52 +135,64 @@ test("a signup stays signed out until the email and password are confirmed, and 
   await openConfirmation(page, recovery.link);
 });
 
-signedIn("opening a confirmation link while signed in offers to open the current account", async ({ page, request, member }) => {
-  const email = uniqueEmail("signed-in-confirmation");
-  // Request the email from a separate cookie jar and deliver it only to Mailpit.
-  const signup = await request.post(signupEndpoint, {
-    data: { name: "Sam", email, password, time_zone: "UTC" },
-  });
-  expect(signup.status()).toBe(202);
-  const { link } = await waitForSignupMail(email);
-  await open(page, "/now", words("en", "screens.now.title"));
-  const activeSession = await whoAmI(page);
-  expect(activeSession.body?.member).toMatchObject({ id: member.id, email: member.email });
+signedIn(
+  "opening a confirmation link while signed in offers to open the current account",
+  async ({ page, request, member }) => {
+    const email = uniqueEmail("signed-in-confirmation");
+    // Request the email from a separate cookie jar and deliver it only to Mailpit.
+    const signup = await request.post(signupEndpoint, {
+      data: { name: "Sam", email, password, time_zone: "UTC" },
+    });
+    expect(signup.status()).toBe(202);
+    const { link } = await waitForSignupMail(email);
+    await open(page, "/now", words("en", "screens.now.title"));
+    const activeSession = await whoAmI(page);
+    expect(activeSession.body?.member).toMatchObject({ id: member.id, email: member.email });
 
-  let confirmationPosts = 0;
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === confirmationEndpoint && request.method() === "POST") confirmationPosts++;
-  });
+    let confirmationPosts = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === confirmationEndpoint && request.method() === "POST") confirmationPosts++;
+    });
 
-  await openConfirmation(page, link);
-  await expect.poll(() => page.url() === new URL("/confirm", link).href).toBe(true);
-  await expect(page.getByText(words("en", "screens.confirmation.alreadySignedIn"), { exact: true })).toBeVisible();
-  await expect(field.password(page)).toHaveCount(0);
-  expect(await whoAmI(page)).toEqual(activeSession);
-  expect(confirmationPosts).toBe(0);
+    await openConfirmation(page, link);
+    await expect.poll(() => page.url() === new URL("/confirm", link).href).toBe(true);
+    await expect(page.getByText(words("en", "screens.confirmation.alreadySignedIn"), { exact: true })).toBeVisible();
+    await expect(field.password(page)).toHaveCount(0);
+    expect(await whoAmI(page)).toEqual(activeSession);
+    expect(confirmationPosts).toBe(0);
 
-  await page.getByRole("link", { name: words("en", "screens.confirmation.openAccount"), exact: true }).click();
-  await expect(page).toHaveURL(/\/now$/);
-  expect(await whoAmI(page)).toEqual(activeSession);
-  expect(confirmationPosts).toBe(0);
+    await page.getByRole("link", { name: words("en", "screens.confirmation.openAccount"), exact: true }).click();
+    await expect(page).toHaveURL(/\/now$/);
+    expect(await whoAmI(page)).toEqual(activeSession);
+    expect(confirmationPosts).toBe(0);
 
-  // Back restores the scrubbed entry using only the token retained in this app instance.
-  await page.goBack();
-  await expect.poll(() => page.url() === new URL("/confirm", link).href).toBe(true);
-  await expect(page.getByRole("link", { name: words("en", "screens.confirmation.openAccount"), exact: true })).toBeVisible();
-  await page.goForward();
+    // Back restores the scrubbed entry using only the token retained in this app instance.
+    await page.goBack();
+    await expect.poll(() => page.url() === new URL("/confirm", link).href).toBe(true);
+    await expect(
+      page.getByRole("link", { name: words("en", "screens.confirmation.openAccount"), exact: true }),
+    ).toBeVisible();
+    await page.goForward();
 
-  await page.getByRole("link", { name: words("en", "shell.nav.house"), exact: true }).click();
-  await page.getByRole("main").getByRole("button", { name: words("en", "shell.signOut") }).click();
-  await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
-  await openConfirmation(page, link);
-  expect((await submitPassword(page)).status()).toBe(201);
-  await expect(page).toHaveURL(/\/now$/);
-  expect((await whoAmI(page)).body?.member).toMatchObject({ email, owner: true });
-  expect(confirmationPosts).toBe(1);
-});
+    await page.getByRole("link", { name: words("en", "shell.nav.house"), exact: true }).click();
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: words("en", "shell.signOut") })
+      .click();
+    await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
+    await openConfirmation(page, link);
+    expect((await submitPassword(page)).status()).toBe(201);
+    await expect(page).toHaveURL(/\/now$/);
+    expect((await whoAmI(page)).body?.member).toMatchObject({ email, owner: true });
+    expect(confirmationPosts).toBe(1);
+  },
+);
 
-test("signing in from another tab preserves both the active session and the confirmation link", async ({ page, context, request }) => {
+test("signing in from another tab preserves both the active session and the confirmation link", async ({
+  page,
+  context,
+  request,
+}) => {
   // The API fixture creates the account with its own cookie jar. The browser starts signed out.
   const existing = await createMember(request, { email: uniqueEmail("active-member") });
   const email = uniqueEmail("pending-confirmation");
@@ -177,7 +213,11 @@ test("signing in from another tab preserves both the active session and the conf
   const conflict = await submitPassword(page);
   expect(conflict.status()).toBe(409);
   expect(await conflict.json()).toMatchObject({ code: "confirmation_already_signed_in" });
-  await expect(page.getByText("You're already signed in. Sign out and reopen the same link to confirm your email.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("You're already signed in. Sign out and reopen the same link to confirm your email.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(await whoAmI(page)).toEqual(activeSession);
 
   const meURL = new URL("/api/v1/me", page.url()).href;
@@ -188,7 +228,9 @@ test("signing in from another tab preserves both the active session and the conf
   };
   let backendResponded = false;
   let releaseResponse: () => void = () => {};
-  const responseReleased = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  const responseReleased = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
   // Keep the confirmation screen open for both clicks, even if the backend answers immediately.
   await page.route(meURL, async (route) => {
     if (!isSessionRead(route.request())) return route.continue();
@@ -217,7 +259,10 @@ test("signing in from another tab preserves both the active session and the conf
 
   await page.getByRole("link", { name: words("en", "shell.nav.house"), exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: words("en", "screens.house.title") })).toBeVisible();
-  await page.getByRole("main").getByRole("button", { name: words("en", "shell.signOut") }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: words("en", "shell.signOut") })
+    .click();
   await expect(page.getByRole("heading", { name: signInTitle })).toBeVisible();
   expect((await whoAmI(page)).status).toBe(401);
 
@@ -230,7 +275,9 @@ test("signing in from another tab preserves both the active session and the conf
   expect(confirmed.body?.household.id).not.toBe(activeSession.body?.household.id);
 });
 
-test("resending from the inbox asks for the password again and sends a usable new link after cooldown", async ({ page }) => {
+test("resending from the inbox asks for the password again and sends a usable new link after cooldown", async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   const email = uniqueEmail("resend");
   await open(page, "/create", createTitle);

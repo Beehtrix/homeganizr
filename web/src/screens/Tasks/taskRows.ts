@@ -1,7 +1,8 @@
 import type { Language } from "../../i18n";
 
 /** Lower case, with the accents taken off: what a title and a search are compared as. */
-export const fold = (text: string, language: Language) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase(language);
+export const fold = (text: string, language: Language) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase(language);
 
 /** Whether a title contains what was typed, ignoring case and accents. Nothing typed matches everything. */
 export const titleMatches = (title: string, search: string, language: Language) => {

@@ -15,13 +15,26 @@ export const garage: Schemas["Room"] = { id: id("b", 2), name: "Garage" };
 
 /** An entry of Now, with a title of its own and no date unless given. */
 export function entry(n: number, title: string, over: Partial<NowEntry> = {}): NowEntry {
-  return { occurrence_id: id("c", n), task_id: id("d", n), title, schedule: { kind: "oneOff", when: { mode: "noDate" } }, ...over };
+  return {
+    occurrence_id: id("c", n),
+    task_id: id("d", n),
+    title,
+    schedule: { kind: "oneOff", when: { mode: "noDate" } },
+    ...over,
+  };
 }
 
 export const emptyNow = (today = "2026-12-02"): Now => ({ today, due_today: [], still_open: [], any_time: [] });
 
 export function task(n: number, title: string, over: Partial<Task> = {}): Task {
-  return { id: id("d", n), title, schedule: { kind: "oneOff", when: { mode: "noDate" } }, miss_policy: "staysUntilHandled", paused: false, ...over };
+  return {
+    id: id("d", n),
+    title,
+    schedule: { kind: "oneOff", when: { mode: "noDate" } },
+    miss_policy: "staysUntilHandled",
+    paused: false,
+    ...over,
+  };
 }
 
 /** What GET /upcoming answers: each task once, the days referring to them. */
@@ -34,18 +47,38 @@ export type UpcomingEntry = Schemas["UpcomingEntry"] & Omit<Schemas["UpcomingTas
 
 /** The task's open occurrence on Upcoming: it can be completed or discarded early. */
 export function upcomingEntry(n: number, title: string, over: Partial<UpcomingEntry> = {}): UpcomingEntry {
-  return { occurrence_id: id("c", n), actionable: true, deadline: false, task_id: id("d", n), title, schedule: { kind: "oneOff", when: { mode: "noDate" } }, ...over };
+  return {
+    occurrence_id: id("c", n),
+    actionable: true,
+    deadline: false,
+    task_id: id("d", n),
+    title,
+    schedule: { kind: "oneOff", when: { mode: "noDate" } },
+    ...over,
+  };
 }
 /** A later date of a calendar task: it has no occurrence and cannot be acted on. */
 export function projection(n: number, title: string, over: Partial<UpcomingEntry> = {}): UpcomingEntry {
-  return { actionable: false, deadline: false, task_id: id("d", n), title, schedule: { kind: "oneOff", when: { mode: "noDate" } }, ...over };
+  return {
+    actionable: false,
+    deadline: false,
+    task_id: id("d", n),
+    title,
+    schedule: { kind: "oneOff", when: { mode: "noDate" } },
+    ...over,
+  };
 }
 
 /**
  * The window that starts the day after `today` and ends 35 days after it, as the server answers it: each task once in
  * `tasks` (as its first row has it), and entries that refer to it.
  */
-export function upcoming(days: { date: string; entries: UpcomingEntry[] }[], today = "2026-12-02", from = "2026-12-03", to = "2027-01-06"): Upcoming {
+export function upcoming(
+  days: { date: string; entries: UpcomingEntry[] }[],
+  today = "2026-12-02",
+  from = "2026-12-03",
+  to = "2027-01-06",
+): Upcoming {
   const tasks = new Map<string, Schemas["UpcomingTask"]>();
   for (const day of days) {
     for (const row of day.entries) {
@@ -87,6 +120,15 @@ export function running(n: number, title: string, over: Partial<RunningTask> = {
 }
 /** A paused task of All tasks: it repeats. */
 export function paused(n: number, title: string, over: Partial<PausedTask> = {}): PausedTask {
-  return { id: id("d", n), title, schedule: { kind: "afterCompletion", every: 2, unit: "weeks", firstDue: "2026-12-01" }, ...over };
+  return {
+    id: id("d", n),
+    title,
+    schedule: { kind: "afterCompletion", every: 2, unit: "weeks", firstDue: "2026-12-01" },
+    ...over,
+  };
 }
-export const taskList = (runningTasks: RunningTask[], pausedTasks: PausedTask[] = [], today = "2026-12-02"): TaskList => ({ today, running: runningTasks, paused: pausedTasks });
+export const taskList = (
+  runningTasks: RunningTask[],
+  pausedTasks: PausedTask[] = [],
+  today = "2026-12-02",
+): TaskList => ({ today, running: runningTasks, paused: pausedTasks });

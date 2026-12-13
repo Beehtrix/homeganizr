@@ -17,7 +17,11 @@ const look = (control: ReturnType<ReturnType<typeof agentsPanel>["tool"]>) =>
   control.evaluate((input) => {
     const label = input.closest("label")!;
     const words = [...label.querySelectorAll("span")].pop()!;
-    return { cursor: getComputedStyle(input).cursor, colour: getComputedStyle(words).color, aria: input.getAttribute("aria-disabled") };
+    return {
+      cursor: getComputedStyle(input).cursor,
+      colour: getComputedStyle(words).color,
+      aria: input.getAttribute("aria-disabled"),
+    };
   });
 
 /** A read that can be made to fail, to be held, or to go through: for "Try again". */
@@ -30,7 +34,12 @@ async function flaky(page: Page, pattern: string) {
   await page.route(pattern, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     state.hits++;
-    if (state.mode === "fail") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal_error", message: "" }) });
+    if (state.mode === "fail")
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "internal_error", message: "" }),
+      });
     if (state.mode === "hold") {
       state.hitsWhileHeld++;
       caught();
@@ -45,7 +54,10 @@ for (const viewport of [phone, computer]) {
   test.describe(`agent controls at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("a double click on the master switch sends one request, and the switch looks busy while it is held", async ({ page, context }) => {
+    test("a double click on the master switch sends one request, and the switch looks busy while it is held", async ({
+      page,
+      context,
+    }) => {
       await createMember(context.request, { name: "Olive" });
       await open(page, "/house", "House");
       const panel = agentsPanel(page);
@@ -70,7 +82,10 @@ for (const viewport of [phone, computer]) {
       expect(sent.calls).toEqual(["PATCH /api/v1/agent-settings"]);
     });
 
-    test("a tool switch looks busy while its save is held, and tool switches are dimmed, but operable, while agent access is off", async ({ page, context }) => {
+    test("a tool switch looks busy while its save is held, and tool switches are dimmed, but operable, while agent access is off", async ({
+      page,
+      context,
+    }) => {
       await createMember(context.request, { name: "Olive" });
       await open(page, "/house", "House");
       const panel = agentsPanel(page);
@@ -104,14 +119,27 @@ for (const viewport of [phone, computer]) {
       await expect.poll(async () => (await look(panel.tool("list_rooms"))).colour).toBe(normal.colour);
     });
 
-    test("Try again on the limits and Try again on the tokens each read once on a double click, and stay focused when the read fails again", async ({ page, context }) => {
+    test("Try again on the limits and Try again on the tokens each read once on a double click, and stay focused when the read fails again", async ({
+      page,
+      context,
+    }) => {
       test.setTimeout(120_000); // a failed read is tried again by the app a few times, with waits, before it gives up
       await createMember(context.request, { name: "Olive" });
       await makeToken(context.request, { name: "Listed", access: "read" });
 
       for (const part of [
-        { area: (p: ReturnType<typeof agentsPanel>) => p.limits, pattern: "**/api/v1/agent-settings", failed: words("en", "agents.limits.loadFailed"), arrives: (p: ReturnType<typeof agentsPanel>) => p.master },
-        { area: (p: ReturnType<typeof agentsPanel>) => p.root, pattern: "**/api/v1/agent-tokens", failed: words("en", "agents.tokens.loadFailed"), arrives: (p: ReturnType<typeof agentsPanel>) => p.row("Listed") },
+        {
+          area: (p: ReturnType<typeof agentsPanel>) => p.limits,
+          pattern: "**/api/v1/agent-settings",
+          failed: words("en", "agents.limits.loadFailed"),
+          arrives: (p: ReturnType<typeof agentsPanel>) => p.master,
+        },
+        {
+          area: (p: ReturnType<typeof agentsPanel>) => p.root,
+          pattern: "**/api/v1/agent-tokens",
+          failed: words("en", "agents.tokens.loadFailed"),
+          arrives: (p: ReturnType<typeof agentsPanel>) => p.row("Listed"),
+        },
       ]) {
         const read = await flaky(page, part.pattern);
         await open(page, "/house", "House");
@@ -146,7 +174,10 @@ for (const viewport of [phone, computer]) {
   });
 }
 
-test("a focused Revoke key whose token is revoked from another window leaves the keyboard on the page, not nowhere", async ({ page, context }) => {
+test("a focused Revoke key whose token is revoked from another window leaves the keyboard on the page, not nowhere", async ({
+  page,
+  context,
+}) => {
   await createMember(context.request, { name: "Olive" });
   const first = await makeToken(context.request, { name: "Focus one", access: "read" });
   await makeToken(context.request, { name: "Focus two", access: "read" });
@@ -160,14 +191,21 @@ test("a focused Revoke key whose token is revoked from another window leaves the
   await expect(panel.row("Focus one")).toContainText(words("en", "agents.tokens.revoked"));
   const where = await page.evaluate(() => {
     const active = document.activeElement;
-    return { body: active === document.body || active === null, inPanel: !!active?.closest("section"), tag: active?.tagName ?? "" };
+    return {
+      body: active === document.body || active === null,
+      inPanel: !!active?.closest("section"),
+      tag: active?.tagName ?? "",
+    };
   });
   expect(where.body, "focus did not fall to the page").toBe(false);
   expect(where.inPanel, "focus stays in the panel").toBe(true);
 });
 
 for (const language of ["fr", "es"] as const) {
-  test(`the owner's "Choose allowed tools" key wraps in ${language} at 320px, inside the panel`, async ({ page, context }) => {
+  test(`the owner's "Choose allowed tools" key wraps in ${language} at 320px, inside the panel`, async ({
+    page,
+    context,
+  }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await createMember(context.request, { name: "Olive", language });
     await open(page, "/house", words(language, "screens.house.title"));
@@ -181,7 +219,16 @@ for (const language of ["fr", "es"] as const) {
       const range = document.createRange();
       range.selectNodeContents(button);
       const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
-      return { right: box.right, panelRight: section.right, scroll: button.scrollWidth, client: button.clientWidth, height: box.height, line, lines: tops.size, white: style.whiteSpace };
+      return {
+        right: box.right,
+        panelRight: section.right,
+        scroll: button.scrollWidth,
+        client: button.clientWidth,
+        height: box.height,
+        line,
+        lines: tops.size,
+        white: style.whiteSpace,
+      };
     });
     expect(measured.right, "inside the panel").toBeLessThanOrEqual(measured.panelRight + 0.5);
     expect(measured.scroll, "no text cut off").toBeLessThanOrEqual(measured.client + 1);

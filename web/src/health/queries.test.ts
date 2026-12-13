@@ -12,7 +12,9 @@ test("the key is public and carries the language", () => {
 });
 
 test("each language is its own entry", async () => {
-  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, { status: "ok", version: "1" }));
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => json(200, { status: "ok", version: "1" }));
   const client = new QueryClient();
   await client.fetchQuery(healthQuery("en"));
   await client.fetchQuery(healthQuery("fr"));
@@ -22,5 +24,8 @@ test("each language is its own entry", async () => {
 
 test("a refusal from the server keeps its own message", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(json(503, { code: "down", message: "Database is starting." }));
-  await expect(new QueryClient().fetchQuery({ ...healthQuery("en"), retry: false })).rejects.toMatchObject({ message: "Database is starting.", status: 503 });
+  await expect(new QueryClient().fetchQuery({ ...healthQuery("en"), retry: false })).rejects.toMatchObject({
+    message: "Database is starting.",
+    status: 503,
+  });
 });

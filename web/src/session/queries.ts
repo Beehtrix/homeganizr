@@ -15,7 +15,13 @@ import { isExpectedRefusal, ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { setLanguage, type Language } from "../i18n";
 import type { TimeFormat } from "../i18n/format";
-import { invalidateEntries, publicKey, refetchFollowingQueries, removeMemberQueries, sessionKey } from "../lib/queryKeys";
+import {
+  invalidateEntries,
+  publicKey,
+  refetchFollowingQueries,
+  removeMemberQueries,
+  sessionKey,
+} from "../lib/queryKeys";
 import { useSingleShot } from "../lib/useSingleShot";
 import { clearPendingLanguage, readPendingLanguage, writePendingLanguage } from "./pendingLanguage";
 
@@ -126,16 +132,28 @@ const states = new WeakMap<QueryClient, SessionState>();
 function stateOf(queryClient: QueryClient): SessionState {
   let state = states.get(queryClient);
   if (!state) {
-    state = { epoch: 0, revision: 0, server: undefined, choice: 0, signingOut: new Set(), settingCookie: false, listeners: new Set() };
+    state = {
+      epoch: 0,
+      revision: 0,
+      server: undefined,
+      choice: 0,
+      signingOut: new Set(),
+      settingCookie: false,
+      listeners: new Set(),
+    };
     states.set(queryClient, state);
   }
   return state;
 }
 
 type Moment = { epoch: number; revision: number };
-const momentOf = (queryClient: QueryClient): Moment => ({ epoch: stateOf(queryClient).epoch, revision: stateOf(queryClient).revision });
+const momentOf = (queryClient: QueryClient): Moment => ({
+  epoch: stateOf(queryClient).epoch,
+  revision: stateOf(queryClient).revision,
+});
 const sameSession = (queryClient: QueryClient, at: Moment) => stateOf(queryClient).epoch === at.epoch;
-const isCurrent = (queryClient: QueryClient, at: Moment) => sameSession(queryClient, at) && stateOf(queryClient).revision === at.revision;
+const isCurrent = (queryClient: QueryClient, at: Moment) =>
+  sameSession(queryClient, at) && stateOf(queryClient).revision === at.revision;
 
 /** The current session's epoch: a live connection belongs to the session it was opened in. */
 export function sessionEpoch(queryClient: QueryClient): number {
@@ -195,9 +213,10 @@ function commit(queryClient: QueryClient, me: Me): Me {
   state.server = me;
   const shown = reconcile(me);
   state.listeners.forEach((listener) => listener());
-  if (previous?.member.id === me.member.id && (
-    previous.member.language !== me.member.language || previous.member.time_format !== me.member.time_format
-  )) {
+  if (
+    previous?.member.id === me.member.id &&
+    (previous.member.language !== me.member.language || previous.member.time_format !== me.member.time_format)
+  ) {
     void refetchFollowingQueries(queryClient);
   }
   return shown;
@@ -264,7 +283,9 @@ export function useSaveTimeZone() {
     };
     try {
       const household = ensureOk(await api.PATCH("/api/v1/household", { body: { time_zone } }));
-      here(() => queryClient.setQueryData<Me | null>(sessionKeys.me, (shown) => (shown ? { ...shown, household } : shown)));
+      here(() =>
+        queryClient.setQueryData<Me | null>(sessionKeys.me, (shown) => (shown ? { ...shown, household } : shown)),
+      );
     } finally {
       // The live message does the same for the other windows; here the entry is read again whatever the outcome.
       here(() => applyHouseholdChanged(queryClient));
@@ -279,7 +300,8 @@ export function useSignedOutOnPurpose(): boolean {
 }
 
 /** No answer reached us: the request may still have arrived, or be sent again later. */
-const isLost = (error: unknown) => !(error instanceof Error) || error.name === "TypeError" || error.name === "AbortError";
+const isLost = (error: unknown) =>
+  !(error instanceof Error) || error.name === "TypeError" || error.name === "AbortError";
 
 /**
  * Saves the member's language on their account (updateMe) and applies it at once. Until the server confirms, the
@@ -290,7 +312,8 @@ const isLost = (error: unknown) => !(error instanceof Error) || error.name === "
 export const saveLanguageMutation = (queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: sessionMutationKeys.saveLanguage,
-    mutationFn: async (language: Language) => ensureOk(await api.PATCH("/api/v1/me", { body: { language }, keepalive: true })),
+    mutationFn: async (language: Language) =>
+      ensureOk(await api.PATCH("/api/v1/me", { body: { language }, keepalive: true })),
     onMutate: (language: Language) => {
       const state = stateOf(queryClient);
       const previous = queryClient.getQueryData<Me | null>(sessionKeys.me) ?? null;
@@ -334,19 +357,25 @@ function applyPreferenceSave(queryClient: QueryClient, me: Me, context: Moment) 
   state.revision += 1;
   reconcile(me);
   const member = state.server?.member;
-  if (member && (
-    member.language !== me.member.language ||
-    member.time_format !== me.member.time_format ||
-    member.chosen_time_format !== me.member.chosen_time_format
-  )) void queryClient.refetchQueries({ queryKey: sessionKeys.me });
+  if (
+    member &&
+    (member.language !== me.member.language ||
+      member.time_format !== me.member.time_format ||
+      member.chosen_time_format !== me.member.chosen_time_format)
+  )
+    void queryClient.refetchQueries({ queryKey: sessionKeys.me });
 }
 
-const saveTimeFormatMutation = (queryClient: QueryClient, mutationKey: ReturnType<typeof sessionMutationKeys.saveTimeFormat>) =>
+const saveTimeFormatMutation = (
+  queryClient: QueryClient,
+  mutationKey: ReturnType<typeof sessionMutationKeys.saveTimeFormat>,
+) =>
   mutationOptions({
     mutationKey,
     networkMode: "always",
     retry: false,
-    mutationFn: async (time_format: TimeFormat) => ensureOk(await api.PATCH("/api/v1/me", { body: { time_format }, keepalive: true })),
+    mutationFn: async (time_format: TimeFormat) =>
+      ensureOk(await api.PATCH("/api/v1/me", { body: { time_format }, keepalive: true })),
     onMutate: () => momentOf(queryClient),
     onSuccess: (me, _format, context) => applyPreferenceSave(queryClient, me, context),
   });
@@ -360,10 +389,11 @@ export function useSaveTimeFormat(memberId: string) {
   const mutation = useMutation(saveTimeFormatMutation(queryClient, mutationKey));
   // The save belongs to this session even when the House panel unmounts.
   const latest = useMutationState({ filters, select: ({ state }) => state }).at(-1);
-  const choose = (value: TimeFormat) => void once(async () => {
-    if (queryClient.isMutating(filters)) return;
-    await mutation.mutateAsync(value).catch(() => undefined);
-  });
+  const choose = (value: TimeFormat) =>
+    void once(async () => {
+      if (queryClient.isMutating(filters)) return;
+      await mutation.mutateAsync(value).catch(() => undefined);
+    });
   return {
     isPending: latest?.status === "pending",
     isError: latest?.status === "error",
@@ -419,7 +449,10 @@ export function useSignIn() {
 }
 
 /** Hands credentials to the request without making them mutation variables or reporting unexpected errors verbatim. */
-function useHouseholdCredentialMutation<Body, Result>(send: (body: Body) => Promise<Result>, onSuccess?: (data: Result) => void) {
+function useHouseholdCredentialMutation<Body, Result>(
+  send: (body: Body) => Promise<Result>,
+  onSuccess?: (data: Result) => void,
+) {
   const credentials = useRef<Body | undefined>(undefined);
   const mutation = useMutation({
     networkMode: "always",
@@ -484,7 +517,8 @@ export function useAcceptInvite() {
   return useHouseholdCredentialMutation(
     async (body: components["schemas"]["AcceptInviteRequest"]) => {
       await afterSignOut(queryClient);
-      if (queryClient.getQueryData<Me | null>(sessionKeys.me)) throw new ServerMessage("", 409, "invite_already_signed_in");
+      if (queryClient.getQueryData<Me | null>(sessionKeys.me))
+        throw new ServerMessage("", 409, "invite_already_signed_in");
       const res = await api.POST("/api/v1/invite-acceptances", { body });
       return res.response.status === 410 ? null : ensureOk(res);
     },
@@ -515,7 +549,8 @@ export function useResetPassword() {
   return useHouseholdCredentialMutation(
     async (body: components["schemas"]["PasswordResetCompletion"]) => {
       await afterSignOut(queryClient);
-      if (queryClient.getQueryData<Me | null>(sessionKeys.me)) throw new ServerMessage("", 409, "password_reset_already_signed_in");
+      if (queryClient.getQueryData<Me | null>(sessionKeys.me))
+        throw new ServerMessage("", 409, "password_reset_already_signed_in");
       const res = await api.POST("/api/v1/password-resets", { body });
       return res.response.status === 410 ? null : ensureOk(res);
     },
@@ -578,6 +613,9 @@ export function useSignOut() {
 
 /** Whether the last attempt to sign out failed: the person is still signed in and should be told. */
 export function useSignOutFailed(): boolean {
-  const statuses = useMutationState({ filters: { mutationKey: sessionMutationKeys.signOut }, select: (mutation) => mutation.state.status });
+  const statuses = useMutationState({
+    filters: { mutationKey: sessionMutationKeys.signOut },
+    select: (mutation) => mutation.state.status,
+  });
   return statuses.at(-1) === "error";
 }

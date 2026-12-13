@@ -80,31 +80,35 @@ test("Sign out on the House screen works too, and signing in again does not retu
 test.each([
   ["before", true],
   ["after", false],
-])("signing out, with the server's session.ended arriving %s the answer, does not send the next sign-in back to House", async (_when, endedFirst) => {
-  const user = userEvent.setup();
-  let answer: () => void = () => undefined;
-  server = mockSession(sam, {
-    "DELETE /api/v1/session": () => new Promise<Response>((resolve) => (answer = () => resolve(new Response(null, { status: 204 })))),
-    ...signInAnswer,
-  });
-  renderApp("/house");
-  await screen.findByRole("heading", { level: 1, name: "House" });
-  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
-  const socket = FakeWebSocket.all[0]!;
-  act(() => socket.open());
-  await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
-  await waitFor(() => expect(server.requests).toContain("DELETE /api/v1/session"));
-  if (endedFirst) act(() => socket.receive({ type: "session.ended" }));
-  else act(() => answer());
-  await screen.findByRole("heading", { level: 1, name: "Welcome home" });
-  if (endedFirst) act(() => answer());
-  else act(() => socket.receive({ type: "session.ended" }));
-  await act(async () => {});
-  await user.type(screen.getByLabelText("Email"), "sam@example.com");
-  await user.type(screen.getByLabelText("Password"), "correct horse");
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
-});
+])(
+  "signing out, with the server's session.ended arriving %s the answer, does not send the next sign-in back to House",
+  async (_when, endedFirst) => {
+    const user = userEvent.setup();
+    let answer: () => void = () => undefined;
+    server = mockSession(sam, {
+      "DELETE /api/v1/session": () =>
+        new Promise<Response>((resolve) => (answer = () => resolve(new Response(null, { status: 204 })))),
+      ...signInAnswer,
+    });
+    renderApp("/house");
+    await screen.findByRole("heading", { level: 1, name: "House" });
+    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
+    const socket = FakeWebSocket.all[0]!;
+    act(() => socket.open());
+    await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+    await waitFor(() => expect(server.requests).toContain("DELETE /api/v1/session"));
+    if (endedFirst) act(() => socket.receive({ type: "session.ended" }));
+    else act(() => answer());
+    await screen.findByRole("heading", { level: 1, name: "Welcome home" });
+    if (endedFirst) act(() => answer());
+    else act(() => socket.receive({ type: "session.ended" }));
+    await act(async () => {});
+    await user.type(screen.getByLabelText("Email"), "sam@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
+  },
+);
 
 test("a sign-out that fails leaves no memory that the person signed out on purpose", async () => {
   const user = userEvent.setup();
@@ -129,8 +133,20 @@ test("a request answered 'not signed in' mid-session returns the person to sign-
   const welcome = [i18n.t("screens.signIn.welcome", { lng: "en" }), i18n.t("screens.signIn.welcome", { lng: "es" })];
   expect(await screen.findByRole("heading", { level: 1, name: (name) => welcome.includes(name) })).toBeInTheDocument();
   // the report, if there were one, would come when the failed save settles: wait for that, then look
-  await waitFor(() => expect(client.getMutationCache().getAll().every((mutation) => mutation.state.status !== "pending")).toBe(true));
-  expect(client.getMutationCache().getAll().map((mutation) => mutation.state.status)).toEqual(["error"]);
+  await waitFor(() =>
+    expect(
+      client
+        .getMutationCache()
+        .getAll()
+        .every((mutation) => mutation.state.status !== "pending"),
+    ).toBe(true),
+  );
+  expect(
+    client
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state.status),
+  ).toEqual(["error"]);
   expect(server.requests).toContain("PATCH /api/v1/me");
   expect(error).not.toHaveBeenCalled();
   error.mockRestore();
@@ -207,7 +223,8 @@ test("a sign-out that fails says so, the person stays signed in, and trying agai
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   let tries = 0;
   server = mockSession(sam, {
-    "DELETE /api/v1/session": () => (++tries === 1 ? json(500, { code: "unavailable", message: "Boom." }) : new Response(null, { status: 204 })),
+    "DELETE /api/v1/session": () =>
+      ++tries === 1 ? json(500, { code: "unavailable", message: "Boom." }) : new Response(null, { status: 204 }),
   });
   renderApp("/house");
   await screen.findByRole("heading", { level: 1, name: "House" });
@@ -252,7 +269,9 @@ describe("a new session waits for this window's sign-out to settle", () => {
     let answer: () => void = () => undefined;
     server = mockSession(sam, {
       "DELETE /api/v1/session": () =>
-        new Promise<Response>((resolve) => (answer = () => (order.push("sign-out answered"), resolve(new Response(null, { status: 204 }))))),
+        new Promise<Response>(
+          (resolve) => (answer = () => (order.push("sign-out answered"), resolve(new Response(null, { status: 204 })))),
+        ),
       ...extra,
     });
     const user = userEvent.setup();
@@ -269,7 +288,10 @@ describe("a new session waits for this window's sign-out to settle", () => {
 
   test("signing in: the request goes out once the sign-out is answered, and that late answer does not end the new session", async () => {
     const order: string[] = [];
-    const { user, answer, client } = await signOutHeld({ "POST /api/v1/session": () => (order.push("sign-in sent"), json(200, sam)) }, order);
+    const { user, answer, client } = await signOutHeld(
+      { "POST /api/v1/session": () => (order.push("sign-in sent"), json(200, sam)) },
+      order,
+    );
     await user.type(screen.getByLabelText("Email"), "sam@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -285,7 +307,10 @@ describe("a new session waits for this window's sign-out to settle", () => {
 
   test("confirming a household waits for sign-out too", async () => {
     const order: string[] = [];
-    const { user, answer, client, navigate } = await signOutHeld({ "POST /api/v1/household-confirmations/confirm": () => (order.push("confirmation sent"), json(201, sam)) }, order);
+    const { user, answer, client, navigate } = await signOutHeld(
+      { "POST /api/v1/household-confirmations/confirm": () => (order.push("confirmation sent"), json(201, sam)) },
+      order,
+    );
     await act(() => navigate("/confirm#token=email-token"));
     await user.type(await screen.findByLabelText("Password"), "correct horse");
     await user.click(screen.getByRole("button", { name: "Confirm email" }));
@@ -301,7 +326,10 @@ describe("a new session waits for this window's sign-out to settle", () => {
   test("both forms: while a sign-in waits, a household confirmation is not sent, nor a second sign-in from a new visit to the form", async () => {
     const order: string[] = [];
     const { user, answer, navigate } = await signOutHeld(
-      { "POST /api/v1/session": () => (order.push("sign-in sent"), json(200, sam)), "POST /api/v1/household-confirmations/confirm": () => (order.push("confirmation sent"), json(201, sam)) },
+      {
+        "POST /api/v1/session": () => (order.push("sign-in sent"), json(200, sam)),
+        "POST /api/v1/household-confirmations/confirm": () => (order.push("confirmation sent"), json(201, sam)),
+      },
       order,
     );
     const signIn = async () => {
@@ -350,7 +378,9 @@ describe("a sign-out with no answer is given up after a while", () => {
     await act(() => vi.advanceTimersByTimeAsync(signOutTimeout));
     expect(await screen.findByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
     expect(sent).toEqual(["sign-in"]);
-    expect(screen.queryByText("We couldn't sign you out, so you're still signed in. Try again in a moment.")).toBeNull();
+    expect(
+      screen.queryByText("We couldn't sign you out, so you're still signed in. Try again in a moment."),
+    ).toBeNull();
   });
 
   test("while the person is still signed in, a sign-out given up counts as failed", async () => {
@@ -362,7 +392,9 @@ describe("a sign-out with no answer is given up after a while", () => {
     await screen.findByRole("heading", { level: 1, name: "House" });
     await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
     await act(() => vi.advanceTimersByTimeAsync(signOutTimeout));
-    expect(await screen.findByText("We couldn't sign you out, so you're still signed in. Try again in a moment.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("We couldn't sign you out, so you're still signed in. Try again in a moment."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
     expect(client.getQueryData(sessionKeys.signedOut)).toBeUndefined();
     error.mockRestore();

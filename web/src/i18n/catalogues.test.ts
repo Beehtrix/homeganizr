@@ -35,7 +35,8 @@ describe("the check finds each kind of problem", () => {
   function project(files: { en: object; fr: object; es: object; code: string }) {
     const dir = mkdtempSync(join(tmpdir(), "i18n-check-"));
     mkdirSync(join(dir, "locales"));
-    for (const language of ["en", "fr", "es"] as const) writeFileSync(join(dir, "locales", `${language}.json`), JSON.stringify(files[language]));
+    for (const language of ["en", "fr", "es"] as const)
+      writeFileSync(join(dir, "locales", `${language}.json`), JSON.stringify(files[language]));
     writeFileSync(join(dir, "Screen.tsx"), files.code);
     return dir;
   }
@@ -45,9 +46,17 @@ describe("the check finds each kind of problem", () => {
       const { t } = useTranslation();
       return <p title={t("a.title")}>{t("a.items", { count: 2 })}<Trans i18nKey="a.rich" /></p>;
     }`;
-  const en = { a: { title: "Title", items_one: "{{count}} item", items_other: "{{count}} items", rich: "<b>Bold</b> {{name}}" } };
+  const en = {
+    a: { title: "Title", items_one: "{{count}} item", items_other: "{{count}} items", rich: "<b>Bold</b> {{name}}" },
+  };
   const complete = {
-    a: { title: "Titre", items_one: "{{count}} élément", items_many: "{{count}} d'éléments", items_other: "{{count}} éléments", rich: "<b>Gras</b> {{name}}" },
+    a: {
+      title: "Titre",
+      items_one: "{{count}} élément",
+      items_many: "{{count}} d'éléments",
+      items_other: "{{count}} éléments",
+      rich: "<b>Gras</b> {{name}}",
+    },
   };
 
   test("a complete project is clean", () => {
@@ -57,7 +66,9 @@ describe("the check finds each kind of problem", () => {
   });
 
   test("a key missing, and the plural forms a language needs", () => {
-    const report = checkCatalogues(project({ en, fr: { a: { title: "Titre", items_one: "x", items_other: "x" } }, es: {}, code }));
+    const report = checkCatalogues(
+      project({ en, fr: { a: { title: "Titre", items_one: "x", items_other: "x" } }, es: {}, code }),
+    );
     expect(report.missing.fr.map((m) => m.key)).toEqual(["a.items_many", "a.rich"]);
     expect(report.missing.es).toHaveLength(5);
     expect(report.missing.es[0]).toEqual({ key: "a.title", english: "Title" });
@@ -66,7 +77,12 @@ describe("the check finds each kind of problem", () => {
   test("an extra key, an unused key, a key missing from English, a form the language does not use", () => {
     const extra = { a: { ...complete.a, items_two: "x" }, b: "x" };
     const report = checkCatalogues(
-      project({ en: { ...en, unused: "Unused" }, fr: extra, es: complete, code: code.replace('"a.title"', '"a.nope"') }),
+      project({
+        en: { ...en, unused: "Unused" },
+        fr: extra,
+        es: complete,
+        code: code.replace('"a.title"', '"a.nope"'),
+      }),
     );
     const text = report.structure.join("\n");
     expect(text).toContain('fr: "b" is not in en.json');
@@ -77,13 +93,17 @@ describe("the check finds each kind of problem", () => {
   });
 
   test("a dynamic key", () => {
-    const report = checkCatalogues(project({ en, fr: complete, es: complete, code: code.replace('t("a.title")', "t(`a.${name}`)") }));
+    const report = checkCatalogues(
+      project({ en, fr: complete, es: complete, code: code.replace('t("a.title")', "t(`a.${name}`)") }),
+    );
     expect(report.structure.join("\n")).toContain("dynamic key");
   });
 
   test("a dynamic key built in a template literal, by lookup or by concatenation", () => {
     for (const call of ["t(`a.${name}`)", 't("a." + name)', "i18n.t(`a.${name}.x`)", "t(name)"]) {
-      const report = checkCatalogues(project({ en, fr: complete, es: complete, code: code.replace('t("a.title")', call) }));
+      const report = checkCatalogues(
+        project({ en, fr: complete, es: complete, code: code.replace('t("a.title")', call) }),
+      );
       expect(report.structure.join("\n"), call).toContain("dynamic key in " + call);
     }
   });
@@ -97,14 +117,24 @@ describe("the check finds each kind of problem", () => {
   });
 
   test("options that do not cover the text's variables, and count without plural forms", () => {
-    const en2 = { a: { hello: "Hello {{name}}", plain: "Plain", items_one: "{{count}} item", items_other: "{{count}} items" } };
+    const en2 = {
+      a: { hello: "Hello {{name}}", plain: "Plain", items_one: "{{count}} item", items_other: "{{count}} items" },
+    };
     const calls = `
       import { useTranslation } from "react-i18next";
       export function Screen() {
         const { t } = useTranslation();
         return <p>{t("a.hello", { who })}{t("a.plain", { count: 2 })}{t("a.items")}{t("a.items", { ...rest })}</p>;
       }`;
-    const fr2 = { a: { hello: "Bonjour {{name}}", plain: "Simple", items_one: "{{count}} élément", items_many: "{{count}} d'éléments", items_other: "{{count}} éléments" } };
+    const fr2 = {
+      a: {
+        hello: "Bonjour {{name}}",
+        plain: "Simple",
+        items_one: "{{count}} élément",
+        items_many: "{{count}} d'éléments",
+        items_other: "{{count}} éléments",
+      },
+    };
     const text = checkCatalogues(project({ en: en2, fr: fr2, es: fr2, code: calls })).structure.join("\n");
     expect(text).toContain('t("a.hello") does not pass {{name}}');
     expect(text).toContain('t("a.plain") passes count but the key has no plural forms');

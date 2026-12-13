@@ -93,7 +93,9 @@ test("a scrolling row says on which side more keys wait", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => sizes.clientWidth),
   ];
   try {
-    render(<SegmentedControl legend="Room" name="room" scroll value="all" onChange={() => undefined} options={options} />);
+    render(
+      <SegmentedControl legend="Room" name="room" scroll value="all" onChange={() => undefined} options={options} />,
+    );
     const box = screen.getByRole("group", { name: "Room" }).querySelector("[data-more]") as HTMLElement;
     expect(box).toHaveAttribute("data-more", "end");
     box.scrollLeft = 150;

@@ -14,7 +14,10 @@ import { ConfirmationNotice } from "./ConfirmationNotice";
 
 type ConfirmationLinks = Map<string, string | null>;
 
-export function ConfirmHouseholdScreen({ links, setLinks }: {
+export function ConfirmHouseholdScreen({
+  links,
+  setLinks,
+}: {
   links: ConfirmationLinks;
   setLinks: Dispatch<SetStateAction<ConfirmationLinks>>;
 }) {
@@ -28,12 +31,14 @@ export function ConfirmHouseholdScreen({ links, setLinks }: {
       <ConfirmationEntry
         key={entry}
         token={token}
-        finishLink={(result) => setLinks((current) => {
-          const remaining = new Map(current);
-          if (result === "rejected") remaining.set(entry, null);
-          else remaining.delete(entry);
-          return remaining;
-        })}
+        finishLink={(result) =>
+          setLinks((current) => {
+            const remaining = new Map(current);
+            if (result === "rejected") remaining.set(entry, null);
+            else remaining.delete(entry);
+            return remaining;
+          })
+        }
       />
     );
   }
@@ -79,7 +84,9 @@ function ConfirmationSignedIn() {
   return (
     <AuthLayout variant="compact" headingId="confirm-title">
       <AuthHeading id="confirm-title" title={t("screens.confirmation.title")} />
-      <p className={[authStyles.intro, authStyles.confirmationIntro].join(" ")}>{t("screens.confirmation.alreadySignedIn")}</p>
+      <p className={[authStyles.intro, authStyles.confirmationIntro].join(" ")}>
+        {t("screens.confirmation.alreadySignedIn")}
+      </p>
       <div className={authStyles.start}>
         <ButtonLink to="/now" variant="primary" size="lg" block>
           {t("screens.confirmation.openAccount")}
@@ -90,11 +97,14 @@ function ConfirmationSignedIn() {
 }
 
 type Note = { field?: "password" } & (
-  | { kind: "passwordLong" | "unavailable" | "conflict" }
-  | { kind: "server"; message: string }
+  { kind: "passwordLong" | "unavailable" | "conflict" } | { kind: "server"; message: string }
 );
 
-function ConfirmForm({ token, finishLink, setPhase }: {
+function ConfirmForm({
+  token,
+  finishLink,
+  setPhase,
+}: {
   token: string;
   finishLink: FinishLink;
   setPhase: (phase: Phase) => void;
@@ -147,7 +157,10 @@ function ConfirmForm({ token, finishLink, setPhase }: {
           show({ kind: "conflict" });
         } else if (error instanceof ServerMessage) {
           const mismatch = error.code === "confirmation_password_mismatch";
-          show({ kind: "server", message: error.message, field: mismatch ? "password" : undefined }, { inLanguage: true });
+          show(
+            { kind: "server", message: error.message, field: mismatch ? "password" : undefined },
+            { inLanguage: true },
+          );
           if (mismatch) field.focus();
         } else {
           show({ kind: "unavailable" });

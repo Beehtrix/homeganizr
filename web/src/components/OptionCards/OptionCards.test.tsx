@@ -70,7 +70,9 @@ test("with reselect, pressing the card that is already chosen tells the owner, o
 test("focus alone tells nobody, and a busy card tells nobody", async () => {
   const user = userEvent.setup();
   const told: string[] = [];
-  render(<OptionCards legend="Kind" name="kind" value="once" onChange={(next) => told.push(next)} options={options} busy />);
+  render(
+    <OptionCards legend="Kind" name="kind" value="once" onChange={(next) => told.push(next)} options={options} busy />,
+  );
   await user.tab();
   await user.click(screen.getByText("One-off"));
   expect(told).toEqual([]);

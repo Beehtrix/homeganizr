@@ -6,7 +6,10 @@ let server: ReturnType<typeof mockSession>;
 afterEach(() => server.restore());
 
 async function openCards() {
-  server = mockSession(sam, { "GET /api/v1/health": () => json(200, { status: "ok" }), "POST /api/v1/schedule/preview": () => json(200, { sentence: "Every day.", note: null, nextDates: [] }) });
+  server = mockSession(sam, {
+    "GET /api/v1/health": () => json(200, { status: "ok" }),
+    "POST /api/v1/schedule/preview": () => json(200, { sentence: "Every day.", note: null, nextDates: [] }),
+  });
   renderApp("/components");
   await screen.findByRole("heading", { name: "Component sheet · direction arcade" });
   const section = document.getElementById("cards");
@@ -31,9 +34,12 @@ test("the option cards are shown in every state, each state its own specimen", a
   for (const state of ["Hover", "Pressed", "Focus"]) expect(card(state)).toHaveAttribute("tabindex", "-1");
   for (const state of ["Rest", "Selected", "Disabled"]) expect(card(state)).not.toHaveAttribute("tabindex");
   // Only the selected example is checked; only the disabled one is busy.
-  expect(["Rest", "Hover", "Pressed", "Selected", "Focus", "Disabled"].filter((state) => card(state).checked)).toEqual(["Selected"]);
+  expect(["Rest", "Hover", "Pressed", "Selected", "Focus", "Disabled"].filter((state) => card(state).checked)).toEqual([
+    "Selected",
+  ]);
   expect(card("Disabled")).toHaveAttribute("aria-disabled", "true");
-  for (const state of ["Rest", "Hover", "Pressed", "Selected", "Focus"]) expect(card(state)).not.toHaveAttribute("aria-disabled");
+  for (const state of ["Rest", "Hover", "Pressed", "Selected", "Focus"])
+    expect(card(state)).not.toHaveAttribute("aria-disabled");
 });
 
 test("the interactive option cards change the checked card with the keyboard", async () => {

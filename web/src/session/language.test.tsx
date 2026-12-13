@@ -16,7 +16,8 @@ afterEach(() => {
 
 const spanishSam: Me = { ...sam, member: { ...sam.member, language: "es" } };
 const patched = () => server.requests.filter((key) => key === "PATCH /api/v1/me").length;
-const chooseSpanish = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("radio", { name: "Español" }));
+const chooseSpanish = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole("radio", { name: "Español" }));
 
 test("the save is sent with keepalive, so that closing or reloading the page does not cancel it", async () => {
   const user = userEvent.setup();
@@ -60,7 +61,7 @@ test("leaving the screen inside the app does not cancel the save", async () => {
   renderApp("/house");
   await screen.findByRole("heading", { level: 1, name: "House" });
   await chooseSpanish(user);
-  await user.click(document.querySelector<HTMLElement>("a[href=\"/now\"]")!);
+  await user.click(document.querySelector<HTMLElement>('a[href="/now"]')!);
   await waitFor(() => expect(readPendingLanguage()).toBeNull());
   expect(aborted).toBe(false);
 });
@@ -76,12 +77,17 @@ test("confirming a language choice refreshes a timed preview even when the clock
   let saved: Me = { ...sam, member: { ...sam.member, chosen_time_format: "h12" } };
   let confirm!: () => void;
   server = mockSession(saved, {
-    "PATCH /api/v1/me": () => new Promise<Response>((resolve) => (confirm = () => {
-      saved = { ...saved, member: { ...saved.member, language: "fr" } };
-      resolve(json(200, saved));
-    })),
+    "PATCH /api/v1/me": () =>
+      new Promise<Response>(
+        (resolve) =>
+          (confirm = () => {
+            saved = { ...saved, member: { ...saved.member, language: "fr" } };
+            resolve(json(200, saved));
+          }),
+      ),
     [`GET /api/v1/tasks/${timed.id}`]: () => json(200, timed),
-    "POST /api/v1/schedule/preview": () => json(200, { sentence: saved.member.language === "fr" ? french : english, nextDates: [] }),
+    "POST /api/v1/schedule/preview": () =>
+      json(200, { sentence: saved.member.language === "fr" ? french : english, nextDates: [] }),
   });
   const { navigate } = renderApp("/house");
   await user.click(await screen.findByRole("radio", { name: "Français" }));
@@ -247,7 +253,9 @@ describe("a save's answer belongs to the session it was made in", () => {
     server = mockSession(sam, {
       "PATCH /api/v1/me": () =>
         ++saves === 1
-          ? new Promise<Response>((resolve) => (refuse = () => resolve(json(500, { code: "unavailable", message: "Boom." }))))
+          ? new Promise<Response>(
+              (resolve) => (refuse = () => resolve(json(500, { code: "unavailable", message: "Boom." }))),
+            )
           : new Promise<Response>(() => undefined),
       "POST /api/v1/session": () => json(200, alex),
     });
@@ -297,7 +305,9 @@ describe("a snapshot of another member is never merged into this one", () => {
 
   test("a save's answer about another member (the cookie changed hands in another tab) is ignored", async () => {
     const user = userEvent.setup();
-    server = mockSession(sam, { "PATCH /api/v1/me": () => json(200, { ...alex, member: { ...alex.member, language: "es" } }) });
+    server = mockSession(sam, {
+      "PATCH /api/v1/me": () => json(200, { ...alex, member: { ...alex.member, language: "es" } }),
+    });
     const { client } = renderApp("/house");
     await screen.findByRole("heading", { level: 1, name: "House" });
     await chooseSpanish(user);

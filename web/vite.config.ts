@@ -17,7 +17,12 @@ function appVersion(): string {
   const given = process.env.HOMEGANIZR_VERSION?.trim();
   if (given) return given;
   try {
-    return execSync("git describe --tags --always --dirty", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "dev";
+    return (
+      execSync("git describe --tags --always --dirty", {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim() || "dev"
+    );
   } catch {
     return "dev";
   }

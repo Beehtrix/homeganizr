@@ -56,7 +56,15 @@ type ListNote = { kind: "gone" | "wait" | "failed" } | { kind: "server"; message
  * "Try again" for a list that could not be read. It stays in the page, focusable, while the new read is on its way
  * (it says it is busy), and a second press sends nothing: the guard is a ref, set when the read starts.
  */
-function RetryKey({ retry, fetching, onPress }: { retry: () => Promise<unknown>; fetching: boolean; onPress: () => void }) {
+function RetryKey({
+  retry,
+  fetching,
+  onPress,
+}: {
+  retry: () => Promise<unknown>;
+  fetching: boolean;
+  onPress: () => void;
+}) {
   const { t } = useTranslation();
   const busy = useRef(false);
   return (
@@ -129,12 +137,17 @@ export function MembersPanel() {
     if (!target) return;
     focusAfter.current = null;
     const found =
-      target === "add" ? null : panel.current?.querySelector<HTMLElement>(`[data-row="${target.row}"] [data-key="${target.key}"]`);
+      target === "add"
+        ? null
+        : panel.current?.querySelector<HTMLElement>(`[data-row="${target.row}"] [data-key="${target.key}"]`);
     (found ?? nameField.current)?.focus();
   }, [focusNonce]);
 
   // Where the keyboard was in the list, so that a row removed by someone else does not leave focus on the page.
-  const order = [...(list ?? []).map((member) => `member:${member.id}`), ...waiting.map((invite) => `invite:${invite.id}`)];
+  const order = [
+    ...(list ?? []).map((member) => `member:${member.id}`),
+    ...waiting.map((invite) => `invite:${invite.id}`),
+  ];
   const orderKey = order.join(",");
   const lastFocus = useRef<RowKey | null>(null);
   function rememberFocus(event: FocusEvent<HTMLDivElement>) {
@@ -155,7 +168,9 @@ export function MembersPanel() {
     if (active && active !== document.body) return; // focus is somewhere that still exists
     const at = was.order.indexOf(was.row);
     const kind = was.row.split(":")[0];
-    const neighbour = [...was.order.slice(at + 1), ...was.order.slice(0, at).reverse()].find((id) => present.includes(id) && id.startsWith(`${kind}:`));
+    const neighbour = [...was.order.slice(at + 1), ...was.order.slice(0, at).reverse()].find(
+      (id) => present.includes(id) && id.startsWith(`${kind}:`),
+    );
     askFocus(neighbour ? { row: neighbour, key: was.key } : "add");
   }, [orderKey]);
 
@@ -288,7 +303,9 @@ export function MembersPanel() {
   const timeZone = me?.household.time_zone ?? "UTC";
   const expiry = (invite: Invite) => {
     const at = new Date(invite.expires_at);
-    return at.getTime() <= now ? t("members.linkRunOut") : t("members.linkGoodUntil", { date: format.longDay(dayIn(timeZone, at)) });
+    return at.getTime() <= now
+      ? t("members.linkRunOut")
+      : t("members.linkGoodUntil", { date: format.longDay(dayIn(timeZone, at)) });
   };
 
   return (
@@ -300,13 +317,25 @@ export function MembersPanel() {
         {membersFailed ? (
           <EmptyState
             title={t("members.loadFailed")}
-            action={<RetryKey retry={members.refetch} fetching={members.isFetching} onPress={() => (membersRetryFocus.current = true)} />}
+            action={
+              <RetryKey
+                retry={members.refetch}
+                fetching={members.isFetching}
+                onPress={() => (membersRetryFocus.current = true)}
+              />
+            }
           />
         ) : null}
         {invitesFailed ? (
           <EmptyState
             title={t("members.invitesLoadFailed")}
-            action={<RetryKey retry={invites.refetch} fetching={invites.isFetching} onPress={() => (invitesRetryFocus.current = true)} />}
+            action={
+              <RetryKey
+                retry={invites.refetch}
+                fetching={invites.isFetching}
+                onPress={() => (invitesRetryFocus.current = true)}
+              />
+            }
           />
         ) : null}
 
@@ -320,7 +349,9 @@ export function MembersPanel() {
                   <span className={rooms.main}>
                     <span className={rooms.name}>{member.name}</span>
                     {own ? <span className={`${styles.tag} ${styles.dim}`}>{t("members.you")}</span> : null}
-                    {member.owner ? <span className={`${styles.tag} ${styles.role}`}>{t("members.ownerTag")}</span> : null}
+                    {member.owner ? (
+                      <span className={`${styles.tag} ${styles.role}`}>{t("members.ownerTag")}</span>
+                    ) : null}
                   </span>
                   {owner && !own ? (
                     <span className={rooms.keys}>
@@ -385,10 +416,16 @@ export function MembersPanel() {
           ) : null}
         </div>
 
-        {owner ? <AddMemberForm say={say} nameField={nameField} onAdd={() => {
-            noteTicket.current += 1;
-            setNote(null);
-          }} /> : null}
+        {owner ? (
+          <AddMemberForm
+            say={say}
+            nameField={nameField}
+            onAdd={() => {
+              noteTicket.current += 1;
+              setNote(null);
+            }}
+          />
+        ) : null}
       </div>
       {region}
 
@@ -411,7 +448,9 @@ export function MembersPanel() {
         <p>{t("members.removeText", { name: removing?.name ?? "" })}</p>
         <div role="status" aria-live="polite">
           {removeProblem ? (
-            <p className={rooms.fieldNote}>{removeProblem.kind === "server" ? removeProblem.message : t("members.noteFailed")}</p>
+            <p className={rooms.fieldNote}>
+              {removeProblem.kind === "server" ? removeProblem.message : t("members.noteFailed")}
+            </p>
           ) : null}
         </div>
       </Dialog>
