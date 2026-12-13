@@ -143,18 +143,19 @@ A flood of cheap rows from many addresses used to fill a counter table, after wh
 
 1. A row is **protected** when its key names something that exists in the database: a member's email (an email that has an account), a household, a live link (a pending confirmation, an invite or a password reset token). Protected rows are bounded by what the database already holds. They do not count against the ceiling, are created even when the table or flow is full, and are **never evicted**. Only the sweep removes them, once stale, as before.
 2. Every other row is **unprotected**: an address, a network (/48), an email-and-address pair, an email with no account, a recipient that is not a member. Only these count against the ceiling. When a request needs a new unprotected row and its table (in `rate_limits`, its flow) is at the ceiling, unprotected rows of that table or flow are evicted, never one of the request's own:
-   - first the rows that count nothing any more;
-   - then the oldest live counts;
-   - in `sign_in_throttles`, a live pause only when nothing else is left, the pause that ends soonest first.
-3. If room cannot be made (everything evictable is held by other requests at that instant, or the eviction fails), the request is refused with the wait answer as before, or its mail is not sent. A count of the rows that fails also refuses.
+   - in `sign_in_throttles`, first the rows that have not paused, oldest first, which takes those that count nothing any more before the live counts; then the rows that have paused, a pause that is over before a live one, and the live pause that ends soonest last. A row that has paused is kept longer than one that never did, because it carries how long the next pause will be;
+   - in `rate_limits`, first the rows whose window is over, then the live counts by when their window started, oldest first.
+3. If room cannot be made (everything evictable is held by other requests at that instant, or the eviction fails or runs out of time), the request is refused with the wait answer as before, or its mail is not sent, the same way for a member's email and for any other. A count of the rows that fails is an error, as before, and nothing is let through.
 
 ```mermaid
 flowchart TD
-    N[A request needs a new unprotected row<br/>and the table or flow is at its ceiling] --> S{A row that counts nothing?}
+    N[A request needs a new unprotected row<br/>and the table or flow is at its ceiling] --> S{A row that counts nothing<br/>and has not paused?}
     S -- yes --> X[Evict it]
-    S -- no --> L{A live count that is not a pause?}
+    S -- no --> L{A live count that has not paused?}
     L -- yes, the oldest --> X
-    L -- no --> P{A live pause?}
+    L -- no --> Q{A pause that is over?}
+    Q -- yes --> X
+    Q -- no --> P{A live pause?}
     P -- yes, the one ending soonest --> X
     P -- no, or all held --> R[Refuse with the wait answer]
     X --> G[Create the row and count the request]
@@ -165,15 +166,15 @@ What follows from it:
 
 - **A member can always sign in from a new address.** The rows the try needs are made by evicting others; the member's own email row needs no room at all.
 - **The guesses against one member's email are counted exactly**, whatever the number of addresses and whatever the flood: `sign-in.email-limit` wrong tries, then the pauses. That row is protected, so nobody can evict it, neither to reset their own budget nor to lift a pause. The same holds for the password reset mail a member can be sent (`password-resets.recipient-limit`), for the invite mail a household can send, and for the tries against one live link.
-- **A paused address, network or pair stays paused** while any unpaused unprotected row remains. A million pauses live at once would need about as many distinct addresses within fifteen minutes, the longest pause, because one address can keep only a handful of pauses alive.
+- **A paused address, network or pair stays paused** while any unprotected row that is not a live pause remains. A million pauses live at once would need about as many distinct addresses within fifteen minutes, the longest pause, because one address can keep only a handful of pauses alive.
 - **A mail cooldown is the last live count to go.** Live counts leave oldest first, by when their window started, so a one-minute cooldown for a recipient outlives every older address count. It can be evicted early only when its flow takes a ceiling's worth of new counters within that minute.
-- **Known and unknown emails get the same work and the same answer** on every request. The sign-in looks the account up before it creates the rows, and asking for a password reset now looks it up as well, for every email; the eviction removes the same number of rows either way.
+- **Known and unknown emails get the same work and the same answer** on every request. The sign-in looks the account up before it creates the rows, and asking for a password reset now looks it up as well, for every email; the eviction removes the same number of rows either way, counting a row as needed whether or not it will be protected.
 
 How it is done:
 
 - `sign_in_throttles.protected` and `rate_limits.protected` mark the rows. The sign-in writes the flag on the per-email row at every counted try, so a row made before the account existed, or by an instance on the previous version, is protected from the next try on. In `rate_limits` the flag is written when the row is created and the application role cannot change it afterwards.
 - `rate_limits.ends_at` says when a row's window ends, so the rows that count nothing can be found without knowing each flow's window. A row written by the previous version has none and is never evicted; the sweep takes it.
-- Eviction is one bounded statement: it reads the head of a partial index (unprotected rows only, per flow in `rate_limits`), takes the rows the request needs plus at most four more when the count is over the ceiling, and passes over any row another request holds (`SKIP LOCKED`). It runs in its own transaction, committed before the request locks any of its own rows, so it waits for nobody and cannot deadlock with a request that shares a key. The indexes are built without locking the table (`CREATE INDEX CONCURRENTLY`, in a migration of their own).
+- Eviction is at most two statements, each reading the head of a partial index (unprotected rows only, per flow in `rate_limits`). Together they take the rows the request needs plus at most four more when the count is over the ceiling, and pass over any row another request holds (`SKIP LOCKED`). The work is bounded by that number and by a short time limit of its own: an eviction that runs out of time counts as no room made. It runs in its own transaction, committed before the request locks any of its own rows, so it waits for nobody and cannot deadlock with a request that shares a key. The indexes are built without locking the table (`CREATE INDEX CONCURRENTLY`, in a migration of their own).
 - A request that a pause or an exhausted counter will refuse anyway evicts nothing.
 - The tables have no row-level security and the application role already deleted from them in the sweep; eviction needs no new role, function or setting.
 
@@ -182,6 +183,8 @@ What remains, stated plainly:
 - **An address's own count can be forgotten early.** Once a table or flow has taken a ceiling's worth of newer rows, the oldest unprotected counts are gone, so an address, a network or a pair gets its tries back before its hour is over. That needs the same means as filling the table did (about 5,000 /48s or 24,000 IPv4 addresses an hour for sign-in). What it buys is tries spread over many members, each still bound by the member's own protected count, or more requests to a flow. Before, the same flood locked every new device out.
 - **The flows that send mail to an address nobody has confirmed** (household confirmation, the invite a household sends) are then bounded by the request rate rather than by the limits per address. The cooldown per recipient still holds. Rate limiting in front of the app is the answer to that volume ([[deployment]]).
 - **An email with no account can be told from a member's by someone holding the table at its ceiling.** The count for an email with no account can be evicted, a member's cannot: after about fifty wrong tries and a turnover of the table, a member's email is paused and the other is not. One request never shows it. Keeping every email's count for good would let a flood of invented emails grow the table without bound, and treating a member's email like the others would give up the exact count of guesses; the exact count was chosen (orchestrator's decision, 2026-12-13, for the owner to confirm).
+- **Eviction relies on PostgreSQL clearing deleted rows.** While something holds an old snapshot open (a long transaction, a backup taken with `pg_dump`), the rows evicted since stay in the indexes and each eviction has more to step over. If that lasts through a flood, evictions start to run out of time and requests that need a new row are refused again until the snapshot is released. Nobody outside can cause the first half of that.
+- **A reset counter made before the email had an account** stays unprotected until its hour ends: it is flagged when it is created and never changed. Someone who asks for a reset for an address just before that address signs up leaves the new member's reset mail limit evictable for that hour.
 - For about two sweep intervals after the upgrade, rows written by the previous version cannot be evicted from `rate_limits`, and a member's sign-in row is protected only from the next wrong try. A flow that is already full of such rows refuses as it did before, until the sweep has removed them.
 
 ### Identity carriers
