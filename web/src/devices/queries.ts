@@ -4,7 +4,7 @@ import { ensureOk, serverError } from "../api/request";
 import { ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { invalidateEntries, memberKey } from "../lib/queryKeys";
-import { sessionEpoch } from "../session/queries";
+import { inSession } from "../session/queries";
 
 export type Device = components["schemas"]["Device"];
 export type BrowserFamily = components["schemas"]["BrowserFamily"];
@@ -51,14 +51,12 @@ export function deviceRefusalOf(error: unknown): { reason: DeviceRefusal; messag
 export function useRemoveDevice() {
   const queryClient = useQueryClient();
   return async (deviceId: string): Promise<void> => {
-    const sentIn = sessionEpoch(queryClient);
+    const here = inSession(queryClient);
     try {
       const res = await api.DELETE("/api/v1/devices/{deviceId}", { params: { path: { deviceId } } });
       if (res.error !== undefined) throw serverError(res.error, res.response.status);
     } finally {
-      if (sessionEpoch(queryClient) === sentIn) {
-        void invalidateEntries(queryClient, { queryKey: deviceKeys.list, exact: true });
-      }
+      here(() => void invalidateEntries(queryClient, { queryKey: deviceKeys.list, exact: true }));
     }
   };
 }

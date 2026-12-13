@@ -932,7 +932,7 @@
     "thisDevice": "Cet appareil",
     "signedIn": "Connecté",
     "notSignedIn": "Non connecté",
-    "lastUsed": "Dernière utilisation : {{date}}",
+    "lastUsed": "Dernière utilisation\u00a0:\u00a0{{date}}",
     "ninety": "Un appareil que tu n'utilises pas pendant 90 jours disparaît tout seul de cette liste.",
     "browser": {
       "firefox": "Firefox",
@@ -954,9 +954,10 @@
       "both": "{{browser}} sur {{system}}"
     },
     "removeKey": "Retirer",
-    "removeName": "Retirer {{name}}",
+    "removeName": "Retirer {{name}}, dernière utilisation : {{date}}",
     "removeBar": "Retirer l'appareil",
     "removeTitle": "Retirer {{name}} ?",
+    "removeWhen": "Dernière utilisation\u00a0:\u00a0{{date}}.",
     "removeText": "Cet appareil est déconnecté et n'est plus reconnu. Si tu t'y connectes de nouveau, ça se passera comme sur un nouvel appareil.",
     "keepKey": "Le garder",
     "removeConfirmKey": "Retirer l'appareil",

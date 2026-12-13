@@ -160,6 +160,18 @@ export function sessionEpoch(queryClient: QueryClient): number {
   return stateOf(queryClient).epoch;
 }
 
+/**
+ * What a request does to the cache, only while the session it was sent in is the current one: an answer that lands
+ * after a sign-out and a sign-in (another household, another member) writes and invalidates nothing. Call it before
+ * sending, and wrap each write in the function it returns.
+ */
+export function inSession(queryClient: QueryClient) {
+  const sentIn = sessionEpoch(queryClient);
+  return (work: () => void) => {
+    if (sessionEpoch(queryClient) === sentIn) work();
+  };
+}
+
 /** The same, for a component: it changes at every sign-in, household creation and end of a session. */
 export function useSessionEpoch(): number {
   const queryClient = useQueryClient();

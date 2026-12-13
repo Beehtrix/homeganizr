@@ -46,9 +46,13 @@ type Handlers = NonNullable<Parameters<typeof mockSession>[1]>;
 type State = { devices: Device[] };
 
 /** The House screen with the member's devices on the server and its live socket open. */
-async function open(initial: Device[] = [here, firefox], extra: Handlers | ((state: State) => Handlers) = {}) {
+async function open(
+  initial: Device[] = [here, firefox],
+  extra: Handlers | ((state: State) => Handlers) = {},
+  me: typeof sam = sam,
+) {
   const state: State = { devices: initial };
-  server = mockSession(sam, {
+  server = mockSession(me, {
     [listPath]: () => json(200, state.devices),
     ...(typeof extra === "function" ? extra(state) : extra),
   });
@@ -62,8 +66,12 @@ async function open(initial: Device[] = [here, firefox], extra: Handlers | ((sta
 }
 const panel = () => screen.getByRole("region", { name: "Devices" });
 const count = (key: string) => server.requests.filter((request) => request === key).length;
-const rowOf = (name: string) => within(panel()).getByText(name, { selector: "span[class*=name]" }).closest("li")!;
-const removeKey = (name: string) => within(panel()).getByRole("button", { name: `Remove ${name}` });
+const rowOf = (name: string) => within(panel()).getByText(name).closest("li")!;
+/** The Remove key of a device: its words, then the day it was last used, which tells two lines with the same words apart. */
+const removeKey = (name: string, lastUsed?: string) =>
+  within(panel()).getByRole("button", {
+    name: lastUsed ? `Remove ${name}, last used ${lastUsed}` : (text) => text.startsWith(`Remove ${name}, last used `),
+  });
 const pressTwice = (element: HTMLElement) =>
   act(() => {
     element.click();
@@ -104,6 +112,40 @@ test("each line says the browser and system in words, whether it is signed in, a
   expect(within(signedOut).getByText("Last used 1 February 2020")).toBeVisible();
 });
 
+test("the day is the one on the household's calendar, not on UTC's", async () => {
+  // 23:30 UTC on the 6th is already the 7th in Paris, and still the 6th in Los Angeles.
+  const late = { ...firefox, last_used_at: "2020-03-06T23:30:00Z" };
+  await open([here, late]);
+  expect(within(rowOf("Firefox on Mac")).getByText("Last used 7 March 2020")).toBeVisible();
+  expect(removeKey("Firefox on Mac", "7 March 2020")).toBeVisible();
+});
+
+test("the day follows the household's time zone when it is behind UTC", async () => {
+  const losAngeles = { ...sam, household: { ...sam.household, time_zone: "America/Los_Angeles" } };
+  const early = { ...firefox, last_used_at: "2020-03-07T03:00:00Z" };
+  await open([here, early], {}, losAngeles);
+  expect(within(rowOf("Firefox on Mac")).getByText("Last used 6 March 2020")).toBeVisible();
+});
+
+test("the label, the day and the month stay together on one line in every language", async () => {
+  const nbsp = "\u00a0";
+  await open([here, firefox]);
+  expect(within(rowOf("Firefox on Mac")).getByText("Last used 5 March 2020").textContent).toBe(
+    `Last used${nbsp}5${nbsp}March${nbsp}2020`,
+  );
+});
+
+test.each([
+  ["fr", "Dernière utilisation\u00a0:\u00a05\u00a0mars\u00a02020"],
+  ["es", "Último uso:\u00a05\u00a0de\u00a0marzo\u00a0de\u00a02020"],
+])("the label, the day and the month stay together in %s", async (language, text) => {
+  const speaker = { ...sam, member: { ...sam.member, language: language as "fr" | "es" } };
+  server = mockSession(speaker, { [listPath]: () => json(200, [here, firefox]) });
+  renderApp("/house");
+  const line = await screen.findByText(text.replace(/\u00a0/g, " "), { selector: "span" });
+  expect(line.textContent).toBe(text);
+});
+
 test("a day in the current year has no year", async () => {
   const today = new Date();
   await open([{ ...here, last_used_at: today.toISOString() }]);
@@ -117,16 +159,17 @@ test("when only one half is known the line says that half, and when neither is i
     { ...phone, browser: "other", system: "android" },
     { ...phone, id: "0198f000-0000-7000-8000-000000000004", browser: "other", system: "other" },
   ]);
-  expect(within(panel()).getByText("Firefox", { selector: "span[class*=name]" })).toBeVisible();
-  expect(within(panel()).getByText("A browser on Android", { selector: "span[class*=name]" })).toBeVisible();
-  expect(within(panel()).getByText("A browser", { selector: "span[class*=name]" })).toBeVisible();
+  expect(within(panel()).getByText("Firefox")).toBeVisible();
+  expect(within(panel()).getByText("A browser on Android")).toBeVisible();
+  expect(within(panel()).getByText("A browser")).toBeVisible();
 });
 
 test("the list is shown in the order the server sends: this device first, then the others", async () => {
   await open([here, firefox, phone]);
+  const known = ["Chrome on Windows", "Firefox on Mac", "Safari on iOS"];
   const names = within(panel())
     .getAllByRole("listitem")
-    .map((item) => item.querySelector("span[class*=name]")?.textContent);
+    .map((item) => known.find((name) => within(item).queryByText(name)));
   expect(names).toEqual(["Chrome on Windows", "Firefox on Mac", "Safari on iOS"]);
 });
 
@@ -134,8 +177,9 @@ test("every line but this device's has a Remove key, and this device has none", 
   await open([here, firefox, phone]);
   expect(within(rowOf("Chrome on Windows")).queryByRole("button")).toBeNull();
   expect(within(panel()).getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
-  expect(removeKey("Firefox on Mac")).toHaveTextContent("Remove");
-  expect(removeKey("Safari on iOS")).toHaveTextContent("Remove");
+  // What shows is "Remove"; the day it was last used is in the name a screen reader gives.
+  expect(removeKey("Firefox on Mac", "5 March 2020")).toHaveTextContent(/^Remove$/);
+  expect(removeKey("Safari on iOS", "1 February 2020")).toHaveTextContent(/^Remove$/);
 });
 
 test("nothing in the panel speaks of tries, waits, pauses or counts", async () => {
@@ -158,6 +202,20 @@ test("Remove asks first, naming the device, with the exact text and keys; Keep i
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(server.requests.filter((request) => request.startsWith("DELETE"))).toEqual([]);
   expect(removeKey("Firefox on Mac")).toHaveFocus();
+});
+
+test("two lines with the same words are told apart by the day, on the key and in the dialog", async () => {
+  const older = { ...firefox, id: "0198f000-0000-7000-8000-000000000005", last_used_at: "2020-01-10T09:00:00Z" };
+  const { user } = await open([here, firefox, older]);
+  const keys = within(panel()).getAllByRole("button", { name: /^Remove Firefox on Mac/ });
+  expect(keys.map((key) => key.getAttribute("aria-label"))).toEqual([
+    "Remove Firefox on Mac, last used 5 March 2020",
+    "Remove Firefox on Mac, last used 10 January 2020",
+  ]);
+  await user.click(removeKey("Firefox on Mac", "10 January 2020"));
+  const dialog = await screen.findByRole("dialog", { name: "Remove Firefox on Mac?" });
+  expect(within(dialog).getByText("Last used 10 January 2020.")).toBeVisible();
+  expect(within(dialog).queryByText(/5 March/)).toBeNull();
 });
 
 test("Escape closes the dialog and sends nothing", async () => {

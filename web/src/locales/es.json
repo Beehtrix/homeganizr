@@ -932,7 +932,7 @@
     "thisDevice": "Este dispositivo",
     "signedIn": "Sesión iniciada",
     "notSignedIn": "Sin sesión",
-    "lastUsed": "Último uso: {{date}}",
+    "lastUsed": "Último uso:\u00a0{{date}}",
     "ninety": "Un dispositivo que no usas durante 90 días sale solo de esta lista.",
     "browser": {
       "firefox": "Firefox",
@@ -954,9 +954,10 @@
       "both": "{{browser}} en {{system}}"
     },
     "removeKey": "Quitar",
-    "removeName": "Quitar {{name}}",
+    "removeName": "Quitar {{name}}, último uso: {{date}}",
     "removeBar": "Quitar dispositivo",
     "removeTitle": "¿Quitar {{name}}?",
+    "removeWhen": "Último uso:\u00a0{{date}}.",
     "removeText": "Se cierra la sesión en ese dispositivo y deja de recordarse. Si vuelves a iniciar sesión allí, será como en un dispositivo nuevo.",
     "keepKey": "Conservarlo",
     "removeConfirmKey": "Quitar dispositivo",

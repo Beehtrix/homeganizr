@@ -907,7 +907,7 @@
     "thisDevice": "This device",
     "signedIn": "Signed in",
     "notSignedIn": "Not signed in",
-    "lastUsed": "Last used {{date}}",
+    "lastUsed": "Last used\u00a0{{date}}",
     "ninety": "A device you don't use for 90 days leaves this list on its own.",
     "browser": {
       "firefox": "Firefox",
@@ -929,9 +929,10 @@
       "both": "{{browser}} on {{system}}"
     },
     "removeKey": "Remove",
-    "removeName": "Remove {{name}}",
+    "removeName": "Remove {{name}}, last used {{date}}",
     "removeBar": "Remove device",
     "removeTitle": "Remove {{name}}?",
+    "removeWhen": "Last used\u00a0{{date}}.",
     "removeText": "It is signed out now and no longer remembered. Signing in there again works as on a new device.",
     "keepKey": "Keep it",
     "removeConfirmKey": "Remove device",

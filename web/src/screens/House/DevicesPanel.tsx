@@ -4,17 +4,15 @@ import { useTranslation } from "react-i18next";
 import { deviceRefusalOf, useDevices, useRemoveDevice, type Device } from "../../devices/queries";
 import { Button } from "../../components/Button/Button";
 import { Dialog } from "../../components/Dialog/Dialog";
-import { useFormat } from "../../i18n/format";
-import { useMe } from "../../session/queries";
 import { RetryKey, useRecoveredFocus } from "./AgentLimits";
 import { AgentNote } from "./AgentNote";
 import styles from "./AgentsPanel.module.css";
 import members from "./MembersPanel.module.css";
 import rooms from "./RoomsPanel.module.css";
-import { dayIn } from "./MembersPanel";
 import { Panel } from "./Panel";
 import { useAnnouncer } from "./useAnnouncer";
-import houseStyles from "./HouseScreen.module.css";
+import { useDayLabel } from "./useDayLabel";
+import devicesStyles from "./DevicesPanel.module.css";
 
 /**
  * What a device is called, in words: "Firefox on Mac". When only one half is known it is that half ("Firefox", "A browser
@@ -50,12 +48,11 @@ function deviceName(t: TFunction, device: Pick<Device, "browser" | "system">): s
  */
 export function DevicesPanel() {
   const { t } = useTranslation();
-  const format = useFormat();
   const headingId = useId();
   const devices = useDevices();
   const remove = useRemoveDevice();
   const { say, region } = useAnnouncer();
-  const timeZone = useMe().data?.household.time_zone ?? "UTC";
+  const day = useDayLabel("dayMonth");
   const list = devices.data;
   // A read that failed and is being tried again is "pending" once more; the error view stays, with its key, until it lands.
   const failed = devices.isError || devices.errorUpdateCount > 0;
@@ -134,10 +131,10 @@ export function DevicesPanel() {
     })();
   }
 
-  const lastUsed = (moment: string) =>
-    t("devices.lastUsed", {
-      date: format.dayMonth(dayIn(timeZone, new Date(moment)), dayIn(timeZone, new Date())),
-    });
+  // The day and the month never come apart at the end of a line ("13" alone, then "décembre"): the spaces inside the date
+  // do not break, and neither does the one the catalogue puts before it.
+  const lastDay = (moment: string) => day(moment).replace(/ /g, "\u00a0");
+  const lastUsed = (moment: string) => t("devices.lastUsed", { date: lastDay(moment) });
 
   return (
     <Panel id={headingId} title={t("devices.title")}>
@@ -180,7 +177,7 @@ export function DevicesPanel() {
                         size="sm"
                         data-key="remove"
                         onFocus={() => remember(device.id)}
-                        aria-label={t("devices.removeName", { name })}
+                        aria-label={t("devices.removeName", { name, date: day(device.last_used_at) })}
                         onClick={() => {
                           setProblem(null);
                           setNote(null);
@@ -198,8 +195,10 @@ export function DevicesPanel() {
           </ul>
         ) : null}
 
-        {list ? <p className={houseStyles.note}>{t("devices.ninety")}</p> : null}
-        <AgentNote text={note} />
+        <div className={devicesStyles.foot}>
+          {list ? <p className={devicesStyles.note}>{t("devices.ninety")}</p> : null}
+          <AgentNote text={note} />
+        </div>
       </div>
 
       <Dialog
@@ -218,6 +217,7 @@ export function DevicesPanel() {
           </>
         }
       >
+        {asking ? <p>{t("devices.removeWhen", { date: lastDay(asking.last_used_at) })}</p> : null}
         <p>{t("devices.removeText")}</p>
         <AgentNote text={problem} />
       </Dialog>
