@@ -103,6 +103,13 @@ func (r *DeviceRepository) Lock(ctx context.Context, ids []uuid.UUID) error {
 	return err
 }
 
+func (r *DeviceRepository) LockOwn(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	start := time.Now()
+	r0, err := r.next.LockOwn(ctx, id)
+	r.c.observe("device", "LockOwn", start, err)
+	return r0, err
+}
+
 func (r *DeviceRepository) LockPresented(ctx context.Context, id uuid.UUID) (store.Device, error) {
 	start := time.Now()
 	r0, err := r.next.LockPresented(ctx, id)
@@ -128,6 +135,13 @@ func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash 
 	start := time.Now()
 	err := r.next.Rotate(ctx, id, markerHash, browser, system, at)
 	r.c.observe("device", "Rotate", start, err)
+	return err
+}
+
+func (r *DeviceRepository) SaveOwnTries(ctx context.Context, id uuid.UUID, t store.Throttle) error {
+	start := time.Now()
+	err := r.next.SaveOwnTries(ctx, id, t)
+	r.c.observe("device", "SaveOwnTries", start, err)
 	return err
 }
 

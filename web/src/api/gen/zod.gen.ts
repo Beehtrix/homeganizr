@@ -2,6 +2,11 @@
 
 import * as z from 'zod/mini';
 
+/**
+ * The acting member's own current password, asked again because the operation opens a way into the household that outlasts the session. 1 to 256 characters as sent. Never stored, never logged.
+ */
+export const zPasswordAgain = z.string().check(z.minLength(1), z.maxLength(256));
+
 export const zHealth = z.object({
     status: z.enum(['ok']),
     version: z.string()
@@ -440,6 +445,7 @@ export const zInvite = z.object({
 export const zInvites = z.array(zInvite).check(z.maxLength(4));
 
 export const zCreateInviteRequest = z.object({
+    password: zPasswordAgain,
     name: z.string().check(z.minLength(1), z.maxLength(200)),
     email: z.string().check(z.maxLength(600))
 });
@@ -746,6 +752,7 @@ export const zDevice = z.object({
 export const zDevices = z.array(zDevice);
 
 export const zCreateAgentTokenRequest = z.object({
+    password: zPasswordAgain,
     name: zAgentTokenName,
     access: zAgentAccess,
     tools: z.optional(z.array(zAgentToolName).check(z.minLength(1), z.maxLength(200))),

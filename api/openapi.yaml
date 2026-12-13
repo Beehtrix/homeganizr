@@ -805,7 +805,11 @@ paths:
         invites together. One address is sent at most one invite message a
         minute, and one household at most the hourly number of invite
         messages the operator sets (20 by default). The owner's connections
-        receive invites.changed.
+        receive invites.changed. Asks for the owner's own current password
+        every time (see PasswordAgain): a person becomes a member for good, so
+        a copy of the owner's sign-in alone must not be enough. A wrong
+        password creates and sends nothing (422, code wrong_password), counted
+        on the device like a wrong try at sign-in.
       tags: [members]
       x-mcp: false
       security:
@@ -846,15 +850,17 @@ paths:
         "422":
           description: >-
             The request fits the contract but the name cannot be used (code
-            invalid_name: blank, too long, or holding a forbidden character)
-            or the email is not an email address (code invalid_email). The
-            message is translated.
+            invalid_name: blank, too long, or holding a forbidden character),
+            the email is not an email address (code invalid_email), or the
+            password is not the owner's (code wrong_password; nothing was
+            created or sent, and the owner stays signed in). The message is
+            translated.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyRequestsOrAttempts"
         "503":
           $ref: "#/components/responses/InviteUnavailable"
   /api/v1/invites/{inviteId}:
@@ -1339,7 +1345,10 @@ paths:
         agent-tokens.creation-limit setting). Creating one is possible while agent access is
         switched off; it works once it is switched on. Every connection of
         the member receives an agent_tokens.changed message. Limited per
-        member (changes to agent access count together).
+        member (changes to agent access count together). Asks for the member's
+        own current password every time (see PasswordAgain): a token outlasts
+        being signed in, so a copy of the sign-in alone must not be enough to
+        make one. A wrong password creates nothing (422, code wrong_password).
       tags: [agents]
       x-mcp: false
       security:
@@ -1384,14 +1393,16 @@ paths:
             control, separator or invisible character, see AgentTokenName),
             unknown_tool (a tool name that is not in the catalogue),
             tool_needs_read_write (a tool that changes something, on a
-            read-only token) or tool_switched_off (a tool the household has
-            switched off). The message says why, in the request's language.
+            read-only token), tool_switched_off (a tool the household has
+            switched off) or wrong_password (the password is not the
+            member's; nothing was created, and the member stays signed in).
+            The message says why, in the request's language.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyRequestsOrAttempts"
   /api/v1/agent-tokens/{agentTokenId}:
     parameters:
       - $ref: "#/components/parameters/AgentTokenId"
@@ -2439,7 +2450,32 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    TooManyRequestsOrAttempts:
+      description: >-
+        Either too many requests in a short time (code too_many_requests; each
+        operation says what its limit counts), or too many wrong passwords from
+        this device (code too_many_attempts): the device's wrong tries are
+        counted together with its wrong tries at sign-in, and after five in a
+        row it waits 1 minute, then 2, 4, 8 and at most 15. Nothing was
+        created or sent, and the member stays signed in. The Retry-After
+        header says how many seconds to wait.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
   schemas:
+    PasswordAgain:
+      type: string
+      format: password
+      description: >-
+        The acting member's own current password, asked again because the
+        operation opens a way into the household that outlasts the session.
+        1 to 256 characters as sent. Never stored, never logged.
+      minLength: 1
+      maxLength: 256
     Health:
       type: object
       required: [status, version]
@@ -3254,8 +3290,10 @@ components:
     CreateInviteRequest:
       type: object
       additionalProperties: false
-      required: [name, email]
+      required: [name, email, password]
       properties:
+        password:
+          $ref: "#/components/schemas/PasswordAgain"
         name:
           type: string
           description: >-
@@ -4008,8 +4046,10 @@ components:
     CreateAgentTokenRequest:
       type: object
       additionalProperties: false
-      required: [name, access]
+      required: [name, access, password]
       properties:
+        password:
+          $ref: "#/components/schemas/PasswordAgain"
         name:
           $ref: "#/components/schemas/AgentTokenName"
         access:

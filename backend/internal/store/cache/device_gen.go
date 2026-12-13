@@ -78,6 +78,12 @@ func (r *DeviceRepository) Lock(ctx context.Context, ids []uuid.UUID) error {
 	return r.next.Lock(ctx, ids)
 }
 
+// LockOwn passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *DeviceRepository) LockOwn(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	return r.next.LockOwn(ctx, id)
+}
+
 // LockPresented passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *DeviceRepository) LockPresented(ctx context.Context, id uuid.UUID) (store.Device, error) {
@@ -100,6 +106,12 @@ func (r *DeviceRepository) Remove(ctx context.Context, memberID uuid.UUID, id uu
 // file to cache it: the generator then leaves it alone.
 func (r *DeviceRepository) Rotate(ctx context.Context, id uuid.UUID, markerHash []byte, browser string, system string, at time.Time) error {
 	return r.next.Rotate(ctx, id, markerHash, browser, system, at)
+}
+
+// SaveOwnTries passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *DeviceRepository) SaveOwnTries(ctx context.Context, id uuid.UUID, t store.Throttle) error {
+	return r.next.SaveOwnTries(ctx, id, t)
 }
 
 // SaveTries passes the call to the next layer. Write it by hand in a sibling
