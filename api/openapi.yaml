@@ -2181,12 +2181,14 @@ components:
         acceptInvite, resetPassword) also sets a second cookie, the devices
         cookie (__Host-homeganizr_devices; homeganizr_devices without Secure
         in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90
-        days, holding up to five markers of remembered devices. It is set only
-        by an answer that succeeds, never by a refusal, and read only by those
-        same operations. A request that renews the session (about once an
-        hour of use) sends it again, unchanged, with its 90 days counted from
-        then, so that the browser never forgets a device the server still
-        remembers.
+        days, holding up to five markers of remembered devices. A new or
+        rotated marker is written only by an answer that succeeds, and the
+        cookie is read only by those same operations. A refused request
+        writes no marker and clears none; the only Set-Cookie for the devices
+        cookie it can carry is the renewal of a session it also presented
+        (about once an hour of use), which sends back the same value, with
+        its 90 days counted from then, so that the browser never forgets a
+        device the server still remembers.
       schema:
         type: string
     RetryAfter:

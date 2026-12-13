@@ -102,7 +102,27 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 	}
 	browser, system := device.Classify(req.UserAgent)
 	var grant deviceGrant
-	current, err := s.Devices.Current(ctx, memberID, now.Add(-DeviceLifetime))
+	// Lock first, then count: a removal of one of the member's devices that is
+	// under way holds that device's row, and the count must not include a
+	// device that is about to be gone, or one more would be displaced than
+	// the limit asks (a browser signed out unasked). The ids come from a read
+	// without locks; the count is taken again once they are held, and a
+	// device removed meanwhile is no longer in it.
+	after := now.Add(-DeviceLifetime)
+	seen, err := s.Devices.Current(ctx, memberID, after)
+	if err != nil {
+		return deviceGrant{}, err
+	}
+	if len(seen) > 0 {
+		ids := make([]uuid.UUID, 0, len(seen))
+		for _, c := range seen {
+			ids = append(ids, c.ID)
+		}
+		if err := s.Devices.Lock(ctx, ids); err != nil {
+			return deviceGrant{}, err
+		}
+	}
+	current, err := s.Devices.Current(ctx, memberID, after)
 	if err != nil {
 		return deviceGrant{}, err
 	}
@@ -114,9 +134,6 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 	}
 	if over := len(others) - (MaxDevices - 1); over > 0 {
 		gone := others[:over]
-		if err := s.Devices.Lock(ctx, gone); err != nil {
-			return deviceGrant{}, err
-		}
 		if grant.ended, err = s.Devices.EndSessions(ctx, gone); err != nil {
 			return deviceGrant{}, err
 		}

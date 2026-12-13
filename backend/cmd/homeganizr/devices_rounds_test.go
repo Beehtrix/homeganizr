@@ -45,6 +45,7 @@ type hookedDevices struct {
 	afterEnd       func()
 	afterSaveTries func()
 	afterLock      func()
+	afterCurrent   func()
 	rotateErr      error
 }
 
@@ -59,6 +60,14 @@ func (h *hookedDevices) take(f *func()) func() {
 func (h *hookedDevices) EndSessions(ctx context.Context, ids []uuid.UUID) ([]store.EndedSession, error) {
 	out, err := h.DeviceRepository.EndSessions(ctx, ids)
 	if fn := h.take(&h.afterEnd); err == nil && fn != nil {
+		fn()
+	}
+	return out, err
+}
+
+func (h *hookedDevices) Current(ctx context.Context, memberID uuid.UUID, after time.Time) ([]store.DeviceRef, error) {
+	out, err := h.DeviceRepository.Current(ctx, memberID, after)
+	if fn := h.take(&h.afterCurrent); err == nil && fn != nil {
 		fn()
 	}
 	return out, err
@@ -231,6 +240,38 @@ func TestEvictingADeviceAndRemovingItAtTheSameTimeNeverFail(t *testing.T) {
 	assert.Contains(t, []int{http.StatusNoContent, http.StatusNotFound}, removal.Code, "the removal finds the device gone or removes it, never fails: %s", removal.Body.String())
 	assert.Len(t, s.listDevices(t, eleventh), 10)
 	assert.Equal(t, http.StatusUnauthorized, s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "").Code, "the oldest device's session ended")
+}
+
+// A removal that commits after the eleventh sign-in has read the member's
+// devices must not cost a second device: the sign-in locks the devices first
+// and counts them then, so the removed one is not counted and nobody else is
+// signed out.
+func TestARemovalDuringTheEleventhSignInDoesNotDisplaceAnotherDevice(t *testing.T) {
+	s, hooks := hooked(t, func() appStack { return newAppStack(t, proxiedConfig()) })
+	ada := s.newMember(t, "ada@example.com")
+	browsers := []*browser{ada}
+	for i := range 9 {
+		s.clock.Advance(time.Minute)
+		b := newBrowser()
+		require.Equal(t, http.StatusOK, s.signInAs(t, b, fmt.Sprintf("198.51.100.%d", 30+i), "ada@example.com", testPassword).Code)
+		browsers = append(browsers, b)
+	}
+	// Not the oldest, and not the browser that removes it.
+	removed := s.deviceIDOf(t, browsers[4])
+	newest := browsers[len(browsers)-1]
+	s.clock.Advance(time.Minute)
+
+	var removal *httptest.ResponseRecorder
+	hooks.afterCurrent = func() {
+		removal = s.asBrowser(t, newest, http.MethodDelete, "/api/v1/devices/"+removed.String(), "")
+	}
+	eleventh := newBrowser()
+	rec := s.signInAs(t, eleventh, "198.51.100.60", "ada@example.com", testPassword)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotNil(t, removal, "the removal ran")
+	require.Equal(t, http.StatusNoContent, removal.Code, removal.Body.String())
+	assert.Len(t, s.listDevices(t, eleventh), 10)
+	assert.Equal(t, http.StatusOK, s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "").Code, "the oldest device is still signed in")
 }
 
 // A session an older version made after the upgrade has no device; the next
