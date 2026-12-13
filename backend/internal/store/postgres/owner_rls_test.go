@@ -239,6 +239,7 @@ func TestTheSessionSweepLockPolicyIsNeededAndTheOwnersAlone(t *testing.T) {
 			WHERE pol.polname = 'sessions_sweep_lock' AND pol.polrelid = 'sessions'::regclass`).Scan(&roles))
 		var owner string
 		require.NoError(t, d.owner.QueryRow(t.Context(), `SELECT current_user`).Scan(&owner))
+		// This catalog check is what catches the policy opened to every role: the lock counts below would stay 0.
 		assert.Equal(t, []string{owner}, roles, "the lock policy names the owner and no other role")
 
 		const lockAll = `SELECT count(*) FROM (SELECT 1 FROM sessions FOR UPDATE) AS locked`

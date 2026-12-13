@@ -25,11 +25,13 @@
 -- (the migration role, which is not a superuser): without this policy the
 -- sweep would see the expired sessions but lock, and so delete, none. Only
 -- the owner gets it, for expired sessions alone, in the form of the other two
--- sweeps' lock policies (00005, 00016). What it adds is that the owner can
--- lock an expired session; it adds no way to write one, since no row passes
--- its WITH CHECK. It does not forbid writes on its own: PostgreSQL ORs the
--- WITH CHECK of every permissive UPDATE policy, and sessions_household and
--- sessions_presented_renew (00003) apply to every role, the owner included.
+-- sweeps' lock policies (00005, 00016). It lets the owner lock an expired
+-- session of any household. Its own WITH CHECK passes no row, but PostgreSQL
+-- ORs permissive UPDATE policies, so with the checks of sessions_household
+-- or sessions_presented_renew (00003, every role) the owner could in
+-- principle also update one, for instance with its session-token setting
+-- set. Nothing run as the owner updates sessions, and the policy opens
+-- nothing to the application role.
 CREATE POLICY sessions_sweep_lock ON public.sessions FOR UPDATE
     TO CURRENT_USER USING (expires_at <= pg_catalog.statement_timestamp()) WITH CHECK (false);
 
