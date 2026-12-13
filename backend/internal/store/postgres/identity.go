@@ -238,7 +238,9 @@ func (r *ThrottleRepository) DeleteStale(ctx context.Context, before, now time.T
 // evictStatementTimeout is the statement timeout of an eviction's
 // transaction: when dead index entries pile up behind an old snapshot, an
 // eviction that has become slow fails (and the request with it is refused,
-// closed) after this long instead of hanging. A variable so that a test can
+// closed) after this long instead of hanging. The limit is per statement, and
+// an eviction runs up to three (the setting and one or two deletes), so its
+// transaction may take up to about twice as long. A variable so that a test can
 // shorten it until a real eviction runs out of time.
 var evictStatementTimeout = "250ms"
 
@@ -355,7 +357,7 @@ func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep 
 	if err != nil || removed >= int64(want) {
 		return removed, err
 	}
-	more, err := q.EvictLiveRateLimits(ctx, gen.EvictLiveRateLimitsParams{Namespace: namespace, Keep: keep, Now: &now, MaxRows: want - int32(removed)}) //nolint:gosec // removed < want, an int32
+	more, err := q.EvictLiveRateLimits(ctx, gen.EvictLiveRateLimitsParams{Namespace: namespace, Keep: keep, MaxRows: want - int32(removed)}) //nolint:gosec // removed < want, an int32
 	return removed + more, err
 }
 

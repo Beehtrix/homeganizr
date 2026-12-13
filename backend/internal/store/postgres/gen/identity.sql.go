@@ -259,33 +259,30 @@ const evictLiveRateLimits = `-- name: EvictLiveRateLimits :execrows
 DELETE FROM rate_limits
 WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
-    WHERE r.namespace = $1 AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at > $2
-        AND r.key <> ALL($3::bytea[])
+    WHERE r.namespace = $1 AND NOT r.protected AND r.ends_at IS NOT NULL
+        AND r.key <> ALL($2::bytea[])
     ORDER BY r.window_start
-    LIMIT $4
+    LIMIT $3
     FOR UPDATE SKIP LOCKED
 ))
 `
 
 type EvictLiveRateLimitsParams struct {
 	Namespace string
-	Now       *time.Time
 	Keep      [][]byte
 	MaxRows   int32
 }
 
-// Second step, for what the first did not free: the live counters of
-// namespace, the one whose window started first first. Not the one that ends
+// Second step, for what the first did not free: the unprotected counters of
+// namespace, the one whose window started first first. It runs after the
+// first step has taken every unlocked window that is over, so what it meets
+// is live, and it filters on no range of ends_at: with one, the planner
+// could choose the other index and sort the whole flow. Not the one that ends
 // first: a cooldown of a minute that started seconds ago must outlive an
 // hour's count that started long before it, or whoever fills the flow could
 // erase it.
 func (q *Queries) EvictLiveRateLimits(ctx context.Context, arg EvictLiveRateLimitsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, evictLiveRateLimits,
-		arg.Namespace,
-		arg.Now,
-		arg.Keep,
-		arg.MaxRows,
-	)
+	result, err := q.db.Exec(ctx, evictLiveRateLimits, arg.Namespace, arg.Keep, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -296,7 +293,7 @@ const evictOverRateLimits = `-- name: EvictOverRateLimits :execrows
 DELETE FROM rate_limits
 WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
-    WHERE r.namespace = $1 AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at <= $2
+    WHERE r.namespace = $1 AND r.ends_at IS NOT NULL AND r.ends_at <= $2
         AND r.key <> ALL($3::bytea[])
     ORDER BY r.ends_at
     LIMIT $4
@@ -311,11 +308,12 @@ type EvictOverRateLimitsParams struct {
 	MaxRows   int32
 }
 
-// Makes room in one flow, first step: deletes at most max_rows unprotected
-// counters of namespace whose window is already over at now (they count
-// nothing any more), the one that ended first first, never one of keep (the
-// request's own keys). A counter without ends_at is never taken. SKIP
-// LOCKED: it waits for nobody.
+// Makes room in one flow, first step: deletes at most max_rows counters of
+// namespace whose window is already over at now, protected or not (they count
+// nothing any more: the next hit restarts the window at 1, so no limit is
+// lost and nothing is learned from the row), the one that ended first first,
+// never one of keep (the request's own keys). A counter without ends_at is
+// never taken. SKIP LOCKED: it waits for nobody.
 func (q *Queries) EvictOverRateLimits(ctx context.Context, arg EvictOverRateLimitsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, evictOverRateLimits,
 		arg.Namespace,

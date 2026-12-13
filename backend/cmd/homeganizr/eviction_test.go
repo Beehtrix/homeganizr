@@ -375,3 +375,31 @@ func TestASignInTryLeavesTheSameCountForAMemberAndAnUnknownEmail(t *testing.T) {
 	assert.Equal(t, uf, mf)
 	assert.Equal(t, ut, mt)
 }
+
+// Households of an outsider's own cannot fill the invites flow with counters
+// that nobody can evict: the household-and-recipient counters they leave
+// behind are protected, but once their minute is over they count nothing and
+// are evicted like any other, so another household's invite still goes out.
+func TestProtectedInviteCountersWhoseWindowIsOverDoNotFillTheFlow(t *testing.T) {
+	cfg := appConfig(testHTTPConfig())
+	cfg.Counters.MaxRows = 13
+	s := newInviteAppStack(t, cfg)
+	victim := membersAPI{s, s.createHousehold(t, "victim@example.com", "en")}
+	attackers := make([]membersAPI, 3)
+	for i := range attackers {
+		attackers[i] = membersAPI{s, s.createHousehold(t, fmt.Sprintf("attacker%d@example.com", i), "en")}
+	}
+	for i := 1; i <= 4; i++ {
+		attackers[0].invite(t, "G", fmt.Sprintf("e%d@catch.example", i))
+		s.mailbox.receive(t)
+	}
+	for i := 1; i <= 4; i++ {
+		attackers[1].invite(t, "G", fmt.Sprintf("e%d@catch.example", i))
+	}
+	attackers[2].invite(t, "G", "e1@catch.example")
+	require.Equal(t, 12, s.protectedNamespaceRows(t, "invites"), "the flow is nearly all protected counters")
+
+	s.clock.Advance(2*time.Minute + 11*time.Second) // every minute window is over; the ceiling counts again
+	victim.invite(t, "Kim", "kim@example.com")
+	s.mailbox.receive(t)
+}

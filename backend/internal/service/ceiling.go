@@ -47,10 +47,14 @@ import (
 //     window started, the oldest first (not by when it ends): a one-minute
 //     cooldown that just started outlives the counts of an hour, and is
 //     evicted only if the flow took a ceiling's worth of newer counters
-//     since it started. If a table or flow ever held only protected rows,
-//     nothing would be evictable and requests that need rows would fail
-//     closed; that takes as many members, households and live links as the
-//     ceiling.
+//     since it started. If a table or flow ever held only protected rows
+//     that count something, nothing would be evictable and requests that
+//     need rows would fail closed. In sign_in_throttles that takes as many
+//     members (one email row each) as the ceiling. In rate_limits only live
+//     windows are held: a flow needs as many live protected rows as the
+//     ceiling, which is the households with an invite hour row, or the live
+//     links being used, within one window (an hour at most), not those of
+//     past hours.
 //  3. So that: (a) at the ceiling a sign-in from a new address, or for a new
 //     email, is answered normally; (b) the wrong passwords accepted for one
 //     member's email never exceed what sign-in.email-limit and its pauses

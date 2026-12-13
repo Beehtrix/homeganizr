@@ -215,7 +215,8 @@ func seedRates(t *testing.T, d tenancyDB, seeds ...rateSeed) {
 // A flow's counters whose window is over go first, the one that ended first
 // first; then the live ones by when their window started, the oldest first,
 // so that a cooldown of a minute that just started is the last to go, though
-// it ends before any count of an hour. A protected counter, a counter
+// it ends before any count of an hour. A protected counter goes only in the
+// first step, when its window is over; a live one never. A counter
 // without an end (written by the previous version), another flow's counter,
 // a counter of keep and a counter another transaction holds are never taken,
 // and no more than the limit.
@@ -225,13 +226,15 @@ func TestRateLimitEvictionOrder(t *testing.T) {
 	over1, over2 := evictKey(1, 1), evictKey(1, 2)
 	hourOld, hourNew, cooldown := evictKey(1, 3), evictKey(1, 4), evictKey(1, 5)
 	protected, noEnd, elsewhere, own := evictKey(2, 1), evictKey(2, 2), evictKey(2, 3), evictKey(2, 4)
+	protectedOver := evictKey(2, 5)
 	seedRates(t, d,
 		rateSeed{key: cooldown, namespace: "agent_tokens", started: at.Add(-5 * time.Second), ends: ptr(at.Add(55 * time.Second))},
 		rateSeed{key: hourNew, namespace: "agent_tokens", started: at.Add(-10 * time.Minute), ends: ptr(at.Add(50 * time.Minute))},
 		rateSeed{key: over2, namespace: "agent_tokens", started: at.Add(-2 * time.Hour), ends: ptr(at.Add(-time.Hour))},
 		rateSeed{key: hourOld, namespace: "agent_tokens", started: at.Add(-50 * time.Minute), ends: ptr(at.Add(10 * time.Minute))},
 		rateSeed{key: over1, namespace: "agent_tokens", started: at.Add(-4 * time.Hour), ends: ptr(at.Add(-3 * time.Hour))},
-		rateSeed{key: protected, namespace: "agent_tokens", protected: true, started: at.Add(-24 * time.Hour), ends: ptr(at.Add(-23 * time.Hour))},
+		rateSeed{key: protected, namespace: "agent_tokens", protected: true, started: at.Add(-24 * time.Hour), ends: ptr(at.Add(23 * time.Hour))},
+		rateSeed{key: protectedOver, namespace: "agent_tokens", protected: true, started: at.Add(-5 * time.Hour), ends: ptr(at.Add(-4 * time.Hour))},
 		rateSeed{key: noEnd, namespace: "agent_tokens", started: at.Add(-24 * time.Hour)},
 		rateSeed{key: elsewhere, namespace: "invites", started: at.Add(-24 * time.Hour), ends: ptr(at.Add(-23 * time.Hour))},
 		rateSeed{key: own, namespace: "agent_tokens", started: at.Add(-48 * time.Hour), ends: ptr(at.Add(-47 * time.Hour))},
@@ -248,9 +251,12 @@ func TestRateLimitEvictionOrder(t *testing.T) {
 	left := func() map[string]bool { return remainingKeys(t, d, "rate_limits") }
 
 	assert.EqualValues(t, 0, evict("agent_tokens", nil, 0))
-	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 1), "a window that is over, the one that ended first, not the keep key's")
-	assert.False(t, left()[string(over1)])
+	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 1), "a window that is over, the one that ended first, not the keep key's: a protected one too, it counts nothing")
+	assert.False(t, left()[string(protectedOver)])
+	assert.True(t, left()[string(over1)])
 	assert.True(t, left()[string(own)])
+	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 1))
+	assert.False(t, left()[string(over1)])
 	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 1))
 	assert.False(t, left()[string(over2)])
 	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 1), "then the live count that started first")
@@ -261,7 +267,7 @@ func TestRateLimitEvictionOrder(t *testing.T) {
 	assert.EqualValues(t, 1, evict("agent_tokens", [][]byte{own}, 5), "fewer than asked for")
 	assert.False(t, left()[string(cooldown)])
 	assert.EqualValues(t, 1, evict("agent_tokens", nil, 5), "the keep key, once it is not kept")
-	assert.EqualValues(t, 0, evict("agent_tokens", nil, 5), "no protected counter, none without an end")
+	assert.EqualValues(t, 0, evict("agent_tokens", nil, 5), "no live protected counter, none without an end")
 	for _, k := range [][]byte{protected, noEnd, elsewhere} {
 		assert.True(t, left()[string(k)], "kept: %x", k[:2])
 	}
@@ -423,4 +429,24 @@ func TestAnEvictionThatRunsOutOfTimeSurfacesAsAnError(t *testing.T) {
 		require.ErrorAs(t, got, &pgErr, name)
 		assert.Equal(t, "57014", pgErr.Code, name)
 	}
+}
+
+// A protected counter whose window is over counts nothing, so the first step
+// takes it; a live protected one is never taken, however much is asked for.
+func TestRateLimitEvictionTakesAProtectedCounterOnlyOnceItsWindowIsOver(t *testing.T) {
+	d := newTenancyDB(t)
+	limits := NewRateLimitRepository()
+	over, live := evictKey(3, 1), evictKey(3, 2)
+	seedRates(t, d,
+		rateSeed{key: over, namespace: "invites", protected: true, started: at.Add(-2 * time.Hour), ends: ptr(at.Add(-time.Hour))},
+		rateSeed{key: live, namespace: "invites", protected: true, started: at.Add(-time.Hour), ends: ptr(at.Add(time.Hour))},
+	)
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		n, err := limits.Evict(ctx, "invites", nil, at, 10)
+		assert.EqualValues(t, 1, n)
+		return err
+	}))
+	left := remainingKeys(t, d, "rate_limits")
+	assert.False(t, left[string(over)])
+	assert.True(t, left[string(live)])
 }

@@ -177,10 +177,11 @@ type RateLimitRepository interface {
 	// Peek returns the counters that exist among keys, in no order and
 	// without locking them.
 	Peek(ctx context.Context, keys [][]byte) ([]KeyedWindow, error)
-	// Evict removes at most limit unprotected counters of namespace, never
-	// one of keep, to make room, and says how many it removed. The counters
-	// whose window is already over at now go first (they count nothing),
-	// the one that ended first first; only if that is not enough, the live
+	// Evict removes at most limit counters of namespace, never one of keep,
+	// to make room, and says how many it removed. The counters whose window
+	// is already over at now go first, protected or not (they count
+	// nothing: the next hit restarts them), the one that ended first first;
+	// only if that is not enough, the unprotected live
 	// ones, the one whose window started first first (not the one that ends
 	// first, so that a short cooldown that just started outlives the
 	// counts of an hour). A counter without an end (written by the previous
