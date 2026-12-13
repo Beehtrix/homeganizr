@@ -175,6 +175,10 @@ run = "cd backend && gotestsum --format pkgname -- ./..."
 description = "Run the web unit tests"
 run = "npm --prefix web test"
 
+[tasks.fmt]
+description = "Format web sources and configuration with Prettier"
+run = "npm --prefix web run prettier -- --write"
+
 [tasks.lint]
 description = "Lint backend and web (lint:go, then lint:web; the first failure stops the run)"
 run = [
@@ -187,8 +191,9 @@ description = "Lint the backend"
 run = "cd backend && golangci-lint run ./..."
 
 [tasks."lint:web"]
-description = "Lint the web code and type-check it"
+description = "Check web formatting, lint the code and type-check it"
 run = [
+  "npm --prefix web run prettier -- --check",
   "npm --prefix web run lint",
   "npm --prefix web run typecheck",
 ]

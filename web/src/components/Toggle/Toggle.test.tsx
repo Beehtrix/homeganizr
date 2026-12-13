@@ -31,8 +31,8 @@ describe("the stylesheet", () => {
   });
 
   test("a busy switch shows it: not-allowed cursor, dimmed words, and its lit state is not removed", () => {
-    expect(css).toMatch(/\.input\[aria-disabled="true"\] \{ cursor: not-allowed; \}/);
-    expect(css).toMatch(/\.input\[aria-disabled="true"\] ~ \.label \{ color: var\(--text-dim\); \}/);
+    expect(css).toMatch(/\.input\[aria-disabled="true"\] \{\s*cursor: not-allowed;\s*\}/);
+    expect(css).toMatch(/\.input\[aria-disabled="true"\] ~ \.label \{\s*color: var\(--text-dim\);\s*\}/);
     expect(css).not.toMatch(/\[aria-disabled="true"\][^{]*\{[^}]*border-color: var\(--border-line\)/);
   });
 
