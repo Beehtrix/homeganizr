@@ -20,46 +20,98 @@ func TestTheCounterCeiling(t *testing.T) {
 	ctx := observability.WithLogger(t.Context(), logger)
 	c := newCounterCeiling(3, time.Hour)
 	stored, counts := int64(1), 0
-	count := func(context.Context) (int64, error) { counts++; return stored, nil }
+	count := func(context.Context) (map[string]int64, error) {
+		counts++
+		return map[string]int64{noNamespace: stored}, nil
+	}
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 
-	full, err := c.reached(ctx, tableThrottles, at, count)
+	full, err := c.reached(ctx, tableThrottles, noNamespace, at, count)
 	require.NoError(t, err)
 	assert.False(t, full)
-	c.added(tableThrottles, 2)
+	c.added(tableThrottles, noNamespace, 2)
 	stored = 3
-	full, err = c.reached(ctx, tableThrottles, at.Add(time.Second), count)
+	full, err = c.reached(ctx, tableThrottles, noNamespace, at.Add(time.Second), count)
 	require.NoError(t, err)
 	assert.True(t, full, "what this instance added counts before the next count")
 	assert.Equal(t, 1, counts, "counted once within ceilingRecount")
-	full, err = c.reached(ctx, tableRateLimits, at, count)
+	full, err = c.reached(ctx, tableRateLimits, LimitAgentTokens, at, count)
 	require.NoError(t, err)
-	assert.True(t, full, "each table is counted on its own")
+	assert.False(t, full, "each table is counted on its own; rows without a flow are no flow's")
 	stored = 1
-	full, err = c.reached(ctx, tableRateLimits, at.Add(time.Minute), count)
-	require.NoError(t, err)
-	assert.False(t, full)
 
-	full, _ = c.reached(ctx, tableThrottles, at.Add(2*time.Second), count)
+	full, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(2*time.Second), count)
 	assert.True(t, full)
-	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 2, "once per table within the interval")
+	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 1, "once within the interval")
 
 	c.forget()
-	full, err = c.reached(ctx, tableThrottles, at.Add(3*time.Second), count)
+	full, err = c.reached(ctx, tableThrottles, noNamespace, at.Add(3*time.Second), count)
 	require.NoError(t, err)
 	assert.False(t, full, "after a sweep the table is counted again")
 
 	stored = 5
-	_, _ = c.reached(ctx, tableThrottles, at.Add(2*time.Hour), count)
+	_, _ = c.reached(ctx, tableThrottles, noNamespace, at.Add(2*time.Hour), count)
 	line := rec.Find("counter table full: requests that need a new row are refused")
-	require.Len(t, line, 3, "warned again once the interval has passed")
-	assert.Equal(t, "WARN", line[2].Level)
-	assert.Equal(t, "sign_in_throttles", line[2].Str("table"))
+	require.Len(t, line, 2, "warned again once the interval has passed")
+	assert.Equal(t, "WARN", line[1].Level)
+	assert.Equal(t, "sign_in_throttles", line[1].Str("table"))
 
 	none := newCounterCeiling(0, time.Hour)
-	full, err = none.reached(ctx, tableThrottles, at, func(context.Context) (int64, error) { t.Fatal("not counted"); return 0, nil })
+	full, err = none.reached(ctx, tableThrottles, noNamespace, at, func(context.Context) (map[string]int64, error) {
+		t.Fatal("not counted")
+		return nil, nil
+	})
 	require.NoError(t, err)
 	assert.False(t, full, "no ceiling configured")
+}
+
+// A flow is full when its own rows reach the ceiling; other flows' rows, and
+// rows without a flow, count for nothing against it. One grouped count serves
+// every flow of the table, each flow adds to its own count, and each warns on
+// its own, naming itself.
+func TestTheCounterCeilingIsPerNamespace(t *testing.T) {
+	logger, rec := logtest.New(t)
+	ctx := observability.WithLogger(t.Context(), logger)
+	c := newCounterCeiling(2, time.Hour)
+	stored := map[string]int64{LimitAgentTokens: 5, noNamespace: 100, LimitInvites: 1}
+	counts := 0
+	count := func(context.Context) (map[string]int64, error) { counts++; return stored, nil }
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+
+	full, err := c.reached(ctx, tableRateLimits, LimitAgentTokens, at, count)
+	require.NoError(t, err)
+	assert.True(t, full, "over the ceiling")
+	for _, ns := range []string{LimitPasswordResetRequest, limitRequestConfirmation, LimitAcceptInvite} {
+		full, err = c.reached(ctx, tableRateLimits, ns, at, count)
+		require.NoError(t, err)
+		assert.False(t, full, ns+": another flow's rows, and old rows without one, do not count")
+	}
+	assert.Equal(t, 1, counts, "one count for every flow")
+
+	full, _ = c.reached(ctx, tableRateLimits, LimitInvites, at, count)
+	assert.False(t, full, "one row of two")
+	c.added(tableRateLimits, LimitInvites, 1)
+	full, _ = c.reached(ctx, tableRateLimits, LimitInvites, at.Add(time.Second), count)
+	assert.True(t, full, "what this instance added to the flow counts at once")
+	full, _ = c.reached(ctx, tableRateLimits, LimitPasswordReset, at.Add(time.Second), count)
+	assert.False(t, full, "and only to that flow")
+	assert.Equal(t, 1, counts, "no recount within ceilingRecount")
+
+	lines := rec.Find("counter table full: requests that need a new row are refused")
+	require.Len(t, lines, 2, "one Warn for each full flow")
+	assert.Equal(t, "rate_limits", lines[0].Str("table"))
+	assert.Equal(t, LimitAgentTokens, lines[0].Str("namespace"))
+	assert.Equal(t, LimitInvites, lines[1].Str("namespace"))
+	_, _ = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(time.Minute), count)
+	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 2, "once per interval for each flow")
+	_, _ = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(2*time.Hour), count)
+	assert.Len(t, rec.Find("counter table full: requests that need a new row are refused"), 3, "again after the interval")
+
+	stored = map[string]int64{}
+	full, err = c.reached(ctx, tableRateLimits, LimitAgentTokens, at.Add(2*time.Hour+ceilingRecount), count)
+	require.NoError(t, err)
+	assert.False(t, full, "a recount that finds room clears it")
+	assert.Equal(t, 4, counts, "counted again each time ceilingRecount had passed")
 }
 
 // A refusal at the ceiling announces the time left until the next sweep, at

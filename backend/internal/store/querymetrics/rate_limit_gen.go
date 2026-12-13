@@ -25,10 +25,10 @@ func NewRateLimitRepository(next store.RateLimitRepository, reg prometheus.Regis
 	return &RateLimitRepository{next: next, c: collectorsFor(reg)}
 }
 
-func (r *RateLimitRepository) Count(ctx context.Context) (int64, error) {
+func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]int64, error) {
 	start := time.Now()
-	r0, err := r.next.Count(ctx)
-	r.c.observe("rate_limit", "Count", start, err)
+	r0, err := r.next.CountByNamespace(ctx)
+	r.c.observe("rate_limit", "CountByNamespace", start, err)
 	return r0, err
 }
 
@@ -46,9 +46,9 @@ func (r *RateLimitRepository) GiveBack(ctx context.Context, key []byte, start ti
 	return err
 }
 
-func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, now time.Time, window time.Duration) (store.RateWindow, error) {
+func (r *RateLimitRepository) Hit(ctx context.Context, key []byte, namespace string, now time.Time, window time.Duration) (store.RateWindow, error) {
 	start := time.Now()
-	r0, err := r.next.Hit(ctx, key, now, window)
+	r0, err := r.next.Hit(ctx, key, namespace, now, window)
 	r.c.observe("rate_limit", "Hit", start, err)
 	return r0, err
 }

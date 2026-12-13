@@ -152,7 +152,7 @@ func (s *PasswordResetService) Request(ctx context.Context, email string, client
 func (s *PasswordResetService) recipientLimits(ctx context.Context, email string) (bool, error) {
 	a := s.accounts
 	now := a.now()
-	full, err := a.ceiling.reached(ctx, tableRateLimits, now, a.countRows(tableRateLimits))
+	full, err := a.ceiling.reached(ctx, tableRateLimits, LimitPasswordResetRequest, now, a.countRows(tableRateLimits))
 	if err != nil {
 		return false, err
 	}
@@ -185,7 +185,7 @@ func (s *PasswordResetService) recipientLimits(ctx context.Context, email string
 	if err != nil {
 		return false, err
 	}
-	a.ceiling.added(tableRateLimits, created)
+	a.ceiling.added(tableRateLimits, LimitPasswordResetRequest, created)
 	return deliver, nil
 }
 
