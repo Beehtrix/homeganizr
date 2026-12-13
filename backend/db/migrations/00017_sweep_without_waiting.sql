@@ -24,13 +24,17 @@
 -- the row through, and forced row-level security binds the function's owner
 -- (the migration role, which is not a superuser): without this policy the
 -- sweep would see the expired sessions but lock, and so delete, none. Only
--- the owner gets it, for expired sessions alone, and it lets nothing be
--- written, as the other two sweeps' lock policies do (00005, 00016).
+-- the owner gets it, for expired sessions alone, in the form of the other two
+-- sweeps' lock policies (00005, 00016). What it adds is that the owner can
+-- lock an expired session; it adds no way to write one, since no row passes
+-- its WITH CHECK. It does not forbid writes on its own: PostgreSQL ORs the
+-- WITH CHECK of every permissive UPDATE policy, and sessions_household and
+-- sessions_presented_renew (00003) apply to every role, the owner included.
 CREATE POLICY sessions_sweep_lock ON public.sessions FOR UPDATE
-    TO CURRENT_USER USING (expires_at <= statement_timestamp()) WITH CHECK (false);
+    TO CURRENT_USER USING (expires_at <= pg_catalog.statement_timestamp()) WITH CHECK (false);
 
 -- +goose StatementBegin
-CREATE OR REPLACE FUNCTION sweep_expired_sessions() RETURNS bigint
+CREATE OR REPLACE FUNCTION public.sweep_expired_sessions() RETURNS bigint
     LANGUAGE sql
     SECURITY DEFINER
     SET search_path = pg_catalog, pg_temp
@@ -50,7 +54,7 @@ $$;
 
 -- +goose Down
 -- +goose StatementBegin
-CREATE OR REPLACE FUNCTION sweep_expired_sessions() RETURNS bigint
+CREATE OR REPLACE FUNCTION public.sweep_expired_sessions() RETURNS bigint
     LANGUAGE sql
     SECURITY DEFINER
     SET search_path = pg_catalog, pg_temp
