@@ -136,10 +136,17 @@ export async function backdateDevice(request: APIRequestContext, deviceId: strin
   const household = ((await me.json()) as { household: { id: string } }).household.id;
   if (!/^[0-9a-f-]{36}$/.test(household)) throw new Error("not a household id");
   inScratchDatabase(
-    () => `BEGIN;
+    (database) => `BEGIN;
 SELECT set_config('app.household_id', '${household}', true);
-UPDATE devices SET last_used_at = now() - interval '${days} days'
-  WHERE id = '${deviceId}' AND household_id = '${household}' AND removed_at IS NULL;
+DO $$
+DECLARE changed integer;
+BEGIN
+  IF current_database() <> '${database}' THEN RAISE EXCEPTION 'wrong database %', current_database(); END IF;
+  UPDATE devices SET last_used_at = now() - interval '${days} days'
+    WHERE id = '${deviceId}' AND household_id = '${household}' AND removed_at IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'expected one device, changed %', changed; END IF;
+END $$;
 COMMIT;
 `,
   );

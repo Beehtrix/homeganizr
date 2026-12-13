@@ -230,9 +230,11 @@ test.describe("the Devices panel on House", () => {
     const ben = await addMemberWindow(context, browser, computer);
     opened.push(ben.context);
     const bens = devicesPanel(ben.page);
+    const bensLive = observeLive(ben.page);
     await open(ben.page, "/house", houseTitle);
     await expect(bens.lines).toHaveCount(1);
     await expect(bens.lines.first()).toContainText(thisDevice);
+    await bensLive.connected(); // a push sent before the socket is greeted is lost
 
     // Ben's second browser: Ben's list grows, Olive's does not
     await elsewhere(browser, ben.member.email, { userAgent: firefoxOnMac.userAgent }, ben.member.password);
@@ -256,6 +258,46 @@ test.describe("the Devices panel on House", () => {
     expect(zeds).toHaveLength(1);
     expect((await context.request.delete(`/api/v1/devices/${zeds[0].id}`)).status()).toBe(404);
     await expect(devicesPanel(zed).lines).toHaveCount(1);
+  });
+
+  test("a window whose session ended while the browser signed in again as the same member stays and gets live changes again", async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const member = await createMember(context.request);
+    const live = observeLive(page);
+    await openHouse(page, 1);
+    await live.connected();
+
+    // Hold the window's check of the browser's sign-in, so it is made after the browser has signed in again.
+    let held = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v1/me", async (route) => {
+      if (!held && route.request().method() === "GET") {
+        held = true;
+        await gate;
+        await route.fulfill({ response: await context.request.get(route.request().url()) }); // with the cookie the browser holds by now
+      } else await route.fallback();
+    });
+
+    // Another window of the same browser signs out and in again: the first session is over, the browser holds a new one.
+    const other = await context.newPage();
+    await open(other, "/house", houseTitle);
+    expect((await context.request.delete("/api/v1/session")).status()).toBe(204);
+    const again = await context.request.post("/api/v1/session", { data: { email: member.email, password } });
+    expect(again.status()).toBe(200);
+    await expect.poll(() => held, { message: "the window was told its session ended and asked again" }).toBe(true);
+    release();
+
+    // The window keeps its screen, and its connection is back: a change made elsewhere reaches it.
+    await live.received("hello", 2);
+    await expect(page.getByRole("heading", { level: 1, name: houseTitle })).toBeVisible();
+    await expect(devicesPanel(page).lines).toHaveCount(1);
+    await elsewhere(browser, member.email, { userAgent: firefoxOnMac.userAgent });
+    await expect(devicesPanel(page).lines).toHaveCount(2);
+    await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeHidden();
   });
 
   test("choosing a new password from the emailed link leaves only the device that used it", async ({
@@ -287,12 +329,14 @@ test.describe("the Devices panel on House", () => {
     // every other window is signed out, and the list holds that one device
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
     await expect(firefox.page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
+    const linkLive = observeLive(link);
     await open(link, "/house", houseTitle);
     const panel = devicesPanel(link);
     await expect(panel.lines).toHaveCount(1);
     await expect(panel.lines.first()).toContainText(edgeOnWindows.name);
     await expect(panel.lines.first()).toContainText(thisDevice);
     expect(await devicesOf(link.request)).toHaveLength(1);
+    await linkLive.connected(); // the browser below signs in only once this window is subscribed
 
     // the browser that was forgotten is a new device now, and is remembered afresh when it signs in
     await fillSignIn(page, member.email, "a fresh passphrase");
