@@ -198,8 +198,24 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 			writeError(ctx, err, w, status)
 			return
 		}
+		if afterWrite == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		answered := false
+		defer func() {
+			// What was queued describes a change that committed: it is told
+			// even when the handler panicked after the commit (the recovery
+			// above this writes the failure). Then nothing is flushed first:
+			// the answer is not written yet, and flushing would send its 200
+			// ahead of the recovery's 500.
+			if !answered {
+				afterWrite.Run()
+			}
+		}()
 		next.ServeHTTP(w, r)
-		if afterWrite != nil && afterWrite.Pending() {
+		answered = true
+		if afterWrite.Pending() {
 			// The answer, with its cookies, is on its way to the browser
 			// before the windows that depend on them are told. (A writer that
 			// cannot flush leaves the answer to the end of the request.)

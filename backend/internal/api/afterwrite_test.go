@@ -118,3 +118,27 @@ func TestWithoutAQueueTheWorkRunsAtOnce(t *testing.T) {
 	afterwrite.Do(ctx, func() { order = append(order, 3) })
 	assert.Equal(t, []int{1, 2, 3}, order, "once run, later work is not left behind")
 }
+
+// A handler that panics after its change committed still tells the windows
+// what it queued, and does not flush an answer that was never written: the
+// recovery above the pipeline writes its own.
+func TestWhatWasQueuedStillRunsWhenTheHandlerPanics(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(issuingSpec))
+	require.NoError(t, err)
+	var steps []string
+	id := auth.Identity{MemberID: uuid.New(), HouseholdID: uuid.New()}
+	p, err := NewPipeline(doc, PipelineConfig{MaxBodyBytes: 1024, Authenticator: fakeAuth{id: id}, Carriers: []Carrier{NewSessionCookie(true, 0)}}, func(m Mount) {
+		r := m.Router.With(m.RouteMiddlewares...)
+		r.Post("/issue", func(w http.ResponseWriter, r *http.Request) {
+			afterwrite.Do(r.Context(), func() { steps = append(steps, "after the answer") })
+			steps = append(steps, "handler")
+			panic("after the commit")
+		})
+	})
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	assert.PanicsWithValue(t, "after the commit", func() {
+		p.ServeHTTP(orderWriter{ResponseWriter: rec, steps: &steps}, withSession(t, http.MethodPost, "/issue", "good"))
+	})
+	assert.Equal(t, []string{"handler", "after the answer"}, steps, "told, with no answer written or flushed")
+}
