@@ -52,9 +52,11 @@ type Session struct {
 	TokenHash   []byte
 	MemberID    uuid.UUID
 	HouseholdID uuid.UUID
-	CreatedAt   time.Time
-	LastUsedAt  time.Time
-	ExpiresAt   time.Time
+	// DeviceID is the device the session belongs to; uuid.Nil for none.
+	DeviceID   uuid.UUID
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+	ExpiresAt  time.Time
 }
 
 // SessionRepository stores sessions.

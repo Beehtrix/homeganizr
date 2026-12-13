@@ -46,12 +46,16 @@ const (
 	// tokens was created or revoked; it has no payload: the member's screen
 	// reads their tokens again.
 	TypeAgentTokensChanged MessageType = "agent_tokens.changed"
+	// TypeDevicesChanged goes to one member when one of their devices signed
+	// in, signed out, was removed or was forgotten; it has no payload: the
+	// member's screen reads their devices again.
+	TypeDevicesChanged MessageType = "devices.changed"
 )
 
 // messageTypes is every MessageType, for the metric's labels.
 var messageTypes = []MessageType{
 	TypeHello, TypeMeUpdated, TypeSessionEnded, TypeRoomsChanged, TypeTasksChanged, TypeMembersChanged, TypeInvitesChanged,
-	TypeHouseholdChanged, TypeAgentSettingsChanged, TypeAgentTokensChanged,
+	TypeHouseholdChanged, TypeAgentSettingsChanged, TypeAgentTokensChanged, TypeDevicesChanged,
 }
 
 // Message is what is pushed: its type and the changed resource, as the

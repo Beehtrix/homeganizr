@@ -9,7 +9,7 @@ import { FakeWebSocket } from "../test/fakeWebSocket";
 import { json, mockSession, notSignedIn, renderApp, sam, type Me } from "../test/server";
 import { QueryClient } from "@tanstack/react-query";
 import { readPendingLanguage } from "../session/pendingLanguage";
-import { sessionKeys } from "../session/queries";
+import { sessionCheckTimeout, sessionKeys } from "../session/queries";
 import { handshakeTimeout, liveUrl, maxDelay, openLiveConnection, retryDelay, stableAfter } from "./connection";
 import { isNewVersion, releaseOf } from "./version";
 
@@ -120,14 +120,173 @@ test("the message this device's own change causes changes nothing: one save, no 
   expect(server.requests.filter((key) => key === "PATCH /api/v1/me")).toHaveLength(1);
 });
 
-test("session.ended shows sign-in at once and the connection does not come back", async () => {
+/** A server whose `me` answer can change: the browser's sign-in as other tabs left it. */
+function changingMe(first: Me | null = sam) {
+  const state: { me: Me | null; caches: string[] } = { me: first, caches: [] };
+  const handler = (request: Request) => {
+    state.caches.push(request.cache);
+    return state.me ? json(200, state.me) : notSignedIn();
+  };
+  return { state, handler };
+}
+
+test("session.ended with the browser signed out shows sign-in, asking the server rather than the cache, and the connection does not come back", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const { socket } = await openApp();
+  const me = changingMe();
+  const { socket } = await openApp({ "GET /api/v1/me": me.handler });
+  me.state.me = null;
   act(() => socket.receive({ type: "session.ended" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Welcome home" })).toBeInTheDocument();
+  expect(me.state.caches.at(-1)).toBe("no-store");
   await act(() => vi.advanceTimersByTimeAsync(5 * maxDelay));
   expect(FakeWebSocket.all).toHaveLength(1);
   expect(socket.closedByApp).toBe(true);
+});
+
+test("session.ended while the browser holds a new session of the same member stays where it is and reconnects", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const me = changingMe();
+  const { socket, client } = await openApp({
+    "GET /api/v1/me": me.handler,
+    "GET /api/v1/devices": () => json(200, []),
+  });
+  const refetchAll = vi.spyOn(client, "invalidateQueries");
+  const before = meRequests();
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+  expect(meRequests()).toBe(before + 1);
+  expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+  expect(me.state.caches.at(-1)).toBe("no-store");
+  act(() => lastSocket().open());
+  act(() => lastSocket().receive(hello));
+  expect(refetchAll).toHaveBeenCalledTimes(1); // the data is brought up to date, as after any reconnect
+  await act(() => vi.advanceTimersByTimeAsync(5 * maxDelay));
+  expect(FakeWebSocket.all).toHaveLength(2); // and it stays: no loop
+  expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+});
+
+test("two session.ended messages in a row ask the server once", async () => {
+  const me = changingMe();
+  const { socket } = await openApp({ "GET /api/v1/me": me.handler });
+  const before = meRequests();
+  act(() => {
+    socket.receive({ type: "session.ended" });
+    socket.receive({ type: "session.ended" });
+  });
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+  expect(meRequests()).toBe(before + 1);
+});
+
+test("session.ended while the browser is signed in as somebody else shows sign-in", async () => {
+  const me = changingMe();
+  const { socket } = await openApp({ "GET /api/v1/me": me.handler });
+  me.state.me = { ...sam, member: { ...sam.member, id: "someone-else", name: "Someone else" } };
+  act(() => socket.receive({ type: "session.ended" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Welcome home" })).toBeInTheDocument();
+  expect(socket.closedByApp).toBe(true);
+  expect(FakeWebSocket.all).toHaveLength(1);
+});
+
+test("session.ended in the window where Sign out was pressed shows sign-in at once, without asking", async () => {
+  const user = userEvent.setup();
+  const me = changingMe();
+  let answer!: () => void;
+  const { socket } = await openApp({
+    "GET /api/v1/me": me.handler,
+    "DELETE /api/v1/session": () =>
+      new Promise<Response>((resolve) => (answer = () => resolve(new Response(null, { status: 204 })))),
+  });
+  const before = meRequests();
+  await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+  act(() => socket.receive({ type: "session.ended" })); // the server's message beats the answer to the request
+  expect(await screen.findByRole("heading", { level: 1, name: "Welcome home" })).toBeInTheDocument();
+  expect(meRequests()).toBe(before);
+  answer();
+  expect(FakeWebSocket.all).toHaveLength(1);
+});
+
+test("session.ended when the check gets no answer leaves the window as it is and reconnects once", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { socket } = await openApp({ "GET /api/v1/me": () => json(200, sam) });
+  server.restore();
+  server = mockSession(sam, { "GET /api/v1/me": () => json(503, { code: "unavailable", message: "Try later." }) });
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+  await act(() => vi.advanceTimersByTimeAsync(5 * handshakeTimeout));
+  expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+});
+
+test("a check that is never answered is given up after the timeout, and a later session.ended asks again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let silent = false;
+  let checks = 0; // the checks, told from the ordinary reads by their cache mode
+  const { socket } = await openApp({
+    "GET /api/v1/me": (request) => {
+      if (request.cache === "no-store") checks += 1;
+      return silent ? new Promise<Response>(() => undefined) : json(200, sam);
+    },
+  });
+  silent = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(checks).toBe(1));
+  act(() => socket.receive({ type: "session.ended" })); // still waiting: nothing is asked twice
+  expect(checks).toBe(1);
+  await act(() => vi.advanceTimersByTimeAsync(sessionCheckTimeout));
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2)); // no answer: left as it is, and reconnected
+  expect(screen.getByRole("heading", { level: 1, name: "House" })).toBeInTheDocument();
+  silent = false;
+  act(() => lastSocket().open());
+  act(() => lastSocket().receive({ type: "session.ended" }));
+  await waitFor(() => expect(checks).toBe(2));
+});
+
+test("a check answered after the member signed out and somebody else signed in ends nothing", async () => {
+  const user = userEvent.setup();
+  const other: Me = { ...sam, member: { ...sam.member, id: "someone-else", name: "Olive" } };
+  let held = false;
+  let answer!: () => void;
+  let signedInAs: Me | null = sam;
+  const { socket } = await openApp({
+    "GET /api/v1/me": () => {
+      if (!held) return signedInAs ? json(200, signedInAs) : notSignedIn();
+      held = false;
+      return new Promise<Response>((resolve) => (answer = () => resolve(notSignedIn())));
+    },
+    "DELETE /api/v1/session": () => ((signedInAs = null), new Response(null, { status: 204 })),
+    "POST /api/v1/session": () => ((signedInAs = other), json(200, other)),
+  });
+  held = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(answer).toBeDefined());
+  await user.click(screen.getAllByRole("button", { name: "Sign out" })[0]!);
+  await user.type(await screen.findByLabelText("Email"), "olive@example.com");
+  await user.type(screen.getByLabelText("Password"), "correct horse");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
+  const sockets = FakeWebSocket.all.length;
+  answer(); // the old session's check says "signed out": not the new member's session
+  await act(async () => await new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByRole("heading", { level: 1, name: "Now" })).toBeInTheDocument();
+  expect(FakeWebSocket.all).toHaveLength(sockets);
+  expect(lastSocket().closedByApp).toBe(false);
+});
+
+test("a check answered after the window is closed opens no connection", async () => {
+  let answer!: () => void;
+  let held = false;
+  const { socket, unmount } = await openApp({
+    "GET /api/v1/me": () => {
+      if (!held) return json(200, sam);
+      return new Promise<Response>((resolve) => (answer = () => resolve(json(200, sam))));
+    },
+  });
+  held = true;
+  act(() => socket.receive({ type: "session.ended" }));
+  await waitFor(() => expect(answer).toBeDefined());
+  unmount();
+  answer();
+  await act(async () => await new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(FakeWebSocket.all).toHaveLength(1);
 });
 
 test("after a drop it reconnects with a growing delay, and refetches every query once it is back", async () => {

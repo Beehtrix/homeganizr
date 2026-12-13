@@ -6,7 +6,7 @@ tags:
 
 # Household data and tenancy
 
-Status: Household isolation, sign-in, email confirmation, password reset, rooms, members, invites and agent tokens are implemented.
+Status: Household isolation, sign-in, remembered devices, email confirmation, password reset, rooms, members, invites and agent tokens are implemented.
 
 Part of [[architecture]]. See [[deployment#Database users]] for operator setup and [[product#People and rooms]] for member behaviour.
 
@@ -62,9 +62,9 @@ What each owner-run function relies on, as the tests establish it:
 
 | Functions | Relies on |
 |---|---|
-| The sweeps of expired sessions, expired confirmations and expired password reset links; the roll-forward discovery | Their own owner policies. Without them a sweep deletes nothing and the discovery finds no household. |
+| The sweeps of expired sessions, expired confirmations, expired password reset links and [[#Remembered devices|devices]] unused for 90 days; the roll-forward discovery | Their own owner policies. Without them a sweep deletes nothing and the discovery finds no household. |
 | `issue_password_reset`, `reset_member_password`, `supersede_password_resets`, `remove_member` | The `password_resets_owner_*` policies, besides the household's. Without them a link cannot be created, a reset or a retirement does nothing, and a removed member's link is left behind. |
-| `hold_credential_verifier`, `remove_room`, `withdraw_invite`, `claim_invite` | The household policies only, which bind every role. |
+| `hold_credential_verifier`, `remove_room`, `withdraw_invite`, `claim_invite`, `remove_device`, `adopt_session_device` | The household policies only, which bind every role. |
 
 ### Rooms
 
@@ -95,6 +95,73 @@ sequenceDiagram
 ### Sessions
 
 A session is a random 32-byte value; only its SHA-256 is stored. It lasts 30 days after its last use (`last_used_at` is written at most about once an hour). Signing in or confirming a new household issues a new one. Signing out deletes that one. The web cookie is `__Host-homeganizr_session` with HttpOnly, SameSite=Lax, Path=/ and Secure. When `session.cookie-secure` is turned off, which only the development tasks do, it is `homeganizr_session` without Secure. The reader accepts only the name that matches the setting. The cookie reader ignores the cookie on a state-changing request from another site, so a request that needs a session receives 401 `not_signed_in`. Sign-in, signup, confirmation, sign-out and the WebSocket handshake refuse cross-origin requests with 403 `cross_origin`. Expired sessions and stale counters are swept on a timer (`sweep.interval`, default 1h), at start-up and then at each interval, each table in its own transactions. Both counter tables are deleted in batches of 1000 that skip rows a sign-in or a creation holds, so the sweep never waits on them. Expired sessions are deleted in one statement that skips, in the same way, the sessions another transaction holds; those go at a later sweep. A Warn is logged at start-up when the cookie is insecure.
+
+### Remembered devices
+
+The member-facing rules are in [[product#Devices]]. A remembered device answers one problem: the waits of [[#Sign-in and creation limits]] are keyed on things a stranger can spend (an email, a network address), so a stranger could hold a member up. A device that has already signed in holds a secret the stranger does not have, and its tries are counted on that secret instead. Orchestrator's decisions, 2026-12-13, for the owner to confirm.
+
+**The marker.** Every operation that creates a session (sign-in, household confirmation, joining by invite, choosing a new password) also creates or renews a device and hands the browser a marker: a random 32-byte value, of which only the SHA-256 is stored, unique across the deployment. A marker is never a credential: no operation reads a member from it without the password.
+
+- **The cookie** is `__Host-homeganizr_devices`, HttpOnly, Secure, SameSite=Strict, Path=/, kept 90 days from when it was last written. It is written when a session starts and written again, unchanged, each time the session is renewed (about once an hour of use), so the browser's copy never runs out before the server's 90 days from the last use; `homeganizr_devices` without Secure when `session.cookie-secure` is off, as for the session cookie, and the reader accepts only the name that matches the setting. It is read by sign-in, by the operations that create a session, to keep the other members' markers when they write theirs, and by the session's renewal, which only sends back what it was given.
+- **One browser, several members.** The cookie holds up to five markers, one per member who signed in there, the most recent last; a sixth drops the first. A household's shared computer therefore remembers each person. Markers that no longer work (a device removed, a password since reset) stay in the cookie until room is needed: when a sixth marker would not fit, the sign-in that has just succeeded looks up which of the presented markers still belong to a current device of its own household and drops one that does not before it drops the oldest. That look-up runs only after a right password and only when the cookie is full, so a refused request never runs it. A marker of another household cannot be told from a dead one there, so on a browser shared across households it can be the one dropped; that device is then new at its next sign-in. A value that is malformed, too long or holds more than five markers is ignored whole, as if absent.
+- **A new value at every sign-in.** A sign-in that succeeds from a remembered device replaces that device's marker, in the row and in the cookie. A copy taken earlier stops working the next time the real device signs in.
+- **Never touched on a refusal.** A sign-in that fails writes and clears no marker, whatever was presented. The one `Set-Cookie` a refused request can carry is the renewal of a session it also presented, which sends back the markers it was given, unchanged, whatever email was typed.
+
+**What a marker changes at sign-in.** The sign-in hashes the markers presented and looks for a device among them whose member has the email that was typed, in the identity transaction, through a policy that reads only rows whose hash was presented (the transaction-local setting `app.device_marker_hashes`). Everything else (no cookie, an unknown or forgotten marker, a marker of another member, an email with no account) finds nothing and is the ordinary path, statement for statement: a marker cannot be used to ask whether an email has an account, because the only marker that changes anything is the one that already belongs to that email's member.
+
+```mermaid
+flowchart TD
+    T[Sign-in: email, password, markers presented] --> D{A current device among the markers<br/>whose member has this email?}
+    D -- no --> O[Ordinary path: every wait of the sign-in limits,<br/>counted per email, address, pair and network]
+    D -- yes --> P{The device itself waiting?}
+    P -- yes --> W[Wait answer]
+    P -- no --> H[Password checked, outside the admission caps]
+    H -- wrong --> C[Counted on the device only] --> X[401 invalid_credentials]
+    H -- right --> S[Device count cleared, marker replaced,<br/>new session for this device]
+```
+
+- **The remembered path reads and writes no row of `sign_in_throttles`**, whatever the outcome. The pauses for the email, the pair, the address and the /48 do not apply to it, a wrong try from it adds to none of them, and a right password from it clears none of them. It creates no counter row, so the ceiling of that table cannot refuse it either.
+- **Its tries are counted on the device row**, with the ladder of the email-and-address pair (5 wrong tries, then pauses of 1, 2, 4, 8 and 15 minutes; a right password or an hour without a wrong try starts again). The count lives on the row, not in a counter table: it cannot be evicted, and there are no more of them than devices. A try is counted before the password is hashed and under the row's lock, so tries sent together, to one instance or several, cannot exceed the ladder. A try that arrives while the same device already has one being checked on that instance gets the wait answer with a one-second wait and is not counted.
+- **Password hashing.** A try from a remembered device is not subject to `passwords.max-per-address` or `passwords.max-waiting` ([[#Passwords]]): someone on the member's own address, or a crowd filling the waiting room, cannot have it refused. It still waits its turn for one of the `passwords.max-concurrent` hashes, and one device has at most one try in flight per instance.
+- **The invariant of [[#What is evicted at the ceiling]] becomes:** the guesses against one member's email are `sign-in.email-limit` per window from devices that are not remembered, counted exactly as before, plus the ladder of each of that member's devices, of which there are at most 10. Nothing a stranger does without a marker changes the second term, and a marker is only ever issued after the right password or a link sent to the member's address.
+
+**Storage.** `devices` is household data: `household_id`, row-level security enabled and forced, the household policy, and grants per column and per command. A row holds the member, the marker's hash (`marker_hash`), the browser and system families, when it was created and last used, the device's own try count and pause, and the marks of a removal (`removed_at`, `removed_by`). The table and its functions come with the migration `00021_devices.sql`.
+
+- **Read before the household is known** by one more policy, like sessions, invites and agent tokens: an identity transaction that presents marker hashes can read, and update the try count of, the rows with those hashes and nothing else. A restrictive policy hides the devices of removed members, and removed devices, from the application role. Row-level security cannot limit columns per policy, so a trigger refuses any change outside the try-count columns when no household is set.
+- **Never listed across members.** The list and the removal run in the member's household transaction and name the acting member; another member's device id gets the same 404 as an unknown one. Nothing lists devices across households.
+- **The label is two closed lists**, a browser family and a system family, worked out by the server from the `User-Agent` at each sign-in. The header itself is not stored, no network address is stored, and the app writes the words ("Firefox on Mac") in the member's language.
+- **A session belongs to a device** (`sessions.device_id`). A device has at most one session: signing in again on it replaces the earlier one. Signing out deletes the session and leaves the device.
+- **Removing goes through an owner-run function**, `remove_device`, called in the member's household transaction: once a row is marked the restrictive policy hides it from the application role, which PostgreSQL also applies to the row an UPDATE leaves, so the application role could not write the mark itself and has no UPDATE right on those columns. The function, `remove_member` and `reset_member_password` reach the rows through the household policy, which binds the owner like any role.
+- **At most 10 current devices per member**, counted in the transaction that creates the session, under the member's row lock (`FOR NO KEY UPDATE`) and once the member's devices are locked too, so a removal under way is never counted. A session start that finds more deletes the ones used longest ago, with their sessions, until 10 remain, never the device signing in. A member can be over 10 only through the two cases under "Existing sessions" below, until their next sign-in; the list shows every current device meanwhile.
+- **Lock order:** the member's row, then the member's devices, then their sessions. A session start that displaces several devices locks them in id order; a reset and a member's removal mark all of the member's devices in one statement, under the member's row lock. A session start, a device's removal, a password reset, a member's removal and the sweep all follow it, so ending a device and its session from two sides cannot deadlock. The device sweep deletes a device's session with it, and can wait a moment on a session another transaction holds.
+- **Last use** follows the session's `last_used_at` (written at most about once an hour) and each sign-in.
+
+**What ends a device.**
+
+| Cause | The row | Its session |
+|---|---|---|
+| The member removes it from the list | Kept, marked with when and by whom; the marker's hash is erased | Deleted; `session.ended` reaches its windows |
+| A new password chosen from an emailed link | All the member's devices marked and their hashes erased, in the reset's transaction; the resetting browser gets a new device | All deleted, as before |
+| The member is removed from the household | All marked and their hashes erased, in the removal's transaction | All deleted, as before |
+| 90 days without use | Deleted by the sweep, on the same timer as expired sessions | Long expired |
+| An eleventh device | The one used longest ago is deleted | Deleted |
+
+A removal by the member, a reset and a member's removal follow the [[product#Principles|deletion rule]]: the row stays, marked. Erasing the hash at the same moment means a kept row can never match a marker again. Expiry and the eleventh device are housekeeping, like expired sessions, and delete the row. A device that is marked or past its 90 days never matches at sign-in, whether or not the sweep has run.
+
+**Operations.** Neither is an MCP tool. Both need a signed-in member.
+
+| Operation | Address | Notes |
+|---|---|---|
+| List my devices | `GET /api/v1/devices` | Id, browser and system family (`browser`, `system`), whether it is this device (`current`), whether it is signed in (`signed_in`), the time of last use (`last_used_at`). Nothing about tries or pauses is in the answer. |
+| Remove a device | `DELETE /api/v1/devices/{deviceId}` | 204. 404 `device_not_found`, 409 `current_device` for the device making the request, 429. |
+
+Every change to a member's devices publishes `devices.changed` to that member only ([[live-updates#Real-time events]]). Log lines carry ids only, never a marker or a `User-Agent`.
+
+**What remains, stated plainly.**
+
+- **A stolen marker.** Reading the cookie takes access to the device or its browser profile, where the session cookie usually sits beside it. With the marker alone, a thief gets the device's ladder of tries against that member (about a dozen in the first hour, then four an hour), can keep the device itself waiting, and can confirm a guess at which email the marker belongs to, since the remembered path answers differently from the ordinary one when that email is paused. They get no session and no way round the password. The next sign-in of the real device replaces the marker, and a password reset or removing the device ends it.
+- **Existing sessions.** A session that existed before this table was given a device with no marker by the migration (two set-based statements, run while `sessions` is locked: about 5 s for 300,000 sessions), so it is listed. A session created during a rolling deploy by an instance of the previous version has no device; it is given one, without a marker, the next time it is renewed, by the owner-run function `adopt_session_device`, and is then listed, removable and counted. Either can leave a member with more than 10 devices until their next sign-in. Such a device is remembered from its next sign-in, which makes a new device. The old line stays until its session has run out and 90 days have passed, or until the member removes it.
+- **A browser that keeps no cookie** is never remembered and has the ordinary limits.
 
 ### Passwords
 
@@ -335,7 +402,7 @@ The member-facing rules are in [[product#Members and invites]]. An invite follow
 - **Withdrawing an invite** marks it with `deleted_at` and `deleted_by` under the [[product#Principles|deletion rule]]. Its link becomes unusable and the invite leaves the owner's list and the household ceiling. A new invite to the same email can take its place. An invitation whose link simply runs out is still waiting and can be resent or withdrawn.
 - **Removing a member** marks the row with `deleted_at` and `deleted_by`. The same transaction retires their credentials, clears the password verifier, deletes their sessions and revokes their [[#Agent tokens|agent tokens]]. It also clears the member's assignments and detaches their name from the occurrences they acted on and the tasks they deleted. The hub pauses their event delivery before commit. After commit, active sockets receive `session.ended`, and windows still connecting recheck their session and return to sign-in (see [[live-updates#Session checks]]). Their name and email stay in the database (see [[deployment#Known limits]]). Inviting that address again creates a new member with their own credentials. The database protects the owner's row against removal by the application role.
 - **Removal locks** follow the order in [[scheduling#Tasks and occurrences]]. The removal takes the household's tasks lock (503 `unavailable`, with the tasks-busy text, past 2 seconds), locks the affected tasks in id order, then locks the member's row. The tasks lock also serializes undo of a closed occurrence. Completing a repeating task holds the acting member's row while closing the occurrence and opening its successor, so that change runs wholly before or after a removal.
-- **A request racing a removal never answers 500.** Every write that names the acting member holds that member's row (`FOR KEY SHARE`, the lock a foreign-key check takes) before it writes, at its place in the lock order: creating a task after the tasks lock, editing and undoing after the tasks lock and the task's row, completing and discarding after the task's row, signing in before the session is created, creating or revoking an [[#Agent tokens|agent token]] before the token's row, creating a [[#Password reset|password reset]] link before the link's row. Creating an agent token, choosing a new password from a reset link and the retiring of earlier links hold it with the stronger `FOR NO KEY UPDATE`, so they take turns with each other. So it waits for a removal under way and is then refused: 401 `not_signed_in` for the removed member's own writes, 401 `invalid_credentials` for their sign-in, 422 `member_not_found` for someone assigning a task to them.
+- **A request racing a removal never answers 500.** Every write that names the acting member holds that member's row (`FOR KEY SHARE`, the lock a foreign-key check takes) before it writes, at its place in the lock order: creating a task after the tasks lock, editing and undoing after the tasks lock and the task's row, completing and discarding after the task's row, signing in before the session is created (with `FOR NO KEY UPDATE`, taken before the credential, because it also counts the member's [[#Remembered devices|devices]]), creating or revoking an [[#Agent tokens|agent token]] before the token's row, creating a [[#Password reset|password reset]] link before the link's row. Creating an agent token, choosing a new password from a reset link and the retiring of earlier links hold it with the stronger `FOR NO KEY UPDATE`, so they take turns with each other. So it waits for a removal under way and is then refused: 401 `not_signed_in` for the removed member's own writes, 401 `invalid_credentials` for their sign-in, 422 `member_not_found` for someone assigning a task to them.
 - **Household limits.** A household may send one invite message per minute to one address and `invites.household-mail-limit` attempts per hour in total (default 20). Exceeding either limit returns 429 with `Retry-After`. Suppressed messages still use the household's allowance.
 - **Delivery suppression.** Across the deployment, the caller still gets 201 or 200 when the recipient cooldown suppresses the message. A missing recipient counter at capacity also suppresses delivery. For a resend, suppression leaves the old link and displayed expiry alone. An allowed resend commits a new token before queuing mail. If delivery later fails, the old link can already be invalid.
 - **Queue and counters.** Validate owner, input and household capacity, reserve a queue place, charge counts, then run the household transaction. Refunds after a refusal are best effort and failures are logged at Warn. The deployment-wide minute counts attempts. A suppressed message stays unsent if an earlier request later refunds its count.

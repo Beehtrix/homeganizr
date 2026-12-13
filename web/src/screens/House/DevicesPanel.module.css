@@ -1,0 +1,11 @@
+/* What is new in the Devices panel. Rows, keys, tags and notes are the Rooms, Members and Agents panels'. */
+
+/* The 90-day line and the place a refusal is announced, under the list. The section is a grid with a 12px gap; 4px more
+   makes the 16px the mockup leaves under the list, and nothing is left under the line: the panel's own padding closes it. */
+.foot {
+  margin-top: var(--space-1);
+}
+.note {
+  margin: 0;
+  color: var(--text-dim);
+}

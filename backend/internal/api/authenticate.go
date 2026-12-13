@@ -224,6 +224,9 @@ func (c *contract) authenticate(ctx context.Context, w http.ResponseWriter, r *h
 			}
 			if renewed && !checkOnly {
 				carrier.Renewed(w, proof)
+				// The device last used is kept 90 days from now by the server;
+				// the browser's copy of its marker must not run out before.
+				c.renewDevices(w, r)
 			}
 			identified = true
 		}
@@ -234,6 +237,22 @@ func (c *contract) authenticate(ctx context.Context, w http.ResponseWriter, r *h
 		return ctx, false
 	}
 	return ctx, true
+}
+
+// renewDevices sends the devices cookie the request carried again, unchanged,
+// with its lifetime counted from now. It runs where the session cookie is
+// renewed, which is where the session's device is used (about once an
+// hour): the server keeps a device for 90 days from its last use, so a member
+// who stays signed in never loses the marker the sign-in on a new device
+// needs. A request without the cookie, or with one that is ignored, sends
+// nothing.
+func (c *contract) renewDevices(w http.ResponseWriter, r *http.Request) {
+	if c.devices == nil {
+		return
+	}
+	if markers := c.devices.Request(r).Markers; len(markers) > 0 {
+		w.Header().Add("Set-Cookie", c.devices.Issue(markers))
+	}
 }
 
 // dropAgentIdentity hides a token's identity, which the agent endpoint's

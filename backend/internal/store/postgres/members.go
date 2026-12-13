@@ -33,6 +33,17 @@ func (r *MemberRepository) Hold(ctx context.Context, id uuid.UUID) error {
 	return notFound(err)
 }
 
+// HoldExclusive holds the member's row against writers that count their
+// devices (MemberRepository.HoldExclusive).
+func (r *MemberRepository) HoldExclusive(ctx context.Context, id uuid.UUID) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = q.HoldMemberExclusive(ctx, gen.HoldMemberExclusiveParams{HouseholdID: household, ID: id})
+	return notFound(err)
+}
+
 // Delete removes the member (MemberRepository.Delete): the rows of the tasks
 // given to them first, then the member's row.
 func (r *MemberRepository) Delete(ctx context.Context, id, actor uuid.UUID, at time.Time) error {

@@ -1085,6 +1085,7 @@ a { color: var(--cyan); }
   vertical-align: middle;
 }
 .tag--dim { color: var(--text-dim); }
+.tag--state { color: var(--cyan); }
 
 /* Section head carries a small px note on the right */
 .sect__head .px { text-align: right; }

@@ -224,6 +224,9 @@ type wiring struct {
 	livePings          events.TickerFunc
 	confirmationSender service.ConfirmationSender
 	publicOrigin       string
+	// wrapDevices wraps the devices' storage: nil in serve; a test puts a
+	// fault or a pause between two of the service's statements.
+	wrapDevices func(store.DeviceRepository) store.DeviceRepository
 }
 
 // wireApp builds the repositories, the services and the handler.
@@ -320,6 +323,19 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		func(r store.SessionRepository) store.SessionRepository {
 			return cache.NewSessionRepository(r)
 		})
+	devices := wire(c, store.DeviceRepository(postgres.NewDeviceRepository()),
+		func(r store.DeviceRepository, l querylog.QueryLog) store.DeviceRepository {
+			return querylog.NewDeviceRepository(r, l)
+		},
+		func(r store.DeviceRepository, g prometheus.Registerer) store.DeviceRepository {
+			return querymetrics.NewDeviceRepository(r, g)
+		},
+		func(r store.DeviceRepository) store.DeviceRepository {
+			return cache.NewDeviceRepository(r)
+		})
+	if w.wrapDevices != nil {
+		devices = w.wrapDevices(devices)
+	}
 	throttles := wire(c, store.ThrottleRepository(postgres.NewThrottleRepository()),
 		func(r store.ThrottleRepository, l querylog.QueryLog) store.ThrottleRepository {
 			return querylog.NewThrottleRepository(r, l)
@@ -402,6 +418,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		HouseholdTx: householdTx, IdentityTx: postgres.NewIdentityTransactor(pool),
 		Passwords: passwords, Now: now, Events: hub,
 		PendingConfirmations: pending, ConfirmationTx: householdTx, PasswordResets: passwordResets,
+		Devices: devices,
 	}, service.AccountConfig{
 		CreationOpen:         cfg.Households.CreationOpen,
 		CreationLimit:        cfg.Households.CreationLimit,
@@ -437,6 +454,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		Lifetime: cfg.PasswordResets.Lifetime, RequestLimit: cfg.PasswordResets.RequestLimit,
 		RequestNetworkLimit: cfg.PasswordResets.RequestNetworkLimit, RecipientLimit: cfg.PasswordResets.RecipientLimit,
 	})
+	deviceService := service.NewDeviceService(accounts, service.NewMemberLimiter(service.DeviceWriteRatePerMinute, service.DeviceWriteBurst, now))
 	agents := service.NewAgentService(accounts, agentTokens,
 		service.NewMemberLimiter(cfg.AgentTokens.WriteRatePerMinute, cfg.AgentTokens.WriteBurst, now),
 		service.AgentConfig{
@@ -447,7 +465,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		handler: handler.New(service.NewHealthService(health, w.version), schedules, accounts, cookie).
 			WithLive(hub).WithRooms(roomService).WithTasks(taskService).WithMembers(memberService).
 			WithConfirmations(confirmations).WithMembership(membership).WithAgents(agents).WithHouseholds(householdService).
-			WithPasswordResets(resets),
+			WithPasswordResets(resets).WithDevices(deviceService),
 		confirmations: confirmations,
 		auth: apiAuth{
 			authenticator: service.Authenticator{Sessions: accounts, Tokens: agents},
@@ -456,6 +474,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 			carriers: []api.Carrier{cookie, api.AgentTokenCarrier{}},
 			policy:   service.AgentPolicy{Agents: agents},
 			gate:     api.AgentTokenGate(agents),
+			devices:  api.NewDeviceCookie(cfg.Session.CookieSecure),
 		},
 		clients: clientaddr.New(trusted),
 		sweeper: service.Sweeper{Accounts: accounts, Interval: cfg.Sweep.Interval},
@@ -477,6 +496,8 @@ type apiAuth struct {
 	policy mcp.ToolPolicy
 	// gate authenticates a request to the agent endpoint; nil for none.
 	gate func(http.Handler) http.Handler
+	// devices is the cookie that remembers a member's devices.
+	devices *api.DeviceCookie
 }
 
 // chain is the repository layer configuration every repository is wired

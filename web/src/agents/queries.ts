@@ -4,7 +4,7 @@ import { ensureOk, serverError } from "../api/request";
 import { ServerMessage } from "../api/serverMessage";
 import type { components } from "../api/gen/schema";
 import { invalidateEntries, memberKey } from "../lib/queryKeys";
-import { sessionEpoch } from "../session/queries";
+import { inSession, sessionEpoch } from "../session/queries";
 
 export type AgentSettings = components["schemas"]["AgentSettings"];
 export type AgentTool = components["schemas"]["AgentTool"];
@@ -101,17 +101,6 @@ export function agentRefusalOf(error: unknown): { reason: AgentRefusal; message:
   if (error instanceof ServerMessage && error.status === 429)
     return { reason: "too_many_requests", message: error.message };
   return { reason: "failed", message: error instanceof ServerMessage ? error.message : "" };
-}
-
-/**
- * What a request about agent access does to the cache, only while the session it was sent in is the current one: an
- * answer that lands after a sign-out and a sign-in (another household, another member) writes and invalidates nothing.
- */
-function inSession(queryClient: QueryClient) {
-  const sentIn = sessionEpoch(queryClient);
-  return (work: () => void) => {
-    if (sessionEpoch(queryClient) === sentIn) work();
-  };
 }
 
 /**

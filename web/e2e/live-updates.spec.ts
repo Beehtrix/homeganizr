@@ -120,7 +120,11 @@ for (const viewport of [phone, computer]) {
         await expect(heading(peer, "House")).toBeVisible();
         expect(await documentTime(peer)).toBe(originalDocument);
         expect((await whoAmI(peer)).status).toBe(200);
-        expect([...new Set(peerFrames.types())].sort()).toEqual(["hello", "me.updated"]);
+        // The other device's sign-in and sign-out also change this member's list of devices: that frame reaches the
+        // member's own windows, whenever it arrives, and no other kind does.
+        const seen = [...new Set(peerFrames.types())];
+        expect(seen).toEqual(expect.arrayContaining(["hello", "me.updated"]));
+        expect(seen.filter((type) => !["hello", "me.updated", "devices.changed"].includes(type))).toEqual([]);
         await language(outsider, "en");
         await expect(outsider.getByRole("main")).toContainText("Signed in as Another household");
         expect(outsiderFrames.types()).toEqual(["hello"]);

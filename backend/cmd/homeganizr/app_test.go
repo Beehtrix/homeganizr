@@ -168,7 +168,7 @@ func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, 
 	a, err := wireApp(ctx, wiring{
 		pool: pool, health: p, cfg: cfg, reg: m.Registerer(), version: "t", now: c.Now, hashing: hashing,
 		liveChecks: checks.Ticker, livePings: pings.Ticker,
-		confirmationSender: sender, publicOrigin: "https://web.example.test",
+		confirmationSender: sender, publicOrigin: "https://web.example.test", wrapDevices: deviceFault,
 	})
 	require.NoError(t, err)
 	mailCtx, stopMail := context.WithCancel(ctx)
@@ -254,6 +254,17 @@ func (s stack) callContext(t *testing.T, ctx context.Context, method, target, bo
 func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	for _, c := range rec.Result().Cookies() { //nolint:bodyclose // a recorder's body needs no closing
 		if c.Name == api.SessionCookieName || c.Name == api.InsecureSessionCookieName {
+			return c
+		}
+	}
+	return nil
+}
+
+// deviceCookie is the cookie that remembers the browser's devices, which the
+// response sets, or nil.
+func deviceCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() { //nolint:bodyclose // a recorder's body needs no closing
+		if c.Name == api.DevicesCookieName || c.Name == api.InsecureDevicesCookieName {
 			return c
 		}
 	}

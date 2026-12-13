@@ -235,6 +235,8 @@ export function mockSession(me: Me | null, extra: Record<string, Handler> = {}, 
     // Every House screen also asks for the household's limits on agents and the member's own tokens.
     "GET /api/v1/agent-settings": () => json(200, openSettings),
     "GET /api/v1/agent-tokens": () => json(200, []),
+    // And for the member's own devices.
+    "GET /api/v1/devices": () => json(200, []),
     // Signing in lands on Now: nothing is planned unless a test says what is.
     "GET /api/v1/now": () =>
       json(200, { today: "2026-12-02", due_today: [], still_open: [], any_time: [] } satisfies Schemas["Now"]),

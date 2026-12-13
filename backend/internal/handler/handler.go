@@ -28,6 +28,7 @@ type Handler struct {
 	tasks         Tasks
 	members       Members
 	membership    Membership
+	devices       Devices
 	agents        Agents
 	households    Households
 	// passwordResets is the forgotten password flow; nil answers 503.

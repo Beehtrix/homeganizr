@@ -84,6 +84,7 @@ func newAPI(h gen.StrictServerInterface, metrics *observability.Metrics, cfg con
 		MaxBodyBytes:  cfg.MaxBodyBytes,
 		Authenticator: a.authenticator,
 		Carriers:      a.carriers,
+		Devices:       a.devices,
 	})
 	if err != nil {
 		return nil, nil, err

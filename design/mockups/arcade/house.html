@@ -105,12 +105,12 @@
           </li>
           <li class="lrow is-pending" data-for="owner">
             <span class="avatar avatar--wait" aria-hidden="true">N</span>
-            <span class="lrow__main"><span class="lrow__name">Noor</span><span class="tag">Invited</span><span class="lrow__sub">noor@example.com</span><span class="lrow__sub">Link good until Fri 18 Dec</span></span>
+            <span class="lrow__main"><span class="lrow__name">Noor</span><span class="tag tag--state">Invited</span><span class="lrow__sub">noor@example.com</span><span class="lrow__sub">Link good until Fri 18 Dec</span></span>
             <span class="lrow__keys"><button class="btn btn--secondary btn--sm" type="button" data-act="resend">Send again<span class="sr-only"> to Noor</span></button><button class="btn btn--discard btn--sm" type="button" data-act="withdraw">Withdraw<span class="sr-only"> the invite for Noor</span></button></span>
           </li>
           <li class="lrow is-pending" data-for="owner">
             <span class="avatar avatar--wait" aria-hidden="true">R</span>
-            <span class="lrow__main"><span class="lrow__name">Ravi</span><span class="tag">Invited</span><span class="lrow__sub">ravi@example.com</span><span class="lrow__sub">The link has run out.</span></span>
+            <span class="lrow__main"><span class="lrow__name">Ravi</span><span class="tag tag--state">Invited</span><span class="lrow__sub">ravi@example.com</span><span class="lrow__sub">The link has run out.</span></span>
             <span class="lrow__keys"><button class="btn btn--secondary btn--sm" type="button" data-act="resend">Send again<span class="sr-only"> to Ravi</span></button><button class="btn btn--discard btn--sm" type="button" data-act="withdraw">Withdraw<span class="sr-only"> the invite for Ravi</span></button></span>
           </li>
         </ul>
@@ -300,6 +300,17 @@
           <div style="padding:0 var(--depth) var(--depth) 0"><button class="btn btn--primary" type="submit">Create token</button></div>
         </form>
       </section>
+
+      <!-- 07 Devices: where the member is signed in, and which devices are remembered. Only their own. -->
+      <section class="panel" aria-labelledby="h-devices">
+        <div class="panel__head"><span class="panel__no" aria-hidden="true">07</span><h2 class="h3" id="h-devices">Devices</h2></div>
+        <ul class="lrows" id="devices">
+          <li class="lrow"><span class="lrow__main"><span class="lrow__name">Chrome on Windows</span><span class="tag tag--role">This device</span><span class="tag tag--state">Signed in</span><span class="lrow__sub">Last used 13 December</span></span></li>
+          <li class="lrow"><span class="lrow__main"><span class="lrow__name">Firefox on Mac</span><span class="tag tag--state">Signed in</span><span class="lrow__sub">Last used 12 December</span></span><span class="lrow__keys"><button class="btn btn--discard btn--sm" type="button" data-act="remove-device">Remove<span class="sr-only"> Firefox on Mac, last used 12 December</span></button></span></li>
+          <li class="lrow"><span class="lrow__main"><span class="lrow__name">Safari on iOS</span><span class="tag tag--dim">Not signed in</span><span class="lrow__sub">Last used 2 November</span></span><span class="lrow__keys"><button class="btn btn--discard btn--sm" type="button" data-act="remove-device">Remove<span class="sr-only"> Safari on iOS, last used 2 November</span></button></span></li>
+        </ul>
+        <p class="dim" style="margin-top:16px">A device you don't use for 90 days leaves this list on its own.</p>
+      </section>
     </div>
 
     <div class="house__foot">
@@ -313,6 +324,7 @@
   <div class="dialog__bar"><span id="rm-bar">Remove room</span><span aria-hidden="true">■ ■</span></div>
   <div class="dialog__body">
     <h2 class="h2" id="rm-title">Remove <span id="rm-name"></span>?</h2>
+    <p id="rm-when" hidden></p>
     <p id="rm-text">Tasks in this room keep going, just without a room.</p>
   </div>
   <form class="dialog__actions" method="dialog">
@@ -348,6 +360,7 @@
 
   var rooms = document.getElementById('rooms');
   var members = document.getElementById('members');
+  var devices = document.getElementById('devices');
   var GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1h3v3H3zM10 1h3v3h-3zM3 6h3v3H3zM10 6h3v3h-3zM3 11h3v3H3zM10 11h3v3h-3z"/></svg>';
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function city(zone) { return zone.split('/').pop().replace(/_/g, ' '); }
@@ -373,18 +386,22 @@
     li.querySelector('[data-act=rename]').focus();
   }
 
-  /* One dialog for removing a room and for removing a member */
+  /* One dialog for removing a room, a member and a device */
   var dialog = document.getElementById('remove-dialog');
   var pending = null;
   function askRemove(li, kind) {
     pending = li;
     var name = li.querySelector('.lrow__name').textContent;
     var isRoom = kind === 'room';
-    document.getElementById('rm-bar').textContent = isRoom ? 'Remove room' : 'Remove member';
+    var isDevice = kind === 'device';
+    document.getElementById('rm-bar').textContent = isRoom ? 'Remove room' : isDevice ? 'Remove device' : 'Remove member';
     document.getElementById('rm-name').textContent = name;
-    document.getElementById('rm-text').textContent = isRoom ? 'Tasks in this room keep going, just without a room.' : name + ' will no longer be able to sign in. Their tasks stay, with nobody on them. This cannot be undone.';
-    document.getElementById('rm-keep').textContent = isRoom ? 'Keep it' : 'Keep member';
-    document.getElementById('rm-go').textContent = isRoom ? 'Remove room' : 'Remove member';
+    var when = document.getElementById('rm-when');
+    when.hidden = !isDevice;
+    when.textContent = isDevice ? li.querySelector('.lrow__sub').textContent + '.' : '';
+    document.getElementById('rm-text').textContent = isRoom ? 'Tasks in this room keep going, just without a room.' : isDevice ? 'It is signed out now and no longer remembered. Signing in there again works as on a new device.' : name + ' will no longer be able to sign in. Their tasks stay, with nobody on them. This cannot be undone.';
+    document.getElementById('rm-keep').textContent = isRoom || isDevice ? 'Keep it' : 'Keep member';
+    document.getElementById('rm-go').textContent = isRoom ? 'Remove room' : isDevice ? 'Remove device' : 'Remove member';
     dialog.showModal();
   }
   dialog.addEventListener('close', function () {
@@ -392,9 +409,12 @@
       var name = pending.querySelector('.lrow__name').textContent;
       var next = pending.nextElementSibling || pending.previousElementSibling;
       var wasRoom = pending.parentNode === rooms;
+      var wasDevice = pending.parentNode === devices;
       pending.remove();
       if (wasRoom) syncRooms();
-      (next && next.querySelector('button') ? next.querySelector('button') : document.getElementById(wasRoom ? 'new-room' : 'add-member').querySelector('input')).focus();
+      var focusTo = next && next.querySelector('button') ? next.querySelector('button') : (wasDevice ? document.getElementById('devices').closest('section') : document.getElementById(wasRoom ? 'new-room' : 'add-member').querySelector('input'));
+      if (wasDevice && !focusTo.matches('button')) focusTo.setAttribute('tabindex', '-1');
+      focusTo.focus();
       HG.say(name + ' removed.');
     }
     pending = null;
@@ -458,6 +478,7 @@
     else if (act === 'cancel-rename') closeRename(li, li.getAttribute('data-was'));
     else if (act === 'remove-room') askRemove(li, 'room');
     else if (act === 'remove-member') askRemove(li, 'member');
+    else if (act === 'remove-device') askRemove(li, 'device');
     else if (act === 'resend') {
       li.querySelector('.lrow__sub:last-of-type').textContent = 'Link good until Fri 18 Dec';
       HG.say('Invite sent again to ' + who + '.');
@@ -491,7 +512,7 @@
       var row = document.createElement('li');
       row.className = 'lrow is-pending';
       row.innerHTML = '<span class="avatar avatar--wait" aria-hidden="true">' + esc(nm.charAt(0).toUpperCase()) + '</span>' +
-        '<span class="lrow__main"><span class="lrow__name">' + esc(nm) + '</span><span class="tag">Invited</span><span class="lrow__sub">' + esc(em) + '</span><span class="lrow__sub">Link good until Fri 18 Dec</span></span>' +
+        '<span class="lrow__main"><span class="lrow__name">' + esc(nm) + '</span><span class="tag tag--state">Invited</span><span class="lrow__sub">' + esc(em) + '</span><span class="lrow__sub">Link good until Fri 18 Dec</span></span>' +
         '<span class="lrow__keys"><button class="btn btn--secondary btn--sm" type="button" data-act="resend">Send again<span class="sr-only"> to ' + esc(nm) + '</span></button><button class="btn btn--discard btn--sm" type="button" data-act="withdraw">Withdraw<span class="sr-only"> the invite for ' + esc(nm) + '</span></button></span>';
       members.appendChild(row);
       f.reset();

@@ -155,6 +155,20 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 			},
 		},
 		{
+			name: "stale devices",
+			seed: func(t *testing.T, d tenancyDB) {
+				hh, member := seeded(t, d)
+				_, err := d.superuser.Exec(t.Context(), `INSERT INTO devices (id, household_id, member_id, marker_hash, browser, system, created_at, last_used_at)
+					VALUES (gen_random_uuid(), $1, $2, sha256('stale'::bytea), 'other', 'other', now() - interval '100 days', now() - interval '91 days')`, hh, member)
+				require.NoError(t, err)
+			},
+			run: called(`SELECT public.sweep_stale_devices()`),
+			left: func(t *testing.T, d tenancyDB) int {
+				return count(t, t.Context(), d.superuser, `SELECT count(*) FROM devices`)
+			},
+			policies: []string{"devices_sweep_read ON devices", "devices_sweep_lock ON devices", "devices_sweep_delete ON devices"},
+		},
+		{
 			name: "households due to roll forward",
 			seed: func(t *testing.T, d tenancyDB) {
 				hh, _ := seeded(t, d)
@@ -269,11 +283,14 @@ var definerCoverage = map[string]string{
 	"sweep_expired_household_confirmations": "sweep: pending_confirmations_sweep_*",
 	"sweep_expired_password_resets":         "sweep: password_resets_sweep_*",
 	"households_to_roll_forward":            "sweep: households_roll_forward_read",
+	"sweep_stale_devices":                   "sweep: devices_sweep_*",
+	"remove_device":                         "tenant policies only (devices_household)",
+	"adopt_session_device":                  "tenant policies only (sessions_household, devices_household): TestASessionWithoutADeviceIsAdoptedThroughTheTenantPolicies",
 	// TestPasswordResetFunctionsNeedTheirOwnerPolicies.
 	"issue_password_reset":      "owner policies: password_resets_owner_insert, password_resets_owner_read (RETURNING reads the new row)",
-	"reset_member_password":     "owner policies: password_resets_owner_read, password_resets_owner_delete",
+	"reset_member_password":     "owner policies: password_resets_owner_read, password_resets_owner_delete, devices_household (TestDeviceMarkingRelaysOnTheTenantPolicy)",
 	"supersede_password_resets": "owner policies: password_resets_owner_read, password_resets_owner_delete",
-	"remove_member":             "owner policies: password_resets_owner_read, password_resets_owner_delete (and no other)",
+	"remove_member":             "owner policies: password_resets_owner_read, password_resets_owner_delete; devices_household (TestDeviceMarkingRelaysOnTheTenantPolicy)",
 	"hold_credential_verifier":  "tenant policies only (credentials_household)",
 	"remove_room":               "tenant policies only",
 	"withdraw_invite":           "tenant policies only",
@@ -489,5 +506,81 @@ func TestPasswordResetFunctionsNeedTheirOwnerPolicies(t *testing.T) {
 		ok, err = call[bool](t, f.d, f.hh, `SELECT public.claim_invite($1, $2, $3)`, f.hh, claimed, append(append([]byte{}, proof[:31]...), 'c'))
 		require.NoError(t, err)
 		assert.True(t, ok, "claim_invite")
+	})
+}
+
+// Removing a member and choosing a new password mark the member's devices
+// and erase their markers' hashes in the same transaction. The marking runs
+// as the owner and needs no owner policy: devices_household binds the owner
+// as it binds the application role. Each function runs with every owner
+// policy dropped, and the marking still happens; with the tenant policy
+// dropped as well it does not.
+func TestDeviceMarkingRelaysOnTheTenantPolicy(t *testing.T) {
+	type fixture struct {
+		d              tenancyDB
+		hh, owner, sam uuid.UUID
+		device         uuid.UUID
+	}
+	setup := func(t *testing.T) fixture {
+		d := newTenancyDB(t)
+		hh, owner := d.household(t, "a@example.com")
+		sam := uuid.Must(uuid.NewV7())
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO members (id, household_id, name, colour, language, owner) VALUES ($1, $2, 'Pat', 'sky', 'en', false)`, sam, hh)
+		require.NoError(t, err)
+		_, err = d.superuser.Exec(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ($1, $2, 'sam@example.com', '$argon2id$x')`, sam, hh)
+		require.NoError(t, err)
+		device := uuid.Must(uuid.NewV7())
+		_, err = d.superuser.Exec(t.Context(), `INSERT INTO devices (id, household_id, member_id, marker_hash, browser, system, created_at, last_used_at)
+			VALUES ($1, $2, $3, sha256('marker'::bytea), 'firefox', 'linux', now(), now())`, device, hh, sam)
+		require.NoError(t, err)
+		return fixture{d, hh, owner, sam, device}
+	}
+	marked := func(t *testing.T, f fixture) (removed bool, hashErased bool) {
+		t.Helper()
+		require.NoError(t, f.d.superuser.QueryRow(t.Context(), `SELECT removed_at IS NOT NULL, marker_hash IS NULL FROM devices WHERE id = $1`, f.device).Scan(&removed, &hashErased))
+		return removed, hashErased
+	}
+	link := func(t *testing.T, f fixture) []byte {
+		var h []byte
+		require.NoError(t, f.d.superuser.QueryRow(t.Context(), `INSERT INTO password_resets (token_hash, member_id, household_id, created_at, expires_at)
+			VALUES (sha256('link'::bytea), $1, $2, now() - interval '1 minute', now() + interval '1 hour') RETURNING token_hash`, f.sam, f.hh).Scan(&h))
+		return h
+	}
+	// The reset's own owner policies are kept: they are what finds the link.
+	keepResets := func(p string) bool { return strings.HasPrefix(p, "password_resets_owner_") }
+
+	t.Run("remove_member", func(t *testing.T) {
+		f := setup(t)
+		f.d.dropOwnerPolicies(t, keepResets)
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.remove_member($1, $2, $3, now())`, f.hh, f.sam, f.owner)
+		require.NoError(t, err)
+		require.True(t, ok)
+		removed, erased := marked(t, f)
+		assert.True(t, removed, "the device is marked with no owner policy of its own")
+		assert.True(t, erased, "and its marker's hash is erased")
+	})
+
+	t.Run("reset_member_password", func(t *testing.T) {
+		f := setup(t)
+		hash := link(t, f)
+		f.d.dropOwnerPolicies(t, keepResets)
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.reset_member_password($1, $2, $3, '$argon2id$new')`, f.hh, f.sam, hash)
+		require.NoError(t, err)
+		require.True(t, ok)
+		removed, erased := marked(t, f)
+		assert.True(t, removed)
+		assert.True(t, erased)
+	})
+
+	t.Run("without the tenant policy nothing is marked", func(t *testing.T) {
+		f := setup(t)
+		f.d.dropOwnerPolicies(t, keepResets)
+		_, err := f.d.owner.Exec(t.Context(), `DROP POLICY devices_household ON devices`)
+		require.NoError(t, err)
+		ok, err := call[bool](t, f.d, f.hh, `SELECT public.remove_member($1, $2, $3, now())`, f.hh, f.sam, f.owner)
+		require.NoError(t, err)
+		require.True(t, ok)
+		removed, _ := marked(t, f)
+		assert.False(t, removed, "the policy it does rely on")
 	})
 }

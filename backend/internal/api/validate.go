@@ -17,6 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/i18n"
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
 )
@@ -51,6 +52,7 @@ type contract struct {
 	options *openapi3filter.Options
 	auth    Authenticator
 	readers []Carrier
+	devices *DeviceCookie
 }
 
 func newContract(spec *openapi3.T, cfg PipelineConfig) *contract {
@@ -64,6 +66,7 @@ func newContract(spec *openapi3.T, cfg PipelineConfig) *contract {
 		agents:  map[string]bool{},
 		auth:    cfg.Authenticator,
 		readers: cfg.Carriers,
+		devices: cfg.Devices,
 		// The validated value is what the handler binds (see strictjson.go).
 		// The contract's security scheme (the session cookie) is not checked
 		// by the validator: who is signed in is decided by the authentication
@@ -125,6 +128,14 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 		}
 		if c.issues[key] && !c.checkIssue(ctx, w, r) {
 			return
+		}
+		if c.issues[key] && c.devices != nil {
+			// What the browser says about itself, for the operations that
+			// start a session, and the means to answer with the devices
+			// cookie when one succeeds.
+			pending := &device.Cookie{}
+			ctx = device.With(device.WithCookie(ctx, pending), c.devices.Request(r))
+			w = &deviceCookieWriter{ResponseWriter: w, cookie: c.devices, pending: pending}
 		}
 		if c.upgrade[key] && !c.checkUpgrade(ctx, w, r) {
 			return

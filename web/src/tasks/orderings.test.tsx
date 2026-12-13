@@ -118,7 +118,8 @@ function fakeServer(complete: Complete, undo: Undo, next?: string) {
   };
 }
 
-const live = (client: QueryClient) => applyMessage(client, { type: "tasks.changed" }, { stop: () => undefined });
+const live = (client: QueryClient) =>
+  applyMessage(client, { type: "tasks.changed" }, { stop: () => undefined, reconnect: () => undefined });
 const settle = async () => {
   for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
 };

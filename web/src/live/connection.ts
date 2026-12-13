@@ -96,7 +96,7 @@ export function openLiveConnection(queryClient: QueryClient, url: string = liveU
     ws.onmessage = (event: MessageEvent) => {
       const message = parse(event.data);
       if (!message || sessionEpoch(queryClient) !== epoch) return;
-      applyMessage(queryClient, message, { stop });
+      applyMessage(queryClient, message, { stop, reconnect });
       if (message.type !== "hello" || greeted || stopped) return;
       greeted = true;
       clearTimeout(deadline);
@@ -111,6 +111,15 @@ export function openLiveConnection(queryClient: QueryClient, url: string = liveU
         void queryClient.invalidateQueries();
       }
     };
+  }
+
+  /** Closes the socket and opens another now, as the next one would after a drop: its `hello` refetches every query. */
+  function reconnect() {
+    if (stopped) return;
+    clearTimeout(retry);
+    if (socket) release(socket);
+    behind = true;
+    connect();
   }
 
   connect();

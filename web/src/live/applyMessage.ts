@@ -1,9 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { components } from "../api/gen/schema";
 import { applyAgentSettingsChanged, applyAgentTokensChanged } from "../agents/queries";
+import { applyDevicesChanged } from "../devices/queries";
 import { applyInvitesChanged, applyMembersChanged } from "../members/queries";
 import { applyRoomsChanged } from "../rooms/queries";
-import { applyHouseholdChanged, applyMeUpdated, endSession } from "../session/queries";
+import { applyHouseholdChanged, applyMeUpdated, handleSessionEnded } from "../session/queries";
 import { applyTasksChanged, invalidateNow, invalidateTaskList, invalidateUpcoming } from "../tasks/queries";
 import { setServerVersion } from "./version";
 
@@ -18,9 +19,14 @@ export type WSMessage = components["schemas"]["WSMessage"];
  * entry is a filtered or sorted list, so the ordering rules stay on the server. Applying a message twice must change
  * nothing, and while a mutation on an entry is in flight the local value wins.
  *
- * `connection.stop` closes the connection, for the message that says there is no session to keep it for.
+ * `connection.stop` closes the connection, for the message that says there is no session to keep it for; `reconnect`
+ * opens it again at once, when the session turns out to go on (see `handleSessionEnded`).
  */
-export function applyMessage(queryClient: QueryClient, message: WSMessage, connection: { stop: () => void }): void {
+export function applyMessage(
+  queryClient: QueryClient,
+  message: WSMessage,
+  connection: { stop: () => void; reconnect: () => void },
+): void {
   switch (message.type) {
     case "hello":
       return setServerVersion(message.version);
@@ -46,9 +52,10 @@ export function applyMessage(queryClient: QueryClient, message: WSMessage, conne
       return applyAgentSettingsChanged(queryClient);
     case "agent_tokens.changed":
       return applyAgentTokensChanged(queryClient);
+    case "devices.changed":
+      return applyDevicesChanged(queryClient);
     case "session.ended":
-      connection.stop();
-      return endSession(queryClient);
+      return handleSessionEnded(queryClient, connection);
     default:
       return assertNever(message);
   }

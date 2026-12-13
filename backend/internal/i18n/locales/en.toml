@@ -1106,6 +1106,14 @@ other = "Sign in"
 description = "House screen: a member who did not create the household tried to manage members or invites, which only the household's creator (the owner) may do. Normally the screen does not offer it."
 other = "Only the person who created the household can do that."
 
+["error.device_not_found.missing"]
+description = "Account screen, Devices list: the device being removed is not in the list any more, for example it was removed a moment ago."
+other = "That device isn't in your list anymore."
+
+["error.current_device.this"]
+description = "Account screen, Devices list: the member tried to remove the device they are using. Normally the screen does not offer it; signing out is the way."
+other = "That's the device you're using. Sign out instead."
+
 ["error.member_not_found.missing"]
 description = "House screen, Members panel: the member being removed is not in the household any more, for example someone else removed them a moment ago."
 other = "That person isn't in your household anymore."

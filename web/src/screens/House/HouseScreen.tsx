@@ -5,6 +5,7 @@ import { useMe, useSessionEpoch, useSignOut } from "../../session/queries";
 import { LanguageControl } from "../../shell/LanguageControl";
 import { PageHead } from "../../shell/PageHead";
 import { AgentsPanel } from "./AgentsPanel";
+import { DevicesPanel } from "./DevicesPanel";
 import { HouseholdPanel } from "./HouseholdPanel";
 import { TimeFormatPanel } from "./TimeFormatPanel";
 import { Panel } from "./Panel";
@@ -13,7 +14,7 @@ import { RoomsPanel } from "./RoomsPanel";
 import styles from "./HouseScreen.module.css";
 
 /**
- * House. Its panels come in the owner's order: Rooms, Members, Household, Language, Time format, Agents. It ends with who is signed in and
+ * House. Its panels come in the owner's order: Rooms, Members, Household, Language, Time format, Agents, Devices. It ends with who is signed in and
  * Sign out, which is how the phone signs out (the rail has the key on the computer).
  */
 export function HouseScreen() {
@@ -35,6 +36,7 @@ export function HouseScreen() {
         </Panel>
         {member ? <TimeFormatPanel key={member.id} member={member} /> : null}
         {member ? <AgentsPanel key={`${member.id}:${epoch}`} /> : null}
+        {member ? <DevicesPanel key={`devices:${member.id}:${epoch}`} /> : null}
       </div>
       {member ? (
         <div className={styles.foot}>

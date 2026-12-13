@@ -923,5 +923,45 @@
     "keepKey": "Garder {{zone}}",
     "changed": "Fuseau horaire changé pour {{zone}}.",
     "noteFailed": "Impossible d'enregistrer. Réessaie dans un instant."
+  },
+  "devices": {
+    "title": "Appareils",
+    "loading": "Chargement de tes appareils…",
+    "loadFailed": "Impossible de charger tes appareils.",
+    "retry": "Réessayer",
+    "thisDevice": "Cet appareil",
+    "signedIn": "Connecté",
+    "notSignedIn": "Non connecté",
+    "lastUsed": "Dernière utilisation\u00a0:\u00a0{{date}}",
+    "ninety": "Un appareil que tu n'utilises pas pendant 90 jours disparaît tout seul de cette liste.",
+    "browser": {
+      "firefox": "Firefox",
+      "chrome": "Chrome",
+      "safari": "Safari",
+      "edge": "Edge"
+    },
+    "system": {
+      "windows": "Windows",
+      "mac": "Mac",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iOS"
+    },
+    "name": {
+      "unknown": "Un navigateur",
+      "browserOnly": "{{browser}}",
+      "systemOnly": "Un navigateur sur {{system}}",
+      "both": "{{browser}} sur {{system}}"
+    },
+    "removeKey": "Retirer",
+    "removeName": "Retirer {{name}}, dernière utilisation : {{date}}",
+    "removeBar": "Retirer l'appareil",
+    "removeTitle": "Retirer {{name}} ?",
+    "removeWhen": "Dernière utilisation\u00a0:\u00a0{{date}}.",
+    "removeText": "Cet appareil est déconnecté et n'est plus reconnu. Si tu t'y connectes de nouveau, ça se passera comme sur un nouvel appareil.",
+    "keepKey": "Le garder",
+    "removeConfirmKey": "Retirer l'appareil",
+    "removedSaid": "Appareil retiré : {{name}}.",
+    "noteFailed": "Ça n'a pas marché. Réessaie dans un instant."
   }
 }

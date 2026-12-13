@@ -81,6 +81,7 @@ Decided on 2026-12-06 (the owner's choices are marked; the rest are the orchestr
   | `household.changed` | The whole household | The owner changed the household's time zone (see [[scheduling#The owner changes the time zone]]) | Nothing. A signal: the browser reads `GET /api/v1/me` again for the household's zone. A `tasks.changed` always follows, so Now, Upcoming and All tasks read their lists again. |
   | `agent_settings.changed` | The whole household | The owner changed the household's limits for agents (see [[product#Agent access]]) | Nothing. A signal: the browser reads `GET /api/v1/agent-settings` again. |
   | `agent_tokens.changed` | One member | The member created or revoked a token | Nothing, and never the token. A signal: the member's browser reads `GET /api/v1/agent-tokens` again. |
+  | `devices.changed` | One member | A device of the member was added, renewed by a sign-in, removed or forgotten ([[tenancy#Remembered devices]]) | Nothing. A signal: the member's browser reads `GET /api/v1/devices` again. |
   | `session.ended` | One session on sign-out, the affected connection on a timed check, or every session of a removed member | The session ends | Nothing. The server then closes the affected connections. |
 
 - **The sender gets the message too.** An event goes to every matching connection, the one that caused it included: the same member may have other windows, and applying a message twice changes nothing.
@@ -102,6 +103,8 @@ Before committing a member removal, the hub pauses new activations and ordinary 
 If the database does not confirm the commit, a separate check has up to two seconds to take the same household tasks lock and read the member's current state. Delivery stays paused until that check resolves. If the outcome remains unknown, the hub discards queued messages and closes the affected active and pending sockets before resuming delivery. Their browsers reconnect and recheck sign-in.
 
 An open connection rechecks its session through the identity transactor every `live.session-check-interval` (default 1m). The timed check and pings leave the expiry unchanged. An open Now screen's [[product#When a day ends|day-change read]] is an authenticated request and can renew its session. A window with no renewing requests or reconnects can reach expiry after 30 days. On detecting expiry or sign-out handled elsewhere, the server sends `session.ended` and closes the connection. This is the current gap in the [[product#Live updates|open-window sign-in rule]].
+
+A window that receives `session.ended` does not leave at once, unless it is the window where "Sign out" was pressed. It first asks the server who the browser is signed in as (`GET /api/v1/me`, never answered from a cache, one check at a time). Signing in again on a [[tenancy#Remembered devices|remembered device]] replaces that device's earlier session, so another tab of the same browser is told its session ended while the browser already holds the new one. If the answer is the same member, the window stays, reconnects at once and is brought up to date by the new connection's `hello`, as after any reconnect. If the answer is signed out or another member, it goes to sign-in as before. If the check gets no answer, or none within 10 seconds, the window is left as it is and the reconnect's own check decides.
 
 ## Shared cache and channel
 

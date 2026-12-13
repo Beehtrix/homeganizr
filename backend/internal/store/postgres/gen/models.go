@@ -42,6 +42,24 @@ type Credential struct {
 	RetiredAt    *time.Time
 }
 
+type Device struct {
+	ID            uuid.UUID
+	HouseholdID   uuid.UUID
+	MemberID      uuid.UUID
+	MarkerHash    []byte
+	Browser       string
+	System        string
+	CreatedAt     time.Time
+	LastUsedAt    time.Time
+	Failures      int32
+	Level         int32
+	BlockedUntil  *time.Time
+	LastFailureAt *time.Time
+	CountingSince *time.Time
+	RemovedAt     *time.Time
+	RemovedBy     *uuid.UUID
+}
+
 type Household struct {
 	ID                   uuid.UUID
 	TimeZone             string
@@ -140,6 +158,7 @@ type Session struct {
 	CreatedAt   time.Time
 	LastUsedAt  time.Time
 	ExpiresAt   time.Time
+	DeviceID    *uuid.UUID
 }
 
 type SignInThrottle struct {

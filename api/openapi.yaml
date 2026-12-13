@@ -1430,6 +1430,78 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/devices:
+    get:
+      operationId: listDevices
+      summary: List the member's devices
+      description: >-
+        Returns the signed-in member's own devices: the browsers that have
+        signed in for them and are remembered: every one that is current, which is
+        10 or fewer except for a short while after an upgrade, until the
+        member's next sign-in. This device comes first, then the others, the
+        most recently used first. Nobody sees
+        another member's devices, the owner included. A device is described by
+        a browser family and a system family, never by anything else about it,
+        and nothing here says how many wrong tries it saw or whether it is
+        waiting.
+      tags: [session]
+      x-mcp: false
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The member's devices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Devices"
+        "401":
+          $ref: "#/components/responses/NotSignedIn"
+  /api/v1/devices/{deviceId}:
+    parameters:
+      - $ref: "#/components/parameters/DeviceId"
+    delete:
+      operationId: removeDevice
+      summary: Remove a device
+      description: >-
+        Forgets one of the signed-in member's devices other than the one making
+        the request: its session ends at once (its open windows receive
+        session.ended) and it is no longer remembered, so signing in there
+        again works as on a new device. Every connection of the member
+        receives a devices.changed message. Limited per member.
+      tags: [session]
+      x-mcp: false
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: The device is removed.
+        "400":
+          description: The request does not match the contract (code invalid_request).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/NotSignedIn"
+        "404":
+          description: >-
+            The member has no such device (code device_not_found). A device of
+            another member, or of another household, gets the same answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >-
+            The device is the one making the request (code current_device): a
+            member leaves it by signing out.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/now:
     get:
       operationId: getNow
@@ -2090,6 +2162,14 @@ components:
       schema:
         type: string
         format: uuid
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      description: The id of one of the member's devices, as listDevices gives it.
+      schema:
+        type: string
+        format: uuid
   headers:
     SessionCookie:
       description: >-
@@ -2097,6 +2177,18 @@ components:
         homeganizr_session when the Secure attribute is turned off for
         plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no
         Domain.
+        An answer that starts a session (signIn, confirmHousehold,
+        acceptInvite, resetPassword) also sets a second cookie, the devices
+        cookie (__Host-homeganizr_devices; homeganizr_devices without Secure
+        in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90
+        days, holding up to five markers of remembered devices. A new or
+        rotated marker is written only by an answer that succeeds, and the
+        cookie is read only by those same operations. A refused request
+        writes no marker and clears none; the only Set-Cookie for the devices
+        cookie it can carry is the renewal of a session it also presented
+        (about once an hour of use), which sends back the same value, with
+        its 90 days counted from then, so that the browser never forgets a
+        device the server still remembers.
       schema:
         type: string
     RetryAfter:
@@ -2330,6 +2422,7 @@ components:
         - $ref: "#/components/schemas/WSHouseholdChanged"
         - $ref: "#/components/schemas/WSAgentSettingsChanged"
         - $ref: "#/components/schemas/WSAgentTokensChanged"
+        - $ref: "#/components/schemas/WSDevicesChanged"
       discriminator:
         propertyName: type
         mapping:
@@ -2343,6 +2436,7 @@ components:
           household.changed: "#/components/schemas/WSHouseholdChanged"
           agent_settings.changed: "#/components/schemas/WSAgentSettingsChanged"
           agent_tokens.changed: "#/components/schemas/WSAgentTokensChanged"
+          devices.changed: "#/components/schemas/WSDevicesChanged"
     WSHello:
       type: object
       description: >-
@@ -2478,6 +2572,19 @@ components:
         type:
           type: string
           enum: [agent_tokens.changed]
+    WSDevicesChanged:
+      type: object
+      description: >-
+        Sent to every connection of one member when their devices changed (one
+        signed in, signed out, was removed or was forgotten), the one that
+        caused it included. A signal only, carrying nothing: the browser reads
+        them again with listDevices.
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [devices.changed]
     Schedule:
       description: >-
         When a task happens. Exactly one kind: once, repeating a set time after
@@ -3809,6 +3916,52 @@ components:
       maxItems: 100
       items:
         $ref: "#/components/schemas/AgentToken"
+    BrowserFamily:
+      type: string
+      description: >-
+        The family of browser a device runs, worked out by the server from the
+        browser's own description and kept as one of these words ("other" when
+        it cannot tell, or for a device that was already signed in when
+        devices were introduced). The app writes the words.
+      enum: [firefox, chrome, safari, edge, other]
+    SystemFamily:
+      type: string
+      description: >-
+        The family of system a device runs, as for BrowserFamily.
+      enum: [windows, mac, linux, android, ios, other]
+    Device:
+      type: object
+      description: >-
+        A device remembered for the signed-in member. Nothing about wrong
+        tries, counts or waits is here, nor any network address.
+      required: [id, browser, system, current, signed_in, last_used_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        browser:
+          $ref: "#/components/schemas/BrowserFamily"
+        system:
+          $ref: "#/components/schemas/SystemFamily"
+        current:
+          type: boolean
+          description: Whether this is the device making the request.
+        signed_in:
+          type: boolean
+          description: Whether the device has a session that is still on.
+        last_used_at:
+          type: string
+          format: date-time
+          description: >-
+            When the device was last used (signed in, or used while signed
+            in), to within about an hour.
+    Devices:
+      type: array
+      description: >-
+        The member's devices: this one first, then the others, the most
+        recently used first. Normally at most 10 (see listDevices).
+      items:
+        $ref: "#/components/schemas/Device"
     CreateAgentTokenRequest:
       type: object
       additionalProperties: false
