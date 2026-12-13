@@ -81,6 +81,7 @@ Decided on 2026-12-06 (the owner's choices are marked; the rest are the orchestr
   | `household.changed` | The whole household | The owner changed the household's time zone (see [[scheduling#The owner changes the time zone]]) | Nothing. A signal: the browser reads `GET /api/v1/me` again for the household's zone. A `tasks.changed` always follows, so Now, Upcoming and All tasks read their lists again. |
   | `agent_settings.changed` | The whole household | The owner changed the household's limits for agents (see [[product#Agent access]]) | Nothing. A signal: the browser reads `GET /api/v1/agent-settings` again. |
   | `agent_tokens.changed` | One member | The member created or revoked a token | Nothing, and never the token. A signal: the member's browser reads `GET /api/v1/agent-tokens` again. |
+  | `devices.changed` | One member | A device of the member was added, renewed by a sign-in, removed or forgotten ([[tenancy#Remembered devices]]) | Nothing. A signal: the member's browser reads `GET /api/v1/devices` again. |
   | `session.ended` | One session on sign-out, the affected connection on a timed check, or every session of a removed member | The session ends | Nothing. The server then closes the affected connections. |
 
 - **The sender gets the message too.** An event goes to every matching connection, the one that caused it included: the same member may have other windows, and applying a message twice changes nothing.
