@@ -75,8 +75,13 @@ export const LOCK_FILE_NAMES = ["package-lock.json", "npm-shrinkwrap.json", "yar
 export const isLockFile = (p) => LOCK_FILE_NAMES.includes(p.slice(p.lastIndexOf("/") + 1));
 // Generated files, as AGENTS.md says: `*_gen.go` and any file under a directory named `gen`.
 export const isGeneratedFile = (p) => /_gen\.go$/.test(p) || /(^|\/)gen\//.test(p);
-// Lock files and generated files do not count for the size and are not read for numbers.
-export const isCountedFile = (p) => !isLockFile(p) && !isGeneratedFile(p);
+// A renamed file counts under its old path and under its new path, as .github/scripts/docs-only.sh does for the ci gate.
+export const pathsOf = (f) => [f?.filename, f?.previous_filename].filter((x) => typeof x === "string");
+// Lock files and generated files do not count for the size and are not read for numbers. A file is skipped by name only when
+// each of its paths, old and new, is a lock file or a generated file: a file that is renamed into a `gen/` folder, or renamed
+// to a lock file name, is read like any other file.
+export const isSkippedByName = (f) => pathsOf(f).length > 0 && pathsOf(f).every((p) => isLockFile(p) || isGeneratedFile(p));
+export const isCountedChange = (f) => !isSkippedByName(f);
 
 // The blob of an empty file. GitHub gives a new empty file and a new binary file the same numbers (no lines, no patch); the
 // blob id tells them apart.
@@ -91,12 +96,24 @@ export const EMPTY_BLOB_SHA = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 // A renamed file without a patch is `nothing` only when the content is proven the same: f.previous_sha is the blob id that
 // gather.mjs read for the old path at the base commit of the pull request, and it must equal f.sha, the blob id of the new
 // file. A rename that also changed the file into a binary file has a new blob id and is not_read.
+// The `+` lines and the `-` lines of a patch must equal `additions` and `deletions`. If GitHub cut a patch short, they differ,
+// and the lines after the cut were not read.
+export function patchMatchesCounts(f) {
+  if (!Number.isInteger(f.additions) || !Number.isInteger(f.deletions)) return false;
+  let plus = 0;
+  let minus = 0;
+  for (const line of f.patch.split("\n")) {
+    if (line.startsWith("@@")) continue;
+    if (line.startsWith("+")) plus += 1;
+    else if (line.startsWith("-")) minus += 1;
+  }
+  return plus === f.additions && minus === f.deletions;
+}
 export function classifyFile(f) {
   if (!f || typeof f !== "object" || typeof f.filename !== "string") return "not_read";
-  if (isLockFile(f.filename)) return "lock";
-  if (isGeneratedFile(f.filename)) return "generated";
+  if (isSkippedByName(f)) return isLockFile(f.filename) ? "lock" : "generated";
   if (f.status === "removed") return "nothing";
-  if (typeof f.patch === "string" && f.patch.length > 0) return "read";
+  if (typeof f.patch === "string" && f.patch.length > 0) return patchMatchesCounts(f) ? "read" : "not_read";
   if (f.status === "renamed" && f.changes === 0 && isSha(f.sha) && isSha(f.previous_sha) && f.previous_sha === f.sha) return "nothing";
   if (f.status === "added" && f.changes === 0 && f.sha === EMPTY_BLOB_SHA) return "nothing";
   return "not_read";
@@ -155,11 +172,13 @@ export function checkAgentStatement(body) {
 }
 
 // ---- Check 3: issue and pull request numbers in added lines ----
-// The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, and the URL of an issue, a pull request or a
+// The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, `repo#123`, and the URL of an issue, a pull request or a
 // discussion. The `repo` pattern starts at a slash and reads one run of name characters, so it is linear in the line.
 const NUMBER_PATTERNS = [
   ["hash", /(^|[^\w&/#-])#\d{1,7}\b/],
-  ["repo", /\/[\w.-]+#\d{1,7}\b/],
+  // A name joined to a number by `#`, with or without an owner (`repo#12`, `owner/repo#12`). The lookbehind makes the match
+  // start at the start of a run of name characters, so each run is read once: linear in the line.
+  ["repo", /(?<![\w.-])[\w.-]*\w#\d{1,7}\b/],
   ["gh", /\bGH-\d+\b/i],
   ["url", /\/(?:issues|pull|discussions)\/\d+\b/i],
 ];
@@ -169,7 +188,8 @@ export const NUMBER_KINDS = NUMBER_PATTERNS.map(([kind]) => kind);
 // value of a property or an attribute (`color: "#000"`, `fill="#fff"`). A comment or a sentence keeps the strict check.
 // Every pattern here reads forward and has no nested quantifier and no two adjacent quantifiers over the same characters, so
 // each runs in time linear in the line. The colour rule also runs under the limits above.
-const HEX = "#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\\b";
+// A hex colour is skipped by its shape: 3, 4, 6 or 8 hex digits, and then a character that cannot continue a word.
+const HEX = "#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])";
 const HEX_G = new RegExp(HEX, "gi");
 const STYLE_FILE_RE = /\.(css|scss)$/i;
 const QUOTED_COLOUR_FILE_RE = /\.(css|scss|svg|ts|tsx|html)$/i;
@@ -201,7 +221,8 @@ export function isContinuationLine(text) {
 }
 // Quoted: the value of a colour property or attribute (`color: "#000"`, `fill="#fff"`, `"background-color": "#000"`).
 // The key is read forward from the start of a word and tested in code, so there is no pattern that scans back over a key.
-const COLOUR_KEY_RE = /colou?r|fill|stroke|background|bg|border|shadow|outline|accent|caret|tint|gradient/i;
+// A key names a colour when it ends in a colour word (`borderColor`, `bg`, `box-shadow`); `outlineIssue` does not.
+const COLOUR_KEY_RE = /(?:colou?r|fill|stroke|background|bg|border|shadow|outline|accent|caret|tint|gradient)$/i;
 const QUOTED_VALUE_RE = new RegExp(`(?<![\\w-])([\\w-]+)(["']?\\s*[:=]\\s*["'])(${HEX})(?=["'])`, "gi");
 // A string in a list of strings (`["#111", "#222"]`) and a Tailwind arbitrary value (`bg-[#111]`).
 const LISTED_HEX_RE = new RegExp(`(?<=[\\[,]\\s*["'])${HEX}(?=["']\\s*[,\\]])`, "gi");
@@ -215,7 +236,8 @@ export function withoutColours(filename, text, budget = null, maxLine = MAX_SCAN
   }
   let out = text;
   if (STYLE_FILE_RE.test(filename)) {
-    out = out.replace(DECLARATION_RE, (m, value) => m.slice(0, m.length - value.length) + value.replace(HEX_G, ""));
+    // A value with a quote or a url( holds text, not only colours: it keeps the strict check (`content: "see #123"`).
+    out = out.replace(DECLARATION_RE, (m, value) => (/["'`]|url\(/i.test(value) ? m : m.slice(0, m.length - value.length) + value.replace(HEX_G, "")));
     if (isContinuationLine(text)) out = out.replace(CONTINUED_HEX_RE, "");
   }
   if (QUOTED_COLOUR_FILE_RE.test(filename)) {
@@ -321,9 +343,12 @@ export function checkProtected(files, issueText) {
 // ---- Check 5: a test file ----
 export const isTestPath = (p) => /_test\.go$/.test(p) || /\.test\.tsx?$/.test(p) || /\.spec\.ts$/.test(p) || p.startsWith("web/e2e/");
 export const isDocPath = (p) => p.startsWith("docs/") || p.endsWith(".md");
+// Only documents changed when each path of each file, old and new name, is a document path (a code file renamed into docs/ is
+// not a document). A test file counts when a file that is not removed has a test name now: a test file that is only removed
+// or renamed to a name that is not a test name is not "a test file changed".
 export function checkTests(files) {
   const current = files.filter((f) => f.status !== "removed").map((f) => f.filename);
-  if (files.length > 0 && files.every((f) => isDocPath(f.filename))) return { state: "exempt" };
+  if (files.length > 0 && files.every((f) => pathsOf(f).every(isDocPath))) return { state: "exempt" };
   return { state: current.some(isTestPath) ? "pass" : "fail" };
 }
 
@@ -339,7 +364,7 @@ export function waitingRule(openPulls, number) {
 
 // ---- Size and hourly limits ----
 export function checkSize(files, changedFiles) {
-  const counted = files.filter((f) => isCountedFile(f.filename));
+  const counted = files.filter(isCountedChange);
   let lines = 0;
   let chars = 0;
   for (const f of counted) {
@@ -383,6 +408,13 @@ export function validateFacts(raw) {
   }
   if (!isRepo(f.repo) || !isSha(f.headSha) || !isLogin(f.author)) throw new Error("facts: identity");
   for (const k of ["dryRun", "askModelAnyway", "modelAsked"]) if (typeof f[k] !== "boolean") throw new Error(`facts: ${k}`);
+  if (f.limited !== undefined) {
+    // The run counts were over a limit, so nothing else was read: only the identity and the counts.
+    const r = f.rate;
+    if (f.limited !== true || f.modelAsked !== false) throw new Error("facts: limited");
+    if (!r || !isInt(r.authorRuns) || !isInt(r.repoRuns) || r.over !== true) throw new Error("facts: rate");
+    return { version: 1, number: f.number, repo: f.repo, headSha: f.headSha, author: f.author, dryRun: f.dryRun, askModelAnyway: f.askModelAnyway, modelAsked: false, limited: true, rate: { authorRuns: r.authorRuns, repoRuns: r.repoRuns, over: true } };
+  }
   const s = f.size, r = f.rate, w = f.waiting, x = f.fixes, a = f.agent, n = f.numbers, p = f.protected, t = f.tests;
   if (!s || !isInt(s.lines) || !isInt(s.files) || !isInt(s.chars) || typeof s.tooLarge !== "boolean" || typeof s.unread !== "boolean") throw new Error("facts: size");
   if (!r || !isInt(r.authorRuns) || !isInt(r.repoRuns) || typeof r.over !== "boolean") throw new Error("facts: rate");

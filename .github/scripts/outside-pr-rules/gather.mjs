@@ -10,9 +10,14 @@ import { analyze } from "./analyze.mjs";
 import { makeApi } from "./github.mjs";
 import {
   BASE_BRANCH,
+  MAX_CHANGED_FILES,
   MAX_COMMITS_READ,
   MAX_LISTED_FILES,
   WORKFLOW_FILE,
+  checkRate,
+  checkSize,
+  isSkippedByName,
+  validateFacts,
   isSha,
   countRealRuns,
   isFork,
@@ -28,11 +33,15 @@ const BLOB_READS_AT_ONCE = 10;
 
 // The blob id of `path` in the base repository at the base commit of the pull request, or null when it cannot be read or the
 // answer has an unexpected shape. Only the base repository is read, never the fork.
+// A path with an empty segment, a `.` segment or a `..` segment is refused: a URL parser would resolve it to another endpoint.
+// The object media type makes the answer the same for a file over 1 MB (the plain answer fails for it): one call, only the
+// `sha` is used.
+const isPlainPath = (p) => typeof p === "string" && p !== "" && p.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
 async function baseBlobSha(api, base, baseSha, path) {
-  if (!isSha(baseSha) || typeof path !== "string" || path === "") return null;
+  if (!isSha(baseSha) || !isPlainPath(path)) return null;
   try {
     const encoded = path.split("/").map(encodeURIComponent).join("/");
-    const answer = await api.get(`${base}/contents/${encoded}?ref=${baseSha}`);
+    const answer = await api.get(`${base}/contents/${encoded}?ref=${baseSha}`, { accept: "application/vnd.github.object+json" });
     if (!answer || Array.isArray(answer) || answer.type !== "file" || !isSha(answer.sha)) return null;
     return answer.sha;
   } catch {
@@ -42,10 +51,16 @@ async function baseBlobSha(api, base, baseSha, path) {
 
 // Returns copies of the files. `previous_sha` is set only here, never taken from the API answer: the blob id of the old path
 // of each renamed file that has no patch, so that classifyFile can tell a rename of the same content from a rename that also
-// changed the content (for example into a binary file). At most MAX_LISTED_FILES files exist, so at most that many reads.
-export async function withPreviousBlobs(api, base, baseSha, files) {
+// changed the content (for example into a binary file). A read costs one API call, so a read is made only when it can change
+// the result: none when the pull request is over the size limit (it is red as too large whatever the reads say), none for a file
+// that is skipped by name, and at most MAX_CHANGED_FILES in all. A file that is not read stays `not_read`.
+// changedFiles: the count that the API gives for the pull request.
+export async function withPreviousBlobs(api, base, baseSha, files, changedFiles = files.length) {
   const out = files.map((f) => ({ ...f, previous_sha: null }));
-  const need = out.filter((f) => f && f.status === "renamed" && f.changes === 0 && !(typeof f.patch === "string" && f.patch.length > 0) && typeof f.previous_filename === "string");
+  if (checkSize(out, changedFiles).tooLarge) return out;
+  const need = out
+    .filter((f) => f && f.status === "renamed" && f.changes === 0 && !(typeof f.patch === "string" && f.patch.length > 0) && typeof f.previous_filename === "string" && !isSkippedByName(f))
+    .slice(0, MAX_CHANGED_FILES);
   for (let i = 0; i < need.length; i += BLOB_READS_AT_ONCE) {
     await Promise.all(need.slice(i, i + BLOB_READS_AT_ONCE).map(async (f) => (f.previous_sha = await baseBlobSha(api, base, baseSha, f.previous_filename))));
   }
@@ -66,10 +81,22 @@ export async function readPullRequest(api, repo, number, mode) {
   if (!isLogin(author)) throw new Error("author login has an unexpected shape");
 
   const headSha = pr.head.sha;
+
+  // The two run counts come first. An account that is over the hourly limit, or a repository that is, stops here: nothing else is
+  // read, so editing a description again and again does not use up the API allowance of the repository.
+  const since = encodeURIComponent(`>=${new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
+  const runsPath = `${base}/actions/workflows/${WORKFLOW_FILE}/runs?created=${since}&per_page=100`;
+  const [authorRuns, repoRuns] = await Promise.all([
+    api.get(`${runsPath}&actor=${encodeURIComponent(author)}`),
+    api.get(runsPath),
+  ]);
+  const runs = { author: countRealRuns(authorRuns), repo: countRealRuns(repoRuns) };
+  if (checkRate(runs.author, runs.repo).over) return { pr, stop: null, limited: { author, headSha, runs } };
+
   const listed = pr.changed_files <= MAX_LISTED_FILES ? await api.paginate(`${base}/pulls/${number}/files`, { maxPages: 3 }) : [];
   // "Passed" is only for what was read: a list that is shorter than the API says it should be is an error ("could not check").
   if (pr.changed_files <= MAX_LISTED_FILES && listed.length < pr.changed_files) throw new Error("the list of changed files is not complete");
-  const files = await withPreviousBlobs(api, base, pr.base?.sha, listed.slice(0, MAX_LISTED_FILES));
+  const files = await withPreviousBlobs(api, base, pr.base?.sha, listed.slice(0, MAX_LISTED_FILES), pr.changed_files);
   const commits = await api.paginate(`${base}/pulls/${number}/commits`, { maxPages: 1 }).then((c) => c.slice(0, MAX_COMMITS_READ));
 
   const parsed = parseFixesLine(pr.body);
@@ -84,13 +111,6 @@ export async function readPullRequest(api, repo, number, mode) {
   const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
   if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
   const openPulls = allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
-
-  const since = encodeURIComponent(`>=${new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
-  const runsPath = `${base}/actions/workflows/${WORKFLOW_FILE}/runs?created=${since}&per_page=100`;
-  const [authorRuns, repoRuns] = await Promise.all([
-    api.get(`${runsPath}&actor=${encodeURIComponent(author)}`),
-    api.get(runsPath),
-  ]);
 
   // The head must not have moved while we read: else the pieces would come from two different commits.
   const again = await api.get(`${base}/pulls/${number}`);
@@ -107,9 +127,17 @@ export async function readPullRequest(api, repo, number, mode) {
       commits,
       issue,
       openPulls,
-      runs: { author: countRealRuns(authorRuns), repo: countRealRuns(repoRuns) },
+      runs,
     },
   };
+}
+
+// The facts of a run that stopped after the two run counts: who, which commit, and the counts. Nothing else was read.
+export function limitedFacts(repo, number, mode, { author, headSha, runs }) {
+  return validateFacts({
+    version: 1, number, repo, headSha, author, dryRun: mode.dryRun, askModelAnyway: mode.askAnyway, modelAsked: false,
+    limited: true, rate: { authorRuns: runs.author, repoRuns: runs.repo, over: true },
+  });
 }
 
 async function main() {
@@ -127,6 +155,8 @@ async function main() {
   let prompt = null;
   if (read.stop) {
     facts = { version: 1, stop: read.stop, number };
+  } else if (read.limited) {
+    facts = limitedFacts(repo, number, mode, read.limited);
   } else {
     ({ facts, prompt } = analyze(read.input, crypto.randomBytes(16).toString("hex")));
   }

@@ -364,7 +364,7 @@ test("comment: a pull request of more than 300 files is too large; no file check
   const out = renderComment(unread, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
   assert.match(out.body, /too large for the automated check/);
-  assert.doesNotMatch(out.body, /found no changed path|found no reference|found a changed path|Please add a test|every changed path/);
+  assert.doesNotMatch(out.body, /found no changed path|looked for a hash-sign number|found a changed path|Please add a test|every changed path/);
   assert.match(out.body, /\*\*Not checked:\*\* This pull request is too large for the automated check/);
   assert.doesNotMatch(out.body, /found nothing to change/);
   // the rules about the description are still checked
@@ -562,16 +562,19 @@ test("comment: the walk would catch a bare number (the helper fails on one)", ()
 // ---- "Passed" only for what was read ----
 test("comment: the number check says what it did not read, and is not Passed for lines nobody read", () => {
   const clean = renderComment(baseFacts(), okModel(), REPO).body;
-  const line = clean.split("\n").find((l) => l.startsWith("- **Passed:** The script found no reference"));
+  const line = clean.split("\n").find((l) => l.startsWith("- **Passed:** The script looked for"));
   assert.ok(line);
-  assert.match(line, /in the added lines of the `1` file that it read\./);
+  assert.match(line, /in the added lines of the `1` file that it read, and found none\./);
+  // the line names the forms that were looked for, and what was not counted
+  assert.match(line, /looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign/);
+  assert.match(line, /It did not count a hex colour \(such as a color in a style value, a list of colors, or a value after a color name\)\./);
   const skipped = renderComment(baseFacts({ numbers: { total: 0, unread: 0, read: 3, lock: 2, generated: 1, nothing: 0, hits: [] } }), okModel(), REPO).body;
   for (const name of LOCK_FILE_NAMES) assert.ok(skipped.includes(name), name);
   assert.match(skipped, /It skipped by name: `2` lock files .* and `1` generated file/);
   // files with added lines and no diff: not checked, no Passed line, never green
   const unread = renderComment(baseFacts({ numbers: { total: 0, unread: 2, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] } }), okModel(), REPO);
   assert.equal(unread.result, "red");
-  assert.doesNotMatch(unread.body, /found no reference/);
+  assert.doesNotMatch(unread.body, /looked for a hash-sign number/);
   assert.match(unread.body, /- \*\*Not checked:\*\* This pull request has `2` files that the automated check cannot read, for example an image\./);
   assert.doesNotMatch(unread.body, /too large/, "an unreadable file is not a size problem");
   // a number that was found is still a "Please change", next to the "Not checked"
@@ -588,7 +591,8 @@ const ALLOWED_PASS_SENTENCES = [
   "The script read the last line of the description as `X` and found that issue open in this repository.",
   "The script found words about an AI agent in the description.",
   "It did not check what they say.",
-  "The script found no reference to an issue, a pull request or a discussion (...) in the added lines of the `X` file(s) that it read.",
+  "The script looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign (...), and a link to an issue, a pull request or a discussion, in the added lines of the `X` file(s) that it read, and found none.",
+  "It did not count a hex colour (...).",
   "It skipped by name: `X` lock file(s) (...) and `X` generated file(s) (...).",
   "It skipped by name: `X` lock file(s) (...).",
   "It skipped by name: `X` generated file(s) (...).",
@@ -630,7 +634,7 @@ test("comment: each Passed text is on the list of allowed texts, and each names 
   for (const s of seen) assert.ok(ALLOWED_PASS_SENTENCES.includes(s), `a Passed text that is not on the list: ${s}`);
   for (const s of ALLOWED_PASS_SENTENCES) {
     assert.ok(/\bThe script\b|^It (did not|skipped|had)\b/.test(s), `a Passed text must name the actor: ${s}`);
-    assert.ok(/\b(read|found|counted|skipped|had nothing|did not check)\b/.test(s), `a Passed text must name an action of the script: ${s}`);
+    assert.ok(/\b(read|found|counted|skipped|had nothing|did not check|did not count)\b/.test(s), `a Passed text must name an action of the script: ${s}`);
   }
   // the states above reach every text of the list, so that the list does not keep a text that no state prints
   for (const s of ALLOWED_PASS_SENTENCES) assert.ok(seen.has(s), `no state prints this Passed text: ${s}`);

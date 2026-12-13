@@ -8,14 +8,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { extractStructuredOutput } from "./extract.mjs";
-import { readPullRequest, withPreviousBlobs } from "./gather.mjs";
+import { limitedFacts, readPullRequest, withPreviousBlobs } from "./gather.mjs";
 import { makeApi } from "./github.mjs";
 import { isGreen } from "./finish.mjs";
 import { checkBody, isOurComment, post } from "./post.mjs";
 import { evaluate } from "./render.mjs";
 import { analyze } from "./analyze.mjs";
 import { renderComment } from "./comment.mjs";
-import { MARKER_RE, validateFacts } from "./rules.mjs";
+import { MARKER_RE, MAX_CHANGED_FILES, MAX_RUNS_PER_AUTHOR_PER_HOUR, MAX_RUNS_PER_REPO_PER_HOUR, classifyFile, validateFacts } from "./rules.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = "Home/repo";
@@ -531,26 +531,135 @@ test("gather: a renamed file without a patch is read only when the old blob id a
   }
 });
 
-test("gather: the old blob ids are read only for renamed files without a patch, and never more than the file limit", async () => {
+test("gather: the old blob ids are read only when they can change the result, and never more than the file limit", async () => {
   const BASE_SHA = "c".repeat(40);
   const asked = [];
   const api = { get: async (p) => (asked.push(p), { type: "file", sha: "b".repeat(40) }) };
-  const files = [
-    { filename: "a.md", status: "modified", changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
-    { filename: "b.md", previous_filename: "old-b.md", status: "renamed", changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
+  const pure = (i, extra = {}) => ({ filename: `r${i}.md`, previous_filename: `o${i}.md`, status: "renamed", changes: 0, sha: "b".repeat(40), ...extra });
+  const others = [
+    { filename: "a.md", status: "modified", additions: 1, deletions: 0, changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
+    { filename: "b.md", previous_filename: "old-b.md", status: "renamed", additions: 1, deletions: 0, changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
     { filename: "c.md", status: "added", changes: 0, sha: "b".repeat(40), previous_sha: "b".repeat(40) },
-    ...Array.from({ length: 300 }, (_, i) => ({ filename: `r${i}.md`, previous_filename: `o${i}.md`, status: "renamed", changes: 0, sha: "b".repeat(40) })),
   ];
-  const out = await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, files);
-  assert.equal(asked.length, 300);
+  // up to the file limit: one read for each pure rename, and for nothing else
+  const some = [...others, ...Array.from({ length: MAX_CHANGED_FILES - 3 }, (_, i) => pure(i))];
+  const out = await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, some, some.length);
+  assert.equal(asked.length, MAX_CHANGED_FILES - 3);
   assert.ok(asked.every((p) => p.endsWith(`?ref=${BASE_SHA}`)));
   assert.equal(out[2].previous_sha, null, "a value that comes with the file is dropped: only gather sets it");
   assert.equal(out[0].previous_sha, null);
+  assert.equal(out[5].previous_sha, "b".repeat(40));
+  // 300 pure renames: the pull request is over the size limit, so no read at all, and every rename stays not read
+  asked.length = 0;
+  const many = Array.from({ length: 300 }, (_, i) => pure(i));
+  const none300 = await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, many, 300);
+  assert.equal(asked.length, 0);
+  assert.ok(none300.every((f) => f.previous_sha === null));
+  // one file over the limit of files: no read either
+  const over = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => pure(i));
+  await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, over, over.length);
+  assert.equal(asked.length, 0);
+  // a pull request over the line limit: no read
+  await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, [pure(1), { filename: "big.md", status: "modified", additions: 900, deletions: 0, changes: 900 }], 2);
+  assert.equal(asked.length, 0);
+  // lock files and generated files are not read (they are skipped by name); a rename into or out of them is read
+  const named = [
+    pure(1, { filename: "web/yarn.lock", previous_filename: "web/old/yarn.lock" }),
+    pure(2, { filename: "web/gen/a.ts", previous_filename: "web/gen/b.ts" }),
+    pure(3, { filename: "web/gen/c.ts", previous_filename: "web/c.ts" }),
+    pure(4, { filename: "web/d.ts", previous_filename: "web/gen/d.ts" }),
+  ];
+  await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, named, 4);
+  assert.deepEqual(asked, [`/repos/${REPO}/contents/web/c.ts?ref=${BASE_SHA}`, `/repos/${REPO}/contents/web/gen/d.ts?ref=${BASE_SHA}`]);
   // no usable base commit: no read at all, and every rename stays not read
   asked.length = 0;
-  const none = await withPreviousBlobs(api, `/repos/${REPO}`, undefined, files.slice(3, 6));
+  const none = await withPreviousBlobs(api, `/repos/${REPO}`, undefined, many.slice(0, 3), 3);
   assert.equal(asked.length, 0);
   assert.deepEqual(none.map((f) => f.previous_sha), [null, null, null]);
+});
+
+test("gather: a path with an empty, a . or a .. segment is not read", async () => {
+  const asked = [];
+  const api = { get: async (p) => (asked.push(p), { type: "file", sha: "b".repeat(40) }) };
+  const rn = (previous_filename) => ({ filename: "docs/x.md", previous_filename, status: "renamed", changes: 0, sha: "b".repeat(40) });
+  const paths = ["../../../user", "docs/../x.md", "./x.md", "docs/./x.md", "docs//x.md", "/x.md", "x.md/", "..", ".", ""];
+  const out = await withPreviousBlobs(api, `/repos/${REPO}`, "c".repeat(40), paths.map(rn), paths.length);
+  assert.equal(asked.length, 0);
+  assert.ok(out.every((f) => f.previous_sha === null));
+  // a name that only contains dots is a name
+  const dots = await withPreviousBlobs(api, `/repos/${REPO}`, "c".repeat(40), [rn("docs/..x"), rn("docs/x.."), rn(".github/a.md")], 3);
+  assert.equal(asked.length, 3);
+  assert.ok(dots.every((f) => f.previous_sha === "b".repeat(40)));
+});
+
+test("gather: the old blob is read with the object media type, so that a file over 1 MB gives its blob id too", async () => {
+  const BASE_SHA = "c".repeat(40);
+  const rn = { filename: "assets/big.bin", previous_filename: "assets/old.bin", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) };
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ path: new URL(url).pathname, accept: init.headers.accept });
+    // the plain media type fails for a file over 1 MB, the object type gives the blob id
+    if (init.headers.accept === "application/vnd.github.object+json") return { status: 200, ok: true, json: async () => ({ type: "file", sha: "b".repeat(40), size: 2000000 }) };
+    return { status: 403, ok: false, json: async () => ({}) };
+  };
+  const out = await withPreviousBlobs(makeApi("tok", fetchImpl), `/repos/${REPO}`, BASE_SHA, [rn], 1);
+  assert.equal(out[0].previous_sha, "b".repeat(40));
+  assert.deepEqual(seen, [{ path: `/repos/${REPO}/contents/assets/old.bin`, accept: "application/vnd.github.object+json" }]);
+  assert.equal(classifyFile(out[0]), "nothing");
+});
+
+// The two run counts come first. A run that is over an hourly limit reads nothing else.
+test("gather: an account or a repository over the hourly limit stops after the run counts, and the comment is the one of the hourly limit", async () => {
+  const issue = { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" };
+  for (const [why, runs] of [
+    ["the account is over", { total_count: MAX_RUNS_PER_AUTHOR_PER_HOUR + 1, workflow_runs: [] }],
+    ["the repository is over", { total_count: MAX_RUNS_PER_REPO_PER_HOUR + 1, workflow_runs: [] }],
+  ]) {
+    const calls = [];
+    const routes = [
+      [/\/pulls\/5$/, 200, prData()],
+      [/\/actions\/workflows\//, 200, runs],
+      [/./, 200, issue],
+    ];
+    const read = await readPullRequest(makeApi("tok", fakeFetch(routes, calls)), REPO, 5, MODE);
+    assert.equal(read.stop, null, why);
+    assert.ok(read.limited, why);
+    assert.equal(read.input, undefined, why);
+    // one read of the pull request and the two run counts: nothing else
+    assert.deepEqual(calls.map((c) => c.path.replace(/^\/repos\/Home\/repo\//, "").replace(/\/runs$/, "")), ["pulls/5", "actions/workflows/outside-pr-rules.yml", "actions/workflows/outside-pr-rules.yml"], why);
+    const f = limitedFacts(REPO, 5, MODE, read.limited);
+    const text = JSON.stringify(f);
+    const out = run({ factsText: text, env: { EVENT_NAME: "workflow_dispatch", INPUT_DRY_RUN: "true", INPUT_ASK_MODEL: "false", HEAD_SHA: "" } });
+    assert.equal(out.result, "red", why);
+    assert.equal(out.post, false, "a dry run posts nothing");
+    const live = run({ factsText: JSON.stringify({ ...f, dryRun: false }) });
+    assert.deepEqual([live.result, live.post], ["red", true], "a real run posts the comment of the hourly limit");
+    assert.match(out.body, /Too many checks ran this hour\. Please wait one hour before your next push or edit\./, why);
+    assert.doesNotMatch(out.body, /Passed|protected|test file|Fixes/, why);
+  }
+  // under the limits: the whole pull request is read as before
+  const calls = [];
+  const routes = [
+    [/\/pulls\/5$/, 200, prData({ changed_files: 0 })],
+    [/\/pulls\/5\/files/, 200, []],
+    [/\/pulls\/5\/commits/, 200, []],
+    [/\/issues\/7$/, 200, issue],
+    [/\/pulls\?state=open/, 200, []],
+    [/\/actions\/workflows\//, 200, { total_count: 1, workflow_runs: [{ status: "completed", conclusion: "success" }] }],
+  ];
+  const full = await readPullRequest(makeApi("tok", fakeFetch(routes, calls)), REPO, 5, MODE);
+  assert.ok(full.input);
+  assert.equal(calls.filter((c) => c.path.includes("/actions/workflows/")).length, 2);
+  assert.equal(calls[1].path.includes("/actions/workflows/"), true, "the run counts are the first reads after the pull request");
+  assert.equal(calls[2].path.includes("/actions/workflows/"), true);
+});
+
+test("gather: the facts of a limited run are strict: only the identity and the counts, over the limit", () => {
+  const good = { version: 1, number: 5, repo: REPO, headSha: SHA, author: "someone", dryRun: true, askModelAnyway: false, modelAsked: false, limited: true, rate: { authorRuns: 11, repoRuns: 3, over: true } };
+  assert.deepEqual(validateFacts({ ...good, extra: 1 }), good);
+  for (const bad of [{ limited: false }, { modelAsked: true }, { rate: { authorRuns: 1, repoRuns: 1, over: false } }, { rate: undefined }, { headSha: "x" }]) {
+    assert.throws(() => validateFacts({ ...good, ...bad }), Error, JSON.stringify(bad));
+  }
 });
 
 // ---- the GitHub client ----

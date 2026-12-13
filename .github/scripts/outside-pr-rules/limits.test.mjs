@@ -6,20 +6,26 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { analyze, buildPrompt } from "./analyze.mjs";
+import { analyze as realAnalyze, buildPrompt } from "./analyze.mjs";
 import {
   LOCK_FILE_NAMES,
   MAX_SCAN_LINE_CHARS,
   MAX_SCAN_TOTAL_CHARS,
   checkProtected,
-  classifyFile,
-  findNumbers,
+  classifyFile as realClassifyFile,
+  findNumbers as realFindNumbers,
   isGeneratedFile,
   isLockFile,
   protectedGroup,
   validateFacts,
   withoutColours,
 } from "./rules.mjs";
+import { withCounts, withCountsAll } from "./testlib.mjs";
+
+// The fixtures give a patch; the counts of the files API are filled in from it unless the fixture sets them.
+const classifyFile = (f) => realClassifyFile(withCounts(f));
+const findNumbers = (files) => realFindNumbers(withCountsAll(files));
+const analyze = (input, nonce) => realAnalyze({ ...input, files: withCountsAll(input.files) }, nonce);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const patchOf = (line) => `@@ -1,1 +1,2 @@\n ctx\n+${line}`;

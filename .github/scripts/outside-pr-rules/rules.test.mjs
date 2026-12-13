@@ -2,7 +2,7 @@
 // The numbers after # in these fixtures are invented: the check under test looks for that pattern.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyze, buildPrompt } from "./analyze.mjs";
+import { analyze as realAnalyze, buildPrompt } from "./analyze.mjs";
 import { renderComment } from "./comment.mjs";
 import {
   LOCK_FILE_NAMES,
@@ -17,11 +17,11 @@ import {
   checkProtected,
   checkRate,
   checkSize,
-  classifyFile,
+  classifyFile as realClassifyFile,
   EMPTY_BLOB_SHA,
   checkTests,
   countRealRuns,
-  findNumbers,
+  findNumbers as realFindNumbers,
   isFork,
   isGeneratedFile,
   isLockFile,
@@ -31,6 +31,12 @@ import {
   validateFacts,
   waitingRule,
 } from "./rules.mjs";
+import { withCounts, withCountsAll } from "./testlib.mjs";
+
+// The fixtures give a patch; the counts of the files API are filled in from it unless the fixture sets them.
+const classifyFile = (f) => realClassifyFile(withCounts(f));
+const findNumbers = (files) => realFindNumbers(withCountsAll(files));
+const analyze = (input, nonce) => realAnalyze({ ...input, files: withCountsAll(input.files) }, nonce);
 
 const REPO = "Home/repo";
 const SHA = "a".repeat(40);
@@ -134,6 +140,7 @@ const GITHUB_REFERENCE_FORMS = [
   ["a GH- number", "See GH-123 for why", "gh"],
   ["a number after owner/repo", "See owner/repo#123 for why", "repo"],
   ["a number after a repository name with dots and hyphens", "(see o.w-n/homeganizr_x#124)", "repo"],
+  ["a number after a repository name without an owner", "A homeganizr#124 mention", "repo"],
   ["the URL of an issue", "https://github.com/owner/repo/issues/123", "url"],
   ["the URL of a pull request", "https://github.com/owner/repo/pull/123", "url"],
   ["the URL of a discussion", "https://github.com/owner/repo/discussions/123", "url"],
@@ -144,7 +151,7 @@ test("numbers: each form of reference that GitHub links in text is found in an a
     assert.deepEqual(r.hits.map((h) => h.kind), [kind], name);
   }
   // not a reference
-  for (const line of ["A page#2 anchor", "a &#64; entity", "a-#3 thing", "owner/repo without a number", "path/#12"]) {
+  for (const line of ["a &#64; entity", "a-#3 thing", "owner/repo without a number", "path/#12"]) {
     assert.equal(findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]).total, 0, line);
   }
 });
@@ -157,7 +164,7 @@ test("numbers: not found in clean lines, removed lines, context, locks and gener
     { filename: "web/x.css", patch: patch("+a { color: #123; }") },
     { filename: "web/x.tsx", patch: patch('+<rect fill="#123456" />') },
     { filename: "img.png" },
-    { filename: "a.md", patch: patch("+A page#2 anchor and a &#64; entity and a-#3 thing") },
+    { filename: "a.md", patch: patch("+A &#64; entity and a-#3 thing") },
   ];
   assert.equal(findNumbers(clean).total, 0);
 });
@@ -176,7 +183,7 @@ test("numbers: only the real lock files and the real generated files are skipped
 
 // The files as the GitHub API returns them. Each one ends in exactly one kind, and only "read" files give a "Passed".
 const API_FILE_SHAPES = [
-  ["added text", { filename: "web/a.ts", status: "added", additions: 3, deletions: 0, changes: 3, sha: "a".repeat(40), patch: patch("+x") }, "read"],
+  ["added text", { filename: "web/a.ts", status: "added", additions: 1, deletions: 0, changes: 1, sha: "a".repeat(40), patch: patch("+x") }, "read"],
   ["modified text", { filename: "web/a.ts", status: "modified", additions: 1, deletions: 1, changes: 2, sha: "a".repeat(40), patch: patch("+x", "-y") }, "read"],
   ["removed", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40), patch: patch("-x") }, "nothing"],
   ["removed, no patch", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40) }, "nothing"],
@@ -227,7 +234,7 @@ test("numbers: a text file renamed and changed into a binary file is not read: n
     assert.equal(facts.modelAsked, false);
     const out = renderComment(facts, { state: "not_asked" }, REPO);
     assert.equal(out.result, "red");
-    assert.doesNotMatch(out.body, /found no reference|nothing to read/);
+    assert.doesNotMatch(out.body, /looked for a hash-sign number|nothing to read/);
     assert.match(out.body, /Not checked:\*\* This pull request has `1` file that the automated check cannot read/);
   }
   // the same rename with the same blob id is proven to be unchanged
@@ -241,7 +248,7 @@ test("numbers: a binary file hides nothing: no Passed line, red, and the text sa
   assert.equal(facts.numbers.unread, 1);
   const out = renderComment(facts, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
-  assert.doesNotMatch(out.body, /found no reference/);
+  assert.doesNotMatch(out.body, /looked for a hash-sign number/);
   assert.match(out.body, /Not checked:\*\* This pull request has `1` file that the automated check cannot read, for example an image/);
   assert.doesNotMatch(out.body, /too large/);
   assert.equal(facts.modelAsked, false);
@@ -251,8 +258,8 @@ test("numbers: the pass text says how many files were read and which kinds were 
   const files = [API_FILE_SHAPES[0][1], API_FILE_SHAPES[1][1], API_FILE_SHAPES[12][1], API_FILE_SHAPES[13][1], API_FILE_SHAPES[2][1]];
   const { facts } = analyze(goodInput({ files, pr: { ...goodInput().pr, changed_files: 5 } }), NONCE);
   assert.deepEqual([facts.numbers.read, facts.numbers.lock, facts.numbers.generated, facts.numbers.nothing], [2, 1, 1, 1]);
-  const line = renderComment(facts, { state: "not_asked" }, REPO).body.split("\n").find((l) => l.includes("The script found no reference"));
-  assert.match(line, /in the added lines of the `2` files that it read\./);
+  const line = renderComment(facts, { state: "not_asked" }, REPO).body.split("\n").find((l) => l.includes("The script looked for"));
+  assert.match(line, /in the added lines of the `2` files that it read, and found none\./);
   assert.match(line, /It skipped by name: `1` lock file \(.*yarn\.lock.*\) and `1` generated file/);
   assert.match(line, /It had nothing to read in `1` file/);
 });
@@ -268,7 +275,7 @@ test("numbers: the old counting by additions is gone: a file without a patch and
   assert.equal(facts.modelAsked, false, "the model is not asked when a file cannot be read");
   const out = renderComment(facts, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
-  assert.doesNotMatch(out.body, /found no reference/);
+  assert.doesNotMatch(out.body, /looked for a hash-sign number/);
 });
 
 test("numbers: a hex colour in a style declaration is not a number, in any kind of style file", () => {
@@ -552,8 +559,8 @@ const goodInput = (over = {}) => ({
     changed_files: 2,
   },
   files: [
-    { filename: "backend/a.go", status: "modified", additions: 5, deletions: 1, changes: 6, patch: patch("+x := 1") },
-    { filename: "backend/a_test.go", status: "added", additions: 5, deletions: 0, changes: 5, patch: patch("+y := 2") },
+    { filename: "backend/a.go", status: "modified", additions: 1, deletions: 0, changes: 1, patch: patch("+x := 1") },
+    { filename: "backend/a_test.go", status: "added", additions: 1, deletions: 0, changes: 1, patch: patch("+y := 2") },
   ],
   commits: [{ commit: { message: "Add a thing" } }],
   issue: { state: "open", isPullRequest: false, title: "A thing", body: "Please add a thing." },
@@ -642,4 +649,106 @@ test("prompt: the diff is cut to its limit", () => {
   const long = { filename: "a.go", status: "modified", additions: 1, deletions: 0, changes: 1, patch: "+" + "x".repeat(MAX_DIFF_CHARS * 2) };
   const prompt = buildPrompt(goodInput({ files: [long] }), NONCE);
   assert.ok(prompt.length < MAX_DIFF_CHARS + 20000);
+});
+
+// ---- Renames: a renamed file counts under its old path and under its new path ----
+const rename = (from, to, extra = {}) => ({ filename: to, previous_filename: from, status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40), previous_sha: "a".repeat(40), ...extra });
+
+test("renames: the test file rule counts the old path and the new path (only documents changed)", () => {
+  for (const [why, files, state] of [
+    ["code renamed into docs/", [rename("web/src/app.ts", "docs/app.ts")], "fail"],
+    ["code renamed to end in .md", [rename("backend/internal/task/service.go", "backend/internal/task/service.go.md")], "fail"],
+    ["a document renamed into code", [rename("docs/a.md", "web/src/a.ts")], "fail"],
+    ["a document renamed to a document", [rename("docs/a.md", "docs/b.md")], "exempt"],
+    ["a markdown file moved into docs/", [rename("README.md", "docs/readme.md")], "exempt"],
+    ["a typo fix and a code file renamed into docs/", [{ filename: "docs/guide.md", status: "modified" }, rename("web/src/app.ts", "docs/app.ts")], "fail"],
+    // a test file: it counts by its name now. Only removed, or renamed to a name that is not a test name, it is not "changed".
+    ["a test file renamed away", [rename("backend/a_test.go", "backend/a.go")], "fail"],
+    ["a test file only removed", [{ filename: "backend/a_test.go", status: "removed" }], "fail"],
+    ["a test file renamed to another test name", [rename("backend/a_test.go", "backend/b_test.go")], "pass"],
+    ["a file renamed to a test name", [rename("backend/a.go", "backend/a_test.go")], "pass"],
+  ]) {
+    assert.equal(checkTests(files).state, state, why);
+  }
+});
+
+test("renames: a protected path is a change when it is the old name or the new name", () => {
+  for (const [why, from, to, group] of [
+    ["a workflow renamed away", ".github/workflows/ci.yml", "docs/ci.md", "workflow"],
+    ["a file renamed into the workflows", "docs/x.md", ".github/workflows/x.yml", "workflow"],
+    ["an agent file renamed away", "AGENTS.md", "docs/agents-old.md", "agent"],
+    ["a script renamed away", "scripts/run.sh", "docs/run.txt", "script"],
+    ["a dependency file renamed away", "web/package.json", "web/pkg.txt", "deps"],
+    ["a generated file renamed away", "web/src/api/gen/zod.gen.ts", "web/src/zod.ts", "generated"],
+    ["a file renamed into a generated folder", "web/src/zod.ts", "web/src/api/gen/zod.ts", "generated"],
+  ]) {
+    const r = checkProtected([rename(from, to)], "");
+    assert.equal(r.state, "fail", why);
+    assert.deepEqual(r.hits.map((h) => h.group), [group], why);
+  }
+  assert.equal(checkProtected([rename("docs/a.md", "docs/b.md")], "").state, "pass");
+});
+
+test("renames: a file is skipped by name only when its old name and its new name are both lock or generated files", () => {
+  const edit = (from, to) => rename(from, to, { additions: 1, changes: 1, patch: patch("+// see #123") });
+  for (const [why, from, to, kind, hits] of [
+    ["code renamed into a gen folder", "web/src/a.ts", "web/src/gen/a.ts", "read", 1],
+    ["code renamed to a lock file name", "web/src/a.ts", "web/yarn.lock", "read", 1],
+    ["a generated file renamed to code", "web/src/gen/a.ts", "web/src/a.ts", "read", 1],
+    ["a lock file renamed to code", "web/yarn.lock", "web/a.ts", "read", 1],
+    ["a lock file renamed to a lock file", "web/yarn.lock", "web/pnpm-lock.yaml", "lock", 0],
+    ["a generated file renamed to a generated file", "web/gen/a.ts", "backend/b_gen.go", "generated", 0],
+    ["a lock file renamed to a generated file (the new name gives the label)", "web/yarn.lock", "web/gen/a.ts", "generated", 0],
+  ]) {
+    assert.equal(classifyFile(edit(from, to)), kind, why);
+    assert.equal(findNumbers([edit(from, to)]).total, hits, why);
+  }
+  // the size counts a file that is not skipped, and the model sees its diff
+  assert.equal(checkSize([edit("web/src/a.ts", "web/src/gen/a.ts")], 1).lines, 1);
+  assert.equal(checkSize([edit("web/gen/a.ts", "web/gen/b.ts")], 1).lines, 0);
+  const into = [{ ...edit("web/src/a.ts", "web/src/gen/a.ts"), filename: "web/src/gen/a.ts" }];
+  assert.match(buildPrompt({ pr: { title: "t", body: "b" }, files: into, commits: [], issue: null }, "0123456789abcdef0123456789abcdef"), /see #123/);
+  // a pure rename into a gen folder, with the same blob id, has nothing to read; with another blob id it is not read
+  assert.equal(classifyFile(rename("web/src/a.ts", "web/src/gen/a.ts")), "nothing");
+  assert.equal(classifyFile(rename("web/src/a.ts", "web/src/gen/a.ts", { previous_sha: "b".repeat(40) })), "not_read");
+});
+
+// ---- The patch must agree with the counts ----
+test("numbers: a patch whose + and - lines differ from additions and deletions is not read", () => {
+  const file = (extra) => ({ filename: "docs/a.md", status: "modified", additions: 2, deletions: 1, changes: 3, patch: patch("+one", "+two #123", "-gone"), ...extra });
+  assert.equal(classifyFile(file()), "read");
+  for (const [why, extra] of [
+    ["fewer + lines than additions (a cut patch)", { additions: 5 }],
+    ["fewer - lines than deletions", { deletions: 4 }],
+    ["more + lines than additions", { additions: 1 }],
+    ["no additions count", { additions: undefined }],
+    ["a count that is not a number", { deletions: "1" }],
+  ]) {
+    const f = file(extra);
+    assert.equal(classifyFile(f), "not_read", why);
+    const r = findNumbers([f]);
+    assert.deepEqual([r.unread, r.total], [1, 0], why);
+  }
+  // a removed line that starts with two dashes, and the line "\ No newline", are counted as the patch says
+  assert.equal(classifyFile({ filename: "a.sql", status: "modified", additions: 1, deletions: 1, changes: 2, patch: "@@ -1 +1 @@\n--- a comment\n+x\n\\ No newline at end of file" }), "read");
+});
+
+// ---- What the number check counts, and what it does not ----
+test("numbers: the three proofs of the review each end counted, or named as not counted in the pass line", () => {
+  const total = (filename, line) => findNumbers([{ filename, patch: patch(line) }]).total;
+  // counted now: text in a quoted value of a style value, a name and a number without an owner, a key that is not a colour name
+  assert.equal(total("web/theme.css", '+a::after { content: "see #123"; }'), 1);
+  assert.equal(total("docs/guide.md", "+(see homeganizr#124)"), 1);
+  assert.equal(total("web/a.ts", '+  outlineIssue: "#4567",'), 1);
+  // still not counted, and the pass line says so: a hex colour in a style value, or after a colour name
+  assert.equal(total("web/theme.css", "+a { color: #123; }"), 0);
+  assert.equal(total("web/a.ts", '+  outlineColor: "#4567",'), 0);
+  // a hex colour is a hex colour by shape: 3, 4, 6 or 8 hex characters and no word character after them
+  assert.equal(total("web/theme.css", "+a { color: #1234567; }"), 1);
+  assert.equal(total("web/theme.css", "+a { color: #12345; }"), 1);
+  assert.equal(total("web/theme.css", "+a { color: #123-4; }"), 1);
+  for (const shape of ["#123", "#1234", "#123456", "#12345678"]) assert.equal(total("web/theme.css", `+a { color: ${shape}; }`), 0, shape);
+  // the forms with a name
+  for (const line of ["+see repo#12", "+o/repo#12", "+x.y-z#9 and more"]) assert.equal(total("docs/a.md", line), 1, line);
+  for (const line of ["+a-#3 thing", "+path/#12", "+&#64;", "+repo # 12", "+repo#abc"]) assert.equal(total("docs/a.md", line), 0, line);
 });

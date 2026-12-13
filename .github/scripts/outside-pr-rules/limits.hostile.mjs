@@ -21,12 +21,13 @@ const MAX_MS = 250;
 const SIZES = [40, 400, 40000];
 // Characters and pieces that the patterns treat as tokens: digits, hex, spaces, commas, brackets, and the starts of the
 // declarations and the quoted colours.
-const PIECES = ["1", "a", "f", " ", ",", "(", ")", "[", "]", "#", "1.", "1px(", "#fff ", "#fff,", ";", "{", ":", ":#", "color:", 'color:"', "\"#fff\", ", "a:b;", "fix ", "Fixes #1 ", "no ", "written by ", "-", "_", ".", "mise.", "/"];
+const PIECES = ["1", "a", "f", " ", ",", "(", ")", "[", "]", "#", "1.", "1px(", "#fff ", "#fff,", ";", "{", ":", ":#", "color:", 'color:"', "\"#fff\", ", "a:b;", "fix ", "Fixes #1 ", "no ", "written by ", "-", "_", ".", "mise.", "/", "a-", "a.", "ab#"];
 const TAILS = ["x", "!", "\n"];
 const repeat = (piece, n) => piece.repeat(Math.ceil(n / piece.length)).slice(0, n);
 function* hostile() {
   for (const n of SIZES) for (const piece of PIECES) for (const tail of TAILS) yield { label: `${JSON.stringify(piece)} x ${n} + ${JSON.stringify(tail)}`, text: repeat(piece, n) + tail };
 }
+import { withCounts } from "./testlib.mjs";
 const patchOf = (line) => `@@ -1,1 +1,2 @@\n ctx\n+${line}`;
 
 function timed(label, run) {
@@ -40,8 +41,8 @@ function main() {
   const FILES = ["web/a.css", "web/a.scss", "web/a.ts", "web/a.tsx", "web/a.svg", "web/a.html", "docs/a.md"];
   const NONCE = "0123456789abcdef0123456789abcdef";
   for (const { label, text } of hostile()) {
-    for (const filename of FILES) timed(`findNumbers ${filename} ${label}`, () => findNumbers([{ filename, status: "added", changes: 1, patch: patchOf(text) }]));
-    timed(`findNumbers many lines ${label}`, () => findNumbers([{ filename: "web/a.css", status: "added", changes: 1, patch: `@@ -1 +1 @@\n${text.match(/.{1,40}/gs)?.map((l) => `+${l.replace(/\n/g, " ")}`).join("\n")}` }]));
+    for (const filename of FILES) timed(`findNumbers ${filename} ${label}`, () => findNumbers([withCounts({ filename, status: "added", changes: 1, patch: patchOf(text) })]));
+    timed(`findNumbers many lines ${label}`, () => findNumbers([withCounts({ filename: "web/a.css", status: "added", changes: 1, patch: `@@ -1 +1 @@\n${text.match(/.{1,40}/gs)?.map((l) => `+${l.replace(/\n/g, " ")}`).join("\n")}` })]));
     timed(`isContinuationLine ${label}`, () => isContinuationLine(text));
     // the patterns without the line limit: they are linear on their own, the limit is a second guard
     for (const filename of ["a.css", "a.ts"]) timed(`withoutColours without a limit ${filename} ${label}`, () => withoutColours(filename, text, null, Infinity));
@@ -50,7 +51,7 @@ function main() {
     timed(`checkAgentStatement ${label}`, () => checkAgentStatement(text));
     timed(`checkProtected ${label}`, () => checkProtected([{ filename: text.replace(/\n/g, "_").slice(0, 1000) }], text));
     timed(`protectedGroup ${label}`, () => protectedGroup(text.replace(/\n/g, "_")));
-    timed(`classifyFile ${label}`, () => classifyFile({ filename: text, status: "added", patch: text }));
+    timed(`classifyFile ${label}`, () => classifyFile(withCounts({ filename: text, status: "added", patch: text })));
     timed(`checkSize ${label}`, () => checkSize([{ filename: text, status: "added", patch: text, changes: 1 }], 1));
     timed(`checkTests ${label}`, () => checkTests([{ filename: text.replace(/\n/g, "_"), status: "added" }]));
     timed(`escapeText ${label}`, () => escapeText(text));

@@ -3,14 +3,14 @@ const API = process.env.GITHUB_API_URL || "https://api.github.com";
 
 export function makeApi(token, fetchImpl = globalThis.fetch) {
   if (!token) throw new Error("no GitHub token in the environment of this step");
-  async function request(method, path, body, redirectIsNotFound = false) {
+  async function request(method, path, body, redirectIsNotFound = false, accept = "application/vnd.github+json") {
     const res = await fetchImpl(`${API}${path}`, {
       method,
       redirect: "manual",
       signal: AbortSignal.timeout(20000),
       headers: {
         authorization: `Bearer ${token}`,
-        accept: "application/vnd.github+json",
+        accept,
         "x-github-api-version": "2022-11-28",
         "user-agent": "outside-pr-rules",
         ...(body ? { "content-type": "application/json" } : {}),
@@ -30,7 +30,7 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
   }
   return {
     // null when the resource does not exist (a redirect counts as "does not exist" only with redirectIsNotFound)
-    get: async (path, { redirectIsNotFound = false } = {}) => (await request("GET", path, undefined, redirectIsNotFound)).json,
+    get: async (path, { redirectIsNotFound = false, accept } = {}) => (await request("GET", path, undefined, redirectIsNotFound, accept)).json,
     post: async (path, body) => (await request("POST", path, body)).json,
     patch: async (path, body) => (await request("PATCH", path, body)).json,
     // Reads pages of 100 until a short page or maxPages. pick(json) returns the array of one page.

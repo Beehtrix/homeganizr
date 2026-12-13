@@ -190,6 +190,7 @@ const FIX_TEXT = {
   other_repo: "The issue must be in this repository.",
 };
 
+const HOURLY_TEXT = "Too many checks ran this hour. Please wait one hour before your next push or edit. A person on the team will look.";
 export const zeroSha = "0".repeat(40);
 
 // state: "ok" with a verdict, "failed", or "not_asked".
@@ -200,6 +201,25 @@ export const zeroSha = "0".repeat(40);
 // says that the pull request meets a rule. (A test keeps the list of the allowed texts.)
 export function renderComment(facts, model, repo) {
   const f = facts;
+  // The hourly limit was hit: nothing else was read, so this comment says only that.
+  if (f.limited) {
+    const lines = [
+      marker(f.headSha),
+      "",
+      "## Check against the contribution rules",
+      "",
+      "Thank you for the contribution.",
+      "",
+      "This pull request could not be fully checked yet. This is not a verdict on your change.",
+      "",
+      `- **Not checked:** ${HOURLY_TEXT}`,
+      "",
+      footer(repo),
+      "",
+    ];
+    return finish(lines, false);
+  }
+
   // A pull request that waits gets a short comment: the waiting item, and the link to CONTRIBUTING.md. No preview of the rest.
   if (f.waiting.waits) {
     const lines = [
@@ -248,7 +268,10 @@ export function renderComment(facts, model, repo) {
     } else if (f.numbers.unread === 0) {
       // "Passed" is only for lines that were read. The text says how many files were read and which kinds were skipped.
       const n = f.numbers;
-      const parts = [`The script found no reference to an issue, a pull request or a discussion (a hash-sign number, a GH- number, a number after a repository name, or a link) in the added lines of the ${lit(n.read)} ${n.read === 1 ? "file" : "files"} that it read.`];
+      const parts = [
+        `The script looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign (with or without an owner before the name), and a link to an issue, a pull request or a discussion, in the added lines of the ${lit(n.read)} ${n.read === 1 ? "file" : "files"} that it read, and found none.`,
+        "It did not count a hex colour (such as a color in a style value, a list of colors, or a value after a color name).",
+      ];
       const skipped = [];
       if (n.lock > 0) skipped.push(`${lit(n.lock)} lock ${n.lock === 1 ? "file" : "files"} (${LOCK_FILE_NAMES.join(", ")})`);
       if (n.generated > 0) skipped.push(`${lit(n.generated)} generated ${n.generated === 1 ? "file" : "files"} (files that end in _gen.go, and files in a gen folder)`);
@@ -287,7 +310,7 @@ export function renderComment(facts, model, repo) {
       `This pull request is too large for the automated check (more than ${MAX_CHANGED_LINES} changed lines or ${MAX_CHANGED_FILES} files, or a diff that is too long). A person on the team will look. A smaller pull request is checked faster.`,
     );
   }
-  if (f.rate.over) unchecked.push("Too many checks ran this hour. Please wait one hour before your next push or edit. A person on the team will look.");
+  if (f.rate.over) unchecked.push(HOURLY_TEXT);
 
   // The model. Its answer is an automated reading, never a verdict, and never printed as "Passed": under an attack the writer
   // of the text could steer it. It can add a "Please change" (a confident "against"), an open item, or a neutral line.

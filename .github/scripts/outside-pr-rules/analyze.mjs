@@ -15,7 +15,7 @@ import {
   checkSize,
   checkTests,
   findNumbers,
-  isCountedFile,
+  isCountedChange,
   isFork,
   isLogin,
   isRepo,
@@ -99,7 +99,7 @@ export function buildPrompt(input, nonce) {
     .map((c) => cut(c?.commit?.message, COMMIT_MESSAGE_CHARS))
     .join("\n---\n");
   const diff = input.files
-    .filter((f) => isCountedFile(f.filename) && typeof f.patch === "string")
+    .filter((f) => isCountedChange(f) && typeof f.patch === "string")
     .map((f) => `--- ${f.filename}\n${f.patch}`)
     .join("\n")
     .slice(0, MAX_DIFF_CHARS);
