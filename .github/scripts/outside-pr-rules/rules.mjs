@@ -173,16 +173,23 @@ export function checkAgentStatement(body) {
 
 // ---- Check 3: issue and pull request numbers in added lines ----
 // The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, `repo#123`, and the URL of an issue, a pull request or a
-// discussion. The `repo` pattern starts at a slash and reads one run of name characters, so it is linear in the line.
+// discussion. One definition holds for every form (the generated tests state it again, in code, from this text):
+//  - A number ends where the next character is not an ASCII letter and not a digit. `\b` is not used, because it treats `_` as a
+//    word character. A number that an ASCII letter follows directly is not a reference (`#12ab`). Every other character after the
+//    number, `_` and `*` among them, ends it, and the reference counts. This is `(?![\da-z])` with the `i` flag.
+//  - `#<digits>` counts after each character, with one exception: a complete HTML entity, `&#<digits>;`.
+//  - `GH-<digits>` counts when the character before `GH` is not an ASCII letter and not a digit (`_GH-12` counts, `HIGH-12` does not).
+//  - A name joined to a number by `#` is already counted by the `hash` rule, whatever stands before the name. The `repo` pattern only
+//    gives it its own kind. Its name starts at the start of a run of name characters (`\w`, `.`, `-`), so each run is read once.
+// Every pattern reads forward or looks one character back, with no nested quantifier: linear in the line.
 const NUMBER_PATTERNS = [
-  // Counted wherever it stands, except right after a word character (`page#2` is the `repo` form). After `&` it is counted unless it
-  // is a complete decimal HTML entity, which ends in `;` (`&#64;`): `&#64` without the `;` is shown as text and counts.
-  ["hash", /(?:^|[^\w&])#\d+\b|&#\d+\b(?!;)/],
-  // A name joined to a number by `#`, with or without an owner (`repo#12`, `owner/repo#12`). The lookbehind makes the match
-  // start at the start of a run of name characters, so each run is read once: linear in the line.
-  ["repo", /(?<![\w.-])[\w.-]*\w#\d+\b/],
-  ["gh", /\bGH-\d+\b/i],
-  ["url", /\/(?:issues|pull|discussions)\/\d+\b/i],
+  // A name joined to a number by `#`, with or without an owner (`repo#12`, `owner/repo#12`). Tried before `hash` for the kind only.
+  ["repo", /(?<![\w.-])[\w.-]*\w#\d+(?![\da-z])/i],
+  // Not after `&`; after `&` it is counted unless it is a complete decimal HTML entity, which ends in `;` (`&#64;`).
+  // `&#64` without the `;` is shown as text and counts.
+  ["hash", /(?<!&)#\d+(?![\da-z])|&#\d+(?![\da-z;])/i],
+  ["gh", /(?<![\da-z])GH-\d+(?![\da-z])/i],
+  ["url", /\/(?:issues|pull|discussions)\/\d+(?![\da-z])/i],
 ];
 export const NUMBER_KINDS = NUMBER_PATTERNS.map(([kind]) => kind);
 // A hex colour is `#` and exactly 3, 4, 6 or 8 hex digits, so `#000` is a colour and `#12` is not. It is skipped only where a

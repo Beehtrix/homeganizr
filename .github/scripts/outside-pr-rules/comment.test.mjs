@@ -567,7 +567,7 @@ test("comment: the number check says what it did not read, and is not Passed for
   assert.match(line, /in the added lines of the `1` file that it read, and found none\./);
   // the line names the forms that were looked for, and what was not counted
   assert.match(line, /looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign/);
-  assert.match(line, /It did not count a hex colour \(such as a color in a style value, a list of colors, or a value after a color name\)\./);
+  assert.match(line, /It did not count a complete HTML entity \(an ampersand, a hash sign, digits and a semicolon\), a number that a letter follows directly \(a hash sign, digits, and then a letter\), or a hex colour \(such as a color in a style value, a list of colors, or a value after a color name\)\./);
   const skipped = renderComment(baseFacts({ numbers: { total: 0, unread: 0, read: 3, lock: 2, generated: 1, nothing: 0, hits: [] } }), okModel(), REPO).body;
   for (const name of LOCK_FILE_NAMES) assert.ok(skipped.includes(name), name);
   assert.match(skipped, /It skipped by name: `2` lock files .* and `1` generated file/);
@@ -592,7 +592,7 @@ const ALLOWED_PASS_SENTENCES = [
   "The script found words about an AI agent in the description.",
   "It did not check what they say.",
   "The script looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign (...), and a link to an issue, a pull request or a discussion, in the added lines of the `X` file(s) that it read, and found none.",
-  "It did not count a hex colour (...).",
+  "It did not count a complete HTML entity (...), a number that a letter follows directly (...), or a hex colour (...).",
   "It skipped by name: `X` lock file(s) (...) and `X` generated file(s) (...).",
   "It skipped by name: `X` lock file(s) (...).",
   "It skipped by name: `X` generated file(s) (...).",

@@ -270,7 +270,7 @@ export function renderComment(facts, model, repo) {
       const n = f.numbers;
       const parts = [
         `The script looked for a hash-sign number, a GH- number, a name and a number joined by a hash sign (with or without an owner before the name), and a link to an issue, a pull request or a discussion, in the added lines of the ${lit(n.read)} ${n.read === 1 ? "file" : "files"} that it read, and found none.`,
-        "It did not count a hex colour (such as a color in a style value, a list of colors, or a value after a color name).",
+        "It did not count a complete HTML entity (an ampersand, a hash sign, digits and a semicolon), a number that a letter follows directly (a hash sign, digits, and then a letter), or a hex colour (such as a color in a style value, a list of colors, or a value after a color name).",
       ];
       const skipped = [];
       if (n.lock > 0) skipped.push(`${lit(n.lock)} lock ${n.lock === 1 ? "file" : "files"} (${LOCK_FILE_NAMES.join(", ")})`);

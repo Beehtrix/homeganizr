@@ -156,25 +156,64 @@ test("numbers: each form of reference that GitHub links in text is found in an a
   }
 });
 
-// The class test. It builds added lines from parts (number, character before, text after, file) and checks that each one counts,
-// so a text form that the patterns let through is found here and not by a reviewer. The numbers are invented.
-const GEN_NUMBERS = ["1", "12", "123", "123456", "1234567", "12345678", "123456789012", "12345678901234567890"];
-const ASCII_PUNCTUATION = [..."!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"];
-const GEN_BEFORE = ["", " ", ...ASCII_PUNCTUATION, "a", "Z", "7", "\t", "\u00e9", "\u4e2d"];
-const GEN_AFTER = ["", " ", ".", ",", ")", ";", "x"];
+// The class test. It builds added lines from parts (form, character before, number, text after, file) and checks the exact count of
+// each one, so a text form that the patterns let through (or count wrongly) is found here and not by a reviewer. The numbers are invented.
+// The expected result comes from `expectedCount` below, which states the definition in code; it does not use the patterns.
+const GEN_NUMBERS = ["1", "1234567", "12345678", "12345678901234567890"];
+const PRINTABLE_ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+// the start (or the end) of the line, each printable ASCII character, a tab, and one letter that is not ASCII
+const GEN_AROUND = ["", ...PRINTABLE_ASCII, "\t", "\u00e9"];
+const SMALL_AROUND = ["", " ", "_", "*", "&", ";", ".", "-", "/", "#", "(", "a", "Z", "7", "\t", "\u00e9"];
 const GEN_FILES = [
-  ["docs/a.md", (t) => t],
-  ["backend/a.go", (t) => `// ${t}`],
-  ["web/a.ts", (t) => `// ${t}`],
+  ["docs/a.md", (t) => t, GEN_AROUND, GEN_NUMBERS],
+  ["backend/a.go", (t) => `// ${t}`, GEN_AROUND, GEN_NUMBERS],
+  ["web/a.ts", (t) => `// ${t}`, SMALL_AROUND, ["1", "12345678"]],
   // In a style file the text is in a comment line, not in a style value: a colour is skipped only in a value.
-  ["web/a.css", (t) => `/* ${t} */`],
+  ["web/a.css", (t) => `/* ${t} */`, SMALL_AROUND, ["1", "12345678"]],
 ];
 const countOf = (filename, text) => findNumbers([{ filename, status: "added", changes: 1, patch: patch(`+${text}`) }]).total;
-// A case that the pass line names as not counted, or that is not a reference:
-//  - a complete HTML entity (`&#64;`): the pass line names an HTML entity;
-//  - a number that a letter follows directly (`#12ab`, `GH-12x`): it is a word, not a number reference (and may be a hex colour).
-const isEntity = (before, number, after) => before === "&" && after === ";" && /^\d+$/.test(number);
-const letterFollows = (after) => after === "x";
+const isAsciiLetter = (c) => c !== undefined && /^[A-Za-z]$/.test(c);
+const isAsciiDigit = (c) => c !== undefined && /^[0-9]$/.test(c);
+// The definition, in code. `before` is the character before the reference (or "" at the start of the line), `after` is the text after
+// the number (or "" at the end of the line). It returns the number of lines that count: 1 or 0.
+//  - A number is the longest run of digits. It ends where the next character is not an ASCII letter and not a digit. So a digit in
+//    `after` makes the number longer (it does not change the result), and an ASCII letter in `after` means that the number is a word.
+//    Each other character ends the number, and the reference counts (`_`, `*`, a tab and `\u00e9` among them).
+//  - `#<digits>` counts after each character, with one exception: a complete HTML entity, `&#<digits>;`.
+//  - `GH-<digits>` counts when the character before `GH` is not an ASCII letter and not a digit.
+//  - A name before `#` (`name#`, `owner/name#`) does not change the result: `#<digits>` counts after each character. A character before
+//    the name does not change it either.
+//  - The URL forms: only the end of the number decides.
+function expectedCount(form, before, after) {
+  const next = isAsciiDigit(after[0]) ? after.replace(/^[0-9]+/, "")[0] : after[0];
+  if (isAsciiLetter(next)) return 0;
+  if (form === "#" && before === "&" && next === ";") return 0;
+  if (form === "GH-" && (isAsciiLetter(before) || isAsciiDigit(before))) return 0;
+  return 1;
+}
+// `after` here is one character or "" ; a digit extends the number, so the result is that of the end of the line.
+const GEN_FORMS = [
+  ["#", (n) => `#${n}`],
+  ["GH-", (n) => `GH-${n}`],
+  ["name#", (n) => `homeganizr#${n}`],
+  ["owner/name#", (n) => `owner/homeganizr#${n}`],
+  ["issue URL", (n) => `https://github.com/owner/repo/issues/${n}`],
+  ["pull URL", (n) => `https://github.com/owner/repo/pull/${n}`],
+  ["discussion URL", (n) => `https://github.com/owner/repo/discussions/${n}`],
+];
+// The two cases that are not counted (a complete HTML entity, a number that a letter follows directly) are named in the pass line.
+test("numbers: the definition function gives the cases of the definition", () => {
+  assert.equal(expectedCount("#", "", ""), 1);
+  assert.equal(expectedCount("#", "_", "_"), 1);
+  assert.equal(expectedCount("#", "&", ";"), 0);
+  assert.equal(expectedCount("#", "&", "5"), 1);
+  assert.equal(expectedCount("#", "&", " "), 1);
+  assert.equal(expectedCount("#", " ", "x"), 0);
+  assert.equal(expectedCount("GH-", "_", ""), 1);
+  assert.equal(expectedCount("GH-", "G", ""), 0);
+  assert.equal(expectedCount("GH-", "7", ""), 0);
+  assert.equal(expectedCount("name#", "a", "*"), 1);
+});
 
 test("numbers: a long number after a name, and an HTML entity with and without its semicolon", () => {
   const total = (line) => findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]).total;
@@ -184,40 +223,23 @@ test("numbers: a long number after a name, and an HTML entity with and without i
   for (const line of ["see &#124;", "a &#64; entity", "x &#12345678;"]) assert.equal(total(line), 0, line);
 });
 
-test("numbers: generated lines with a hash-sign number are all counted", () => {
-  for (const [filename, wrap] of GEN_FILES) {
-    for (const number of GEN_NUMBERS) {
-      for (const before of GEN_BEFORE) {
-        for (const after of GEN_AFTER) {
-          const built = `${before}#${number}${after}`;
-          const want = isEntity(before, number, after) || letterFollows(after) ? 0 : 1;
-          const got = Math.min(countOf(filename, wrap(built)), 1);
-          assert.equal(got, want, `${filename} ${JSON.stringify(wrap(built))}`);
-        }
-      }
-    }
+test("numbers: lines with the underscore, the star and the emphasis that Markdown reads are counted", () => {
+  const total = (line) => countOf("docs/guide.md", line);
+  for (const line of ["_see #12_", "__#12__", "_GH-12_", "_owner/homeganizr#12_", "_https://github.com/o/r/issues/12_", "see #12_ here", "*#12*", "a_#12"]) {
+    assert.equal(total(line), 1, line);
   }
+  for (const line of ["#12ab", "see #12x", "HIGH-12", "GH-12x", "&#64;", "page#2x"]) assert.equal(total(line), 0, line);
 });
 
-test("numbers: generated lines with the other forms of reference are all counted", () => {
-  // `GH-` needs a boundary before it, as GitHub does: a letter or a digit before it makes one word (`HIGH-12`), so it is not tried.
-  const boundary = GEN_BEFORE.filter((b) => !/^\w$/.test(b));
-  const forms = [
-    ["GH-", (n) => `GH-${n}`, boundary],
-    ["name#", (n) => `homeganizr#${n}`, GEN_BEFORE.filter((b) => !/^[\w.-]$/.test(b))],
-    ["owner/name#", (n) => `owner/homeganizr#${n}`, GEN_BEFORE.filter((b) => !/^[\w.-]$/.test(b))],
-    ["issue URL", (n) => `https://github.com/owner/repo/issues/${n}`, GEN_BEFORE],
-    ["pull URL", (n) => `https://github.com/owner/repo/pull/${n}`, GEN_BEFORE],
-    ["discussion URL", (n) => `https://github.com/owner/repo/discussions/${n}`, GEN_BEFORE],
-  ];
-  for (const [filename, wrap] of GEN_FILES) {
-    for (const [name, make, befores] of forms) {
-      for (const number of GEN_NUMBERS) {
-        for (const before of befores) {
-          for (const after of GEN_AFTER) {
+test("numbers: generated lines with every form of reference have the exact expected count", () => {
+  for (const [filename, wrap, arounds, numbers] of GEN_FILES) {
+    for (const [name, make] of GEN_FORMS) {
+      for (const number of numbers) {
+        for (const before of arounds) {
+          for (const after of arounds) {
             const built = `${before}${make(number)}${after}`;
-            const want = letterFollows(after) ? 0 : 1;
-            assert.equal(Math.min(countOf(filename, wrap(built)), 1), want, `${name} ${filename} ${JSON.stringify(wrap(built))}`);
+            const got = Math.min(countOf(filename, wrap(built)), 1);
+            assert.equal(got, expectedCount(name, before, after), `${name} ${filename} ${JSON.stringify(wrap(built))}`);
           }
         }
       }
