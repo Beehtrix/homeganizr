@@ -305,7 +305,8 @@
       "help": "New here? Ask someone in your household to add you on the House screen. They will send you a link to set your password.",
       "startPrompt": "Starting a household of your own?",
       "startLink": "Start a new household",
-      "forgot": "Forgot your password?"
+      "forgot": "Forgot your password?",
+      "pausedWayOut": "Or <reset>get a link by email to choose a new password</reset>: it signs you in without waiting."
     },
     "create": {
       "kicker": "New game",

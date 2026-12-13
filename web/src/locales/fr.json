@@ -327,7 +327,8 @@
       "help": "Première visite ? Demande à quelqu'un de ton foyer de t'ajouter depuis l'écran Maison. Tu recevras un lien pour choisir ton mot de passe.",
       "startPrompt": "Tu veux créer ton propre foyer ?",
       "startLink": "Créer un nouveau foyer",
-      "forgot": "Mot de passe oublié ?"
+      "forgot": "Mot de passe oublié ?",
+      "pausedWayOut": "Ou <reset>reçois par e-mail un lien pour choisir un nouveau mot de passe</reset> : il te connecte sans attendre."
     },
     "create": {
       "kicker": "Nouvelle partie",

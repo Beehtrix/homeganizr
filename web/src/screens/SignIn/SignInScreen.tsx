@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type MouseEvent } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { ServerMessage } from "../../api/serverMessage";
 import { Button } from "../../components/Button/Button";
@@ -11,12 +11,27 @@ import { NoteRegion, useNote } from "../Auth/Note";
 
 /** What the note says, described and not yet worded: it is worded when drawn, in the language then in use. */
 type Note = { field: "email" | "password" } & (
-  { kind: "incomplete" | "unavailable" } | { kind: "server"; text: string }
+  { kind: "incomplete" | "unavailable" } | { kind: "server"; text: string; paused?: boolean }
 );
 
-function NoteText({ note }: { note: Note }) {
+/**
+ * The server's words, and for a paused sign-in the way out after them: choosing a new password from an emailed link is
+ * not held back by the pause. It is offered for any email, as the pause is answered the same whoever the email is.
+ */
+function NoteText({ note, onForgot }: { note: Note; onForgot: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   const { t } = useTranslation();
-  if (note.kind === "server") return note.text;
+  if (note.kind === "server") {
+    if (!note.paused) return note.text;
+    return (
+      <>
+        {note.text}{" "}
+        <Trans
+          i18nKey="screens.signIn.pausedWayOut"
+          components={{ reset: <Link className={styles.link} to="/forgot-password" onClick={onForgot} /> }}
+        />
+      </>
+    );
+  }
   return note.kind === "incomplete" ? t("screens.signIn.incomplete") : t("screens.signIn.unavailable");
 }
 
@@ -78,7 +93,7 @@ export function SignInScreen() {
       // The server's own words for a refusal (wrong credentials, too many tries); a plain line for anything else.
       show(
         error instanceof ServerMessage && error.status < 500
-          ? { kind: "server", text: error.message, field: "email" }
+          ? { kind: "server", text: error.message, field: "email", paused: error.code === "too_many_attempts" }
           : { kind: "unavailable", field: "email" },
         { inLanguage: error instanceof ServerMessage },
       );
@@ -98,7 +113,7 @@ export function SignInScreen() {
 
       <form ref={form} className={styles.form} onSubmit={submit} noValidate>
         <NoteRegion noteKey={noteKey} noteId={noteId}>
-          {note ? <NoteText note={note} /> : null}
+          {note ? <NoteText note={note} onForgot={openForgotPassword} /> : null}
         </NoteRegion>
         <TextInput
           label={t("screens.signIn.email")}
