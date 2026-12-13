@@ -1825,7 +1825,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name), an invalid address (invalid_email), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
+            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name: blank, too long, or holding a forbidden character), an invalid address (invalid_email), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2514,7 +2514,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but the name cannot be used (code invalid_name) or the email is not an email address (code invalid_email). The message is translated. */
+            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character) or the email is not an email address (code invalid_email). The message is translated. */
             422: {
                 headers: {
                     [name: string]: unknown;

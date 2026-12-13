@@ -78,8 +78,8 @@ paths:
         "422":
           description: >-
             The request fits the contract but a signup rule refuses it.
-            The translated error identifies an unusable name (invalid_name),
-            an invalid address (invalid_email), a password shorter than 10
+            The translated error identifies an unusable name (invalid_name:
+            blank, too long, or holding a forbidden character), an invalid address (invalid_email), a password shorter than 10
             characters (password_too_short), or an unknown IANA time zone
             (invalid_time_zone).
           content:
@@ -846,8 +846,9 @@ paths:
         "422":
           description: >-
             The request fits the contract but the name cannot be used (code
-            invalid_name) or the email is not an email address (code
-            invalid_email). The message is translated.
+            invalid_name: blank, too long, or holding a forbidden character)
+            or the email is not an email address (code invalid_email). The
+            message is translated.
           content:
             application/json:
               schema:
