@@ -132,4 +132,4 @@ flowchart LR
 - **Changes requested or comment.** On a pull request from an outside contributor, a round with anything the contributor must change is submitted as "Request changes"; a round with nothing to change is submitted as a comment. On the team's own pull requests the review is always submitted as a comment, with the verdict in its first line: GitHub does not let an account request changes on a pull request it opened, and agents work under the owner's account. A review is never submitted as an approval; the owner's merge is the approval.
 - **Later rounds.** Each round is a new review on the latest commit. It resolves the threads of findings that are now fixed and names, in its summary, any earlier finding that is still open.
 - **Outside contributors.** The review is for the contributor only; see [[workflow#Outside contributions]] for what is left out.
-- No issue or pull request number in the summary or in any comment.
+- A number in a pull request's title, description, branch name or commit messages is not a finding. A number in a file is: the codebase carries none (see `AGENTS.md`).
