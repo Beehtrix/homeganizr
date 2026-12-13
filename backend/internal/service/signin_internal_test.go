@@ -76,17 +76,11 @@ func (m *memThrottles) Save(_ context.Context, t store.Throttle, _ time.Time) er
 	return nil
 }
 
-// Count is the unprotected rows, as the database counts them.
+// Count is every row, as the database counts them.
 func (m *memThrottles) Count(context.Context) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var n int64
-	for _, t := range m.rows {
-		if !t.Protected {
-			n++
-		}
-	}
-	return n, nil
+	return int64(len(m.rows)), nil
 }
 
 // Evict removes up to limit unprotected rows that are not in keep, unless
@@ -129,6 +123,9 @@ func (m *memThrottles) failures() []int {
 // signInMember is the one member the fakes know, with their password's hash.
 type signInMember struct {
 	hash string
+	// members, when set, is the emails that have an account; any other is
+	// unknown. Unset, every email is the member's.
+	members map[string]bool
 	// Each step of the household transaction, in order; nil succeeds.
 	hold, holdVerifier, createSession, load func(ctx context.Context) error
 	sessions                                int
@@ -155,7 +152,10 @@ type signInCredentials struct {
 	f *signInMember
 }
 
-func (c signInCredentials) FindByEmail(context.Context, string) (store.Credential, error) {
+func (c signInCredentials) FindByEmail(_ context.Context, email string) (store.Credential, error) {
+	if c.f.members != nil && !c.f.members[email] {
+		return store.Credential{}, store.ErrNotFound
+	}
 	return c.f.credential(), nil
 }
 

@@ -196,38 +196,11 @@ func TestSignInsAtTheCeilingAtOnce(t *testing.T) {
 	assert.LessOrEqual(t, s.rows(t, "sign_in_throttles"), ceiling+3*workers+1, "bounded overshoot")
 }
 
-// A member's reset-mail limit holds through a turnover of the flow's rows:
-// the flood of requests for other addresses evicts their own counters, never
-// the member's.
-func TestAMembersResetMailLimitSurvivesATurnover(t *testing.T) {
-	cfg := proxiedConfig()
-	cfg.Counters.MaxRows = 8
-	cfg.PasswordResets.RecipientLimit = 2
-	s := newAppStack(t, cfg)
-	s.createHousehold(t, "ada@example.com", "en")
-
-	for i := range 2 {
-		s.askedReset(t, "ada@example.com", "X-Forwarded-For", fmt.Sprintf("192.0.2.%d", 50+i))
-		resetToken(t, s.mailbox.receive(t))
-		s.clock.Advance(time.Minute + time.Second)
-	}
-	for i := range 40 {
-		rec := s.askReset(t, fmt.Sprintf("ghost%d@example.com", i), "X-Forwarded-For", fmt.Sprintf("10.7.%d.1", i))
-		require.Equal(t, http.StatusAccepted, rec.Code, "a new address is served at the flow's ceiling")
-	}
-	assert.Equal(t, 2, s.protectedNamespaceRows(t, "password_reset_request"), "the member's two counters")
-	assert.LessOrEqual(t, s.namespaceUnprotectedRows(t, "password_reset_request"), cfg.Counters.MaxRows+3, "the flow turned over")
-
-	s.clock.Advance(time.Minute)
-	s.askedReset(t, "ada@example.com", "X-Forwarded-For", "10.8.0.1")
-	noMail(t, s.mailbox)
-}
-
 // A household's invite-mail limit holds through a turnover of the flow's
 // rows driven by other households' invitations.
 func TestAHouseholdsInviteMailLimitSurvivesATurnover(t *testing.T) {
 	cfg := appConfig(testHTTPConfig())
-	cfg.Counters.MaxRows = 4
+	cfg.Counters.MaxRows = 10 // a household's own rows count too, so the ceiling leaves room for four
 	cfg.Invites.HouseholdMailLimit = 2
 	s := newInviteAppStack(t, cfg)
 	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
@@ -236,12 +209,13 @@ func TestAHouseholdsInviteMailLimitSurvivesATurnover(t *testing.T) {
 	ada.invite(t, "Lou", "lou@example.com")
 	s.mailbox.receive(t)
 
-	for i := range 8 {
+	for i := range 3 {
 		other := membersAPI{s, s.createHousehold(t, fmt.Sprintf("owner%d@example.com", i), "en")}
 		other.invite(t, "Guest", fmt.Sprintf("guest%d@example.com", i))
 		s.mailbox.receive(t)
 	}
-	assert.LessOrEqual(t, s.namespaceUnprotectedRows(t, "invites"), cfg.Counters.MaxRows+1, "the flow turned over")
+	assert.Less(t, s.namespaceUnprotectedRows(t, "invites"), 5, "the flow turned over: five addresses were counted")
+	assert.LessOrEqual(t, s.namespaceRows(t, "invites"), cfg.Counters.MaxRows+1)
 	requireRefusal(t, ada.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, "Max", "max@example.com")), http.StatusTooManyRequests, "too_many_requests")
 	noMail(t, s.mailbox)
 }
@@ -260,13 +234,12 @@ func TestWhichCountersAreProtected(t *testing.T) {
 	cfg := proxiedConfig()
 	s := newAppStack(t, cfg)
 	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
-	// A request for an address nobody has, and one for a member's: the
-	// recipient counters of members only are protected.
+	// A request for an address nobody has, and one for a member's: nothing
+	// in a reset request is protected, so that nothing tells them apart.
 	s.askedReset(t, "nobody@example.com", "X-Forwarded-For", "10.1.0.1")
-	assert.Zero(t, s.protectedNamespaceRows(t, "password_reset_request"))
 	s.askedReset(t, "ada@example.com", "X-Forwarded-For", "10.1.0.2")
 	resetToken(t, s.mailbox.receive(t))
-	assert.Equal(t, 2, s.protectedNamespaceRows(t, "password_reset_request"), "the minute and the hour of the member")
+	assert.Zero(t, s.protectedNamespaceRows(t, "password_reset_request"))
 	// A household creation request: address and recipient, whoever they are.
 	s.completeSignup(t, "Bea", "bea@example.com", testPassword, "Europe/Paris", "en")
 	assert.Zero(t, s.protectedNamespaceRows(t, "request_household_confirmation"))
@@ -319,13 +292,13 @@ func TestACooldownSurvivesNewAddressTrafficAtTheCeiling(t *testing.T) {
 // household inviting the same address inside the minute sends nothing.
 func TestAnInviteCooldownSurvivesOtherInvitationsAtTheCeiling(t *testing.T) {
 	cfg := appConfig(testHTTPConfig())
-	cfg.Counters.MaxRows = 6
+	cfg.Counters.MaxRows = 14 // the households' own rows count against it too
 	s := newInviteAppStack(t, cfg)
 	owners := make([]membersAPI, 4)
 	for i := range owners {
 		owners[i] = membersAPI{s, s.createHousehold(t, fmt.Sprintf("owner%d@example.com", i), "en")}
 	}
-	s.liveFillers(t, "invites", 6)
+	s.liveFillers(t, "invites", 14)
 	s.clock.Advance(11 * time.Second) // the ceiling counts the table again
 
 	owners[0].invite(t, "Kim", "kim@example.com")
@@ -339,23 +312,66 @@ func TestAnInviteCooldownSurvivesOtherInvitationsAtTheCeiling(t *testing.T) {
 }
 
 // At a flow's ceiling, a password reset request for a member and one for an
-// email with no account do the same work, and so evict the same number of
-// rows: whether the counters will be protected is not a difference a requester
-// can time.
-func TestResetRequestsEvictTheSameForAMemberAndAnUnknownEmail(t *testing.T) {
-	evicted := func(email string) int {
+// email with no account do the same work: the same rows are evicted, the same
+// rows are left and the same count, on the first request, on the next request
+// from another address, and on a second request for the same email a minute
+// later. Nothing a requester can time tells the two apart.
+func TestResetRequestsLeaveTheSameTraceForAMemberAndAnUnknownEmail(t *testing.T) {
+	type trace struct{ fillers, total int }
+	run := func(email string) []trace {
 		cfg := proxiedConfig()
-		cfg.Counters.MaxRows = 8
+		cfg.Counters.MaxRows = 12
 		s := newAppStack(t, cfg)
-		s.liveFillers(t, "password_reset_request", 8)
+		s.liveFillers(t, "password_reset_request", 12)
 		s.createHousehold(t, "ada@example.com", "en")
+		look := func() trace {
+			var tr trace
+			require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE key IN (
+				SELECT sha256(convert_to('live password_reset_request' || i, 'UTF8')) FROM generate_series(1, 12) i)`).Scan(&tr.fillers))
+			tr.total = s.namespaceRows(t, "password_reset_request")
+			return tr
+		}
+		var out []trace
 		s.askedReset(t, email, "X-Forwarded-For", "10.30.0.1")
-		var left int
-		require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE key IN (
-			SELECT sha256(convert_to('live password_reset_request' || i, 'UTF8')) FROM generate_series(1, 8) i)`).Scan(&left))
-		return 8 - left
+		out = append(out, look())
+		s.clock.Advance(11 * time.Second) // the ceiling counts the table again
+		s.askedReset(t, "other@example.com", "X-Forwarded-For", "10.30.0.2")
+		out = append(out, look())
+		s.clock.Advance(time.Minute)
+		s.askedReset(t, email, "X-Forwarded-For", "10.30.0.1")
+		s.askedReset(t, "another@example.com", "X-Forwarded-For", "10.30.0.3")
+		out = append(out, look())
+		return out
 	}
-	member, unknown := evicted("ada@example.com"), evicted("nobody@example.com")
-	assert.Equal(t, 3, unknown, "the address and the two recipient counters")
+	member, unknown := run("ada@example.com"), run("nobody@example.com")
+	require.Len(t, unknown, 3)
+	assert.Less(t, unknown[0].fillers, 12, "the flow was making room")
 	assert.Equal(t, unknown, member)
+}
+
+// The same at the ceiling of sign_in_throttles: after a wrong try for a
+// member's email and after one for an unknown email, the next request from
+// another address evicts the same number of rows, because the first left the
+// ceiling's count where the other did.
+func TestASignInTryLeavesTheSameCountForAMemberAndAnUnknownEmail(t *testing.T) {
+	run := func(email string) (fillers, total int) {
+		cfg := proxiedConfig()
+		cfg.Counters.MaxRows = 18
+		s := newAppStack(t, cfg)
+		s.createHousehold(t, "ada@example.com", "en")
+		_, err := s.superuser.Exec(t.Context(), `INSERT INTO sign_in_throttles (key, updated_at)
+			SELECT sha256(convert_to('filler ' || i, 'UTF8')), $1 FROM generate_series(1, 18) i`, s.clock.Now().Add(-time.Hour))
+		require.NoError(t, err)
+		s.signInFrom(t, "10.31.0.1", email, "guess")
+		s.clock.Advance(11 * time.Second) // the ceiling counts the table again
+		s.signInFrom(t, "10.31.0.2", "other@example.com", "guess")
+		require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM sign_in_throttles WHERE key IN (
+			SELECT sha256(convert_to('filler ' || i, 'UTF8')) FROM generate_series(1, 18) i)`).Scan(&fillers))
+		return fillers, s.rows(t, "sign_in_throttles")
+	}
+	mf, mt := run("ada@example.com")
+	uf, ut := run("nobody@example.com")
+	assert.Equal(t, 12, uf, "two requests of three rows each made room")
+	assert.Equal(t, uf, mf)
+	assert.Equal(t, ut, mt)
 }

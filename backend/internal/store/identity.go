@@ -94,8 +94,8 @@ type Throttle struct {
 	LastFailureAt *time.Time
 	// CountingSince is when the current count of Failures started.
 	CountingSince *time.Time
-	// Protected marks the row of a member's email: the ceiling does not count
-	// it and eviction never takes it (service/ceiling.go).
+	// Protected marks the row of a member's email: eviction never takes it
+	// (service/ceiling.go). It counts against the ceiling like any other.
 	Protected bool
 }
 
@@ -116,8 +116,7 @@ type ThrottleRepository interface {
 	Create(ctx context.Context, key []byte, protected bool) (t Throttle, created bool, err error)
 	// Save writes the throttle, its Protected included.
 	Save(ctx context.Context, t Throttle, at time.Time) error
-	// Count returns how many throttles are stored that are not protected:
-	// the ones that count against the ceiling.
+	// Count returns how many throttles are stored, protected or not.
 	Count(ctx context.Context) (int64, error)
 	// Evict removes at most limit unprotected throttles, never one of keep,
 	// to make room, and says how many it removed. The ones not paused in
@@ -159,8 +158,8 @@ type RateLimitRepository interface {
 	// Hit counts one request for key in the window that started within
 	// window of now (a new one when that is over) and returns it. A row it
 	// creates belongs to namespace, the flow the counter serves, is
-	// protected as given (the ceiling does not count a protected row and
-	// eviction never takes it; service/ceiling.go), and ends when the window
+	// protected as given (eviction never takes a protected row; it counts
+	// against the ceiling all the same; service/ceiling.go), and ends when the window
 	// does; a window that restarts ends window after now. A row that exists
 	// keeps its namespace and its protection.
 	Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (RateWindow, error)
@@ -171,8 +170,8 @@ type RateLimitRepository interface {
 	// at start. A window restarted since, or a key without a row, is left
 	// alone.
 	GiveBack(ctx context.Context, key []byte, start time.Time) error
-	// CountByNamespace returns how many counters each namespace holds that
-	// are not protected: the ones that count against its ceiling. Rows made
+	// CountByNamespace returns how many counters each namespace holds,
+	// protected or not. Rows made
 	// before namespaces existed are under the empty one.
 	CountByNamespace(ctx context.Context) (map[string]int64, error)
 	// Peek returns the counters that exist among keys, in no order and

@@ -191,12 +191,13 @@ func (s *Confirmations) Run(ctx context.Context) {
 	}
 }
 
-// hasAccount tells whether an address already belongs to a member, with its
-// own bounded budget for the lookup: the SMTP send that follows, in the
-// delivery worker, gets its configured timeout from a fresh start.
-func (a *AccountService) hasAccount(ctx context.Context, email string) (bool, error) {
+// hasAccount tells the delivery worker whether an address already belongs to
+// a member, with its own bounded budget for the lookup: the SMTP send that
+// follows gets its configured timeout from a fresh start.
+func (s *Confirmations) hasAccount(ctx context.Context, email string) (bool, error) {
 	lookupCtx, cancel := context.WithTimeout(ctx, mailLookupTimeout)
 	defer cancel()
+	a := s.accounts
 	var used bool
 	err := a.IdentityTx.Do(lookup.WithEmail(lookupCtx, email), func(ctx context.Context) error {
 		_, err := a.Credentials.FindByEmail(ctx, email)
@@ -211,7 +212,7 @@ func (a *AccountService) hasAccount(ctx context.Context, email string) (bool, er
 
 func (s *Confirmations) deliver(ctx context.Context, job confirmationDelivery) {
 	ctx = observability.WithRequestID(ctx, job.requestID)
-	used, err := s.accounts.hasAccount(ctx, job.email)
+	used, err := s.hasAccount(ctx, job.email)
 	if err == nil {
 		// The SMTP sender applies its configured timeout from this point.
 		err = s.sender.Send(ctx, s.message(job, used))
@@ -307,9 +308,8 @@ type confirmationLimit struct {
 	max    int
 	window time.Duration
 	// protected: the key names something that exists (a household, a live
-	// link, a member's email), so its row is created even when the flow is
-	// full, does not count against the ceiling and is never evicted
-	// (ceiling.go).
+	// link), so its row is never evicted (ceiling.go). It counts against the
+	// ceiling and needs room like any other.
 	protected bool
 }
 
@@ -372,7 +372,7 @@ func (s *AccountService) hitLimit(ctx context.Context, scope string, limit confi
 		}
 	} else {
 		w, err = s.RateLimits.Hit(ctx, limit.key, scope, limit.protected, now, limit.window)
-		if err == nil && w.Created && !limit.protected {
+		if err == nil && w.Created {
 			*created += 1
 		}
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 const countRateLimitsByNamespace = `-- name: CountRateLimitsByNamespace :many
-SELECT namespace, count(*) AS rows FROM rate_limits WHERE NOT protected GROUP BY namespace
+SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace
 `
 
 type CountRateLimitsByNamespaceRow struct {
@@ -21,8 +21,8 @@ type CountRateLimitsByNamespaceRow struct {
 	Rows      int64
 }
 
-// How many counters each namespace holds that count against its ceiling (a
-// protected one does not), in one pass over the table.
+// How many counters each namespace holds, protected or not, in one pass over
+// the table.
 func (q *Queries) CountRateLimitsByNamespace(ctx context.Context) ([]CountRateLimitsByNamespaceRow, error) {
 	rows, err := q.db.Query(ctx, countRateLimitsByNamespace)
 	if err != nil {
@@ -44,11 +44,11 @@ func (q *Queries) CountRateLimitsByNamespace(ctx context.Context) ([]CountRateLi
 }
 
 const countThrottles = `-- name: CountThrottles :one
-SELECT count(*) FROM sign_in_throttles WHERE NOT protected
+SELECT count(*) FROM sign_in_throttles
 `
 
-// Only the rows that count against the ceiling: a protected row (a member's
-// email) does not.
+// Every row counts against the ceiling, protected or not: a protected row is
+// only never evicted.
 func (q *Queries) CountThrottles(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countThrottles)
 	var count int64

@@ -22,7 +22,7 @@ func roomStack(t *testing.T, others int) (*AccountService, *memThrottles, time.T
 	require.NoError(t, err)
 	hash, err := passwords.Hash(t.Context(), "correct horse")
 	require.NoError(t, err)
-	f := &signInMember{hash: hash}
+	f := &signInMember{hash: hash, members: map[string]bool{"ada@example.com": true}}
 	th := &memThrottles{rows: map[string]store.Throttle{}}
 	for i := range others {
 		k := make([]byte, 32)

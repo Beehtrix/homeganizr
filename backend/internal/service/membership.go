@@ -519,7 +519,7 @@ func lifetimeDays(d time.Duration) int {
 // nothing to do, and such an invite can never be used.
 func (s *MembershipService) deliver(ctx context.Context, job inviteDelivery) {
 	ctx = observability.WithRequestID(ctx, job.requestID)
-	used, err := s.accounts.hasAccount(ctx, job.email)
+	used, err := s.mail.hasAccount(ctx, job.email)
 	if err == nil {
 		// The SMTP sender applies its configured timeout from this point.
 		err = s.mail.sender.Send(ctx, s.message(job, used))

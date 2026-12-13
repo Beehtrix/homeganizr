@@ -238,8 +238,9 @@ func (r *ThrottleRepository) DeleteStale(ctx context.Context, before, now time.T
 // evictStatementTimeout is the statement timeout of an eviction's
 // transaction: when dead index entries pile up behind an old snapshot, an
 // eviction that has become slow fails (and the request with it is refused,
-// closed) after this long instead of hanging.
-const evictStatementTimeout = "250ms"
+// closed) after this long instead of hanging. A variable so that a test can
+// shorten it until a real eviction runs out of time.
+var evictStatementTimeout = "250ms"
 
 // Evict makes room: the unprotected throttles that never paused first, the
 // least recently touched first, then, for what is still needed, those that

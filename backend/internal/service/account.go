@@ -440,7 +440,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 				}
 				var created bool
 				t, created, err = s.Throttles.Create(ctx, k.key, protected)
-				if created && !protected {
+				if created {
 					s.ceiling.added(tableThrottles, noNamespace, 1)
 				}
 			}

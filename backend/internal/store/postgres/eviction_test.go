@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -145,7 +146,7 @@ func TestThrottleEvictionPassesOverALockedRowWithoutWaiting(t *testing.T) {
 	assert.False(t, left[string(free)])
 }
 
-// The ceiling counts the unprotected throttles only; Create and Save write
+// The ceiling counts every throttle, protected or not; Create and Save write
 // whether a row is protected.
 func TestThrottleProtectionIsStored(t *testing.T) {
 	d := newTenancyDB(t)
@@ -161,7 +162,7 @@ func TestThrottleProtectionIsStored(t *testing.T) {
 		assert.False(t, o.Protected)
 		n, err := throttles.Count(ctx)
 		require.NoError(t, err)
-		assert.EqualValues(t, 1, n, "the member's row does not count")
+		assert.EqualValues(t, 2, n, "the member's row counts like any other")
 
 		// A row made unprotected is promoted by a save, and demoted by
 		// another.
@@ -172,12 +173,12 @@ func TestThrottleProtectionIsStored(t *testing.T) {
 		assert.True(t, locked.Protected)
 		n, err = throttles.Count(ctx)
 		require.NoError(t, err)
-		assert.Zero(t, n)
+		assert.EqualValues(t, 2, n)
 		locked.Protected = false
 		require.NoError(t, throttles.Save(ctx, locked, at))
 		n, err = throttles.Count(ctx)
 		require.NoError(t, err)
-		assert.EqualValues(t, 1, n)
+		assert.EqualValues(t, 2, n)
 
 		// A key that has a row keeps its own.
 		again, created, err := throttles.Create(ctx, member, false)
@@ -297,7 +298,7 @@ func TestRateLimitEvictionPassesOverALockedRowWithoutWaiting(t *testing.T) {
 
 // A hit writes the counter's protection and the end of its window when it
 // makes the row and when the window restarts, and leaves both alone for a hit
-// within the window; the count at the ceiling leaves out protected rows.
+// within the window; the count at the ceiling includes protected rows.
 func TestRateLimitHitWritesProtectionAndTheEndOfTheWindow(t *testing.T) {
 	d := newTenancyDB(t)
 	limits := NewRateLimitRepository()
@@ -342,7 +343,7 @@ func TestRateLimitHitWritesProtectionAndTheEndOfTheWindow(t *testing.T) {
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		counts, err := limits.CountByNamespace(ctx)
 		require.NoError(t, err)
-		assert.EqualValues(t, 1, counts["password_reset_request"], "the member's counter does not count")
+		assert.EqualValues(t, 2, counts["password_reset_request"], "a protected counter counts like any other")
 		found, err := limits.Peek(ctx, [][]byte{member, evictKey(9, 9)})
 		require.NoError(t, err)
 		require.Len(t, found, 1)
@@ -385,4 +386,41 @@ func TestEvictionRunsUnderAShortStatementTimeout(t *testing.T) {
 		assert.NotEqual(t, "250ms", timeout(ctx), "another transaction is not held to it")
 		return nil
 	}))
+}
+
+// An eviction that really runs out of its time is cancelled by the database
+// (SQLSTATE 57014) and surfaces as an error, which the service answers as "no
+// room": a real timeout, not only the setting.
+func TestAnEvictionThatRunsOutOfTimeSurfacesAsAnError(t *testing.T) {
+	d := newTenancyDB(t)
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO sign_in_throttles (key, updated_at)
+		SELECT sha256(convert_to('slow ' || i, 'UTF8')), $1 FROM generate_series(1, 100000) i`, at.Add(-time.Hour))
+	require.NoError(t, err)
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
+		SELECT sha256(convert_to('slow ' || i, 'UTF8')), 'invites', $1, 1, $2 FROM generate_series(1, 100000) i`, at.Add(-time.Hour), at.Add(-30*time.Minute))
+	require.NoError(t, err)
+
+	previous := evictStatementTimeout
+	evictStatementTimeout = "1ms"
+	t.Cleanup(func() { evictStatementTimeout = previous })
+
+	for name, evict := range map[string]func(ctx context.Context) error{
+		"throttles": func(ctx context.Context) error {
+			_, err := NewThrottleRepository().Evict(ctx, nil, 1<<30)
+			return err
+		},
+		"rate limits": func(ctx context.Context) error {
+			_, err := NewRateLimitRepository().Evict(ctx, "invites", nil, at, 1<<30)
+			return err
+		},
+	} {
+		var got error
+		_ = d.inIdentity(t, func(ctx context.Context) error {
+			got = evict(ctx)
+			return got
+		})
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, got, &pgErr, name)
+		assert.Equal(t, "57014", pgErr.Code, name)
+	}
 }

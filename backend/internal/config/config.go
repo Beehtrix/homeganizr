@@ -81,9 +81,9 @@ type LiveConfig struct {
 type CountersConfig struct {
 	// MaxRows is the ceiling on rows. It applies to sign_in_throttles as a
 	// whole and to each flow of rate_limits on its own (seven flows, so that
-	// table can hold up to seven times the value); counters that name a
-	// member, a household or a live link do not count against it. At the
-	// ceiling a request that needs a new row makes room by evicting old
+	// table can hold up to seven times the value). Counters
+	// that name a member, a household or a live link count against it like any
+	// other but are never evicted. At the ceiling a request that needs a new row makes room by evicting old
 	// unprotected rows, and is refused with the usual wait answer only when
 	// no room can be made.
 	MaxRows int `mapstructure:"max-rows"`
@@ -505,7 +505,7 @@ func AddFlags(fs *pflag.FlagSet) {
 	fs.Int("sign-in.email-limit", 50, "wrong sign-in tries for one email, from all network addresses together, within sign-in.email-window that pause that email")
 	fs.Duration("sign-in.email-window", time.Hour, "the window of sign-in.email-limit")
 	fs.Int("sign-in.network-limit", 200, "wrong sign-in tries from one IPv6 /48, whatever the emails, within an hour that pause that /48")
-	fs.Int("counters.max-rows", 1000000, "most rows sign_in_throttles may hold as a whole and each flow of rate_limits may hold on its own (seven flows, so up to seven times this in rate_limits); at the ceiling, a request that needs a new row makes room by evicting old rows of that table or flow, never one that names a member, a household or a live link, which do not count against it; it is refused only when no room can be made")
+	fs.Int("counters.max-rows", 1000000, "most rows sign_in_throttles may hold as a whole and each flow of rate_limits may hold on its own (seven flows, so up to seven times this in rate_limits); at the ceiling, a request that needs a new row makes room by evicting old rows of that table or flow, never one that names a member, a household or a live link, which count against it but are not evicted; it is refused only when no room can be made")
 	fs.Duration("sweep.interval", time.Hour, "how often expired sessions and stale sign-in and creation counters are deleted (also once at start-up)")
 	fs.Duration("live.ping-interval", 30*time.Second, "how often the server pings each live connection; one that does not answer within it is dropped")
 	fs.Duration("live.session-check-interval", time.Minute, "how often each live connection checks that its session is still on (without renewing it)")

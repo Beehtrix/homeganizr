@@ -22,38 +22,47 @@ import (
 // THE INVARIANT
 //
 //  1. A counter row is PROTECTED when its key names something that exists in
-//     the database: a member's email (an email that has an account), a
-//     household, a live link (a pending confirmation, an invite or a password
-//     reset token). Protected rows are bounded by what the database already
-//     holds. They do not count against the ceiling, are created even when
-//     the table or the flow is full, and are never evicted: only the sweep
-//     removes them, once stale.
+//     the database and whose survival the limits rest on: a member's email
+//     in sign_in_throttles (an email that has an account), a household's
+//     invite counters, a live link's counter (a pending confirmation, an
+//     invite or a password reset token). Protected rows are bounded by what
+//     the database already holds. They are never evicted: only the sweep
+//     removes them, once stale. They count against the ceiling and need
+//     room like any other row, so that a request leaves the count the same
+//     whether its rows are protected or not.
 //  2. Every other row is UNPROTECTED: an address, a network (/48), an email
-//     and address pair, an email with no account, a recipient that is not a
-//     member. Only these count against the ceiling. When a request needs a
-//     new unprotected row and its table (for rate_limits, its flow) is at the
-//     ceiling, room is made by evicting unprotected rows of that table (that
-//     flow), never one of the request's own keys. In sign_in_throttles, the
-//     rows that never paused in their current state go first, the least
-//     recently touched first, which takes the rows that count nothing any
-//     more before the live counts; only then the rows that have paused, a
-//     lapsed pause before a live one, the live pause that ends soonest last.
-//     A row that has paused outlives one that never did because it carries
-//     the escalation level. In rate_limits, a window already over goes first, and then the live
-//     counters by when their window started, the oldest first (not by when
-//     it ends): a one-minute cooldown that just started outlives the counts
-//     of an hour, and is evicted only if the flow took a ceiling's worth of
-//     newer counters since it started.
+//     and address pair, an email with no account, a recipient (a password
+//     reset recipient is never protected, so that nothing tells a member
+//     from another address). When a request needs new rows and its table
+//     (for rate_limits, its flow) is at the ceiling, room is made for every
+//     row it lacks, protected or not, by evicting unprotected rows of that
+//     table (that flow), never one of the request's own keys. In
+//     sign_in_throttles, the rows that never paused in their current state
+//     go first, the least recently touched first, which takes the rows that
+//     count nothing any more before the live counts; only then the rows
+//     that have paused, a lapsed pause before a live one, the live pause
+//     that ends soonest last. A row that has paused outlives one that never
+//     did because it carries the escalation level. In rate_limits, a window
+//     already over goes first, and then the live counters by when their
+//     window started, the oldest first (not by when it ends): a one-minute
+//     cooldown that just started outlives the counts of an hour, and is
+//     evicted only if the flow took a ceiling's worth of newer counters
+//     since it started. If a table or flow ever held only protected rows,
+//     nothing would be evictable and requests that need rows would fail
+//     closed; that takes as many members, households and live links as the
+//     ceiling.
 //  3. So that: (a) at the ceiling a sign-in from a new address, or for a new
 //     email, is answered normally; (b) the wrong passwords accepted for one
 //     member's email never exceed what sign-in.email-limit and its pauses
 //     allow, whatever the number of addresses and the flood, because that
-//     email's row is protected, and a member's password reset mail limit and
-//     a household's invite mail limit hold the same way; (c) a paused
-//     address, network or pair stays paused while any unpaused unprotected
-//     row remains; (d) known and unknown emails get the same statements and
-//     the same answers: eviction counts the email's row as needed whether or
-//     not it will be protected.
+//     email's row is protected, and a household's invite mail limit holds
+//     the same way; (c) a paused address, network or pair stays paused while
+//     any unpaused unprotected row remains; (d) known and unknown emails run
+//     the same statements, evict the same number of rows and leave the same
+//     count, in sign-in (eviction counts the email's row as needed whether
+//     or not it will be protected) and in password reset; what differs is
+//     only that a member's email row survives a turnover that an unknown
+//     email's does not, which is the point of protecting it.
 //  4. If room cannot be made (what was evicted is fewer rows than needed,
 //     because everything evictable is locked by concurrent transactions, or
 //     because the eviction failed or ran out of its short statement

@@ -89,9 +89,9 @@ SET failures = $2, level = $3, blocked_until = $4, last_failure_at = $5, countin
 WHERE key = $1;
 
 -- name: CountThrottles :one
--- Only the rows that count against the ceiling: a protected row (a member's
--- email) does not.
-SELECT count(*) FROM sign_in_throttles WHERE NOT protected;
+-- Every row counts against the ceiling, protected or not: a protected row is
+-- only never evicted.
+SELECT count(*) FROM sign_in_throttles;
 
 -- name: EvictUnpausedThrottles :execrows
 -- The key = ANY(ARRAY(...)) form keeps the subquery an InitPlan that reads
@@ -171,9 +171,9 @@ UPDATE rate_limits SET hits = hits - 1
 WHERE key = sqlc.arg(key) AND window_start = sqlc.arg(window_start) AND hits > 0;
 
 -- name: CountRateLimitsByNamespace :many
--- How many counters each namespace holds that count against its ceiling (a
--- protected one does not), in one pass over the table.
-SELECT namespace, count(*) AS rows FROM rate_limits WHERE NOT protected GROUP BY namespace;
+-- How many counters each namespace holds, protected or not, in one pass over
+-- the table.
+SELECT namespace, count(*) AS rows FROM rate_limits GROUP BY namespace;
 
 -- name: PeekRateLimits :many
 -- The counters among keys that exist, without locking them: what a request
