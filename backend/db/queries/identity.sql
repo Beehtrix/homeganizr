@@ -30,18 +30,36 @@ SELECT public.hold_credential_verifier(@household_id::uuid, @member_id::uuid, @p
 -- name: CreateSession :exec
 -- Household transaction.
 INSERT INTO sessions (token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $5, $6);
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: GetSession :one
 -- Identity transaction presenting the token hash.
-SELECT token_hash, member_id, household_id, last_used_at, expires_at
+SELECT token_hash, member_id, household_id, created_at, last_used_at, expires_at
 FROM sessions
 WHERE token_hash = $1;
 
 -- name: TouchSession :execrows
--- Identity transaction presenting the token hash.
-UPDATE sessions SET last_used_at = $2, expires_at = $3
-WHERE token_hash = $1;
+-- Identity transaction presenting the token hash. The new end is never past
+-- the session's absolute end, max_life_seconds after its start, whatever the
+-- caller passes.
+UPDATE sessions
+SET last_used_at = sqlc.arg(last_used_at)::timestamptz,
+    expires_at = LEAST(sqlc.arg(expires_at)::timestamptz, created_at + make_interval(secs => sqlc.arg(max_life_seconds)::double precision))
+WHERE token_hash = sqlc.arg(token_hash)::bytea;
+
+-- name: FindSession :one
+-- Household transaction: a session of this household, with the device it
+-- belongs to (NULL for none).
+SELECT token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at
+FROM sessions
+WHERE household_id = $1 AND token_hash = $2;
+
+-- name: DeleteSessionsOfMember :many
+-- Household transaction: every session of the member ends, whether it has a
+-- device or not, and says which.
+DELETE FROM sessions
+WHERE household_id = $1 AND member_id = $2
+RETURNING token_hash, member_id;
 
 -- name: DeleteSession :execrows
 -- Identity transaction presenting the token hash.

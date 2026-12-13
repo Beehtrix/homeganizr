@@ -92,7 +92,7 @@ RETURNING token_hash, member_id;
 -- Household transaction: the member's devices that are remembered, with
 -- whether each has a session that is still on.
 SELECT d.id, d.browser, d.system, d.last_used_at,
-       EXISTS (SELECT 1 FROM sessions s WHERE s.household_id = d.household_id AND s.device_id = d.id AND s.expires_at > @now) AS signed_in
+       EXISTS (SELECT 1 FROM sessions s WHERE s.household_id = d.household_id AND s.device_id = d.id AND s.expires_at > @now AND s.created_at > @born_after) AS signed_in
 FROM devices d
 WHERE d.household_id = @household_id AND d.member_id = @member_id AND d.removed_at IS NULL AND d.last_used_at > @after
 ORDER BY d.last_used_at DESC, d.id;
@@ -113,6 +113,20 @@ SELECT public.remove_device($1, $2, $3, $4, $5, $6)::boolean AS removed;
 UPDATE devices SET last_used_at = $3
 WHERE devices.household_id = $1 AND devices.removed_at IS NULL
   AND devices.id = (SELECT s.device_id FROM sessions s WHERE s.household_id = $1 AND s.token_hash = $2);
+
+-- name: GetDevice :one
+-- Household transaction: a current device of the household, as a sign-in
+-- reads it.
+SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
+       failures, level, blocked_until, last_failure_at, counting_since
+FROM devices
+WHERE household_id = $1 AND id = $2 AND removed_at IS NULL;
+
+-- name: SignOutOtherDevices :one
+-- Household transaction: every device of the member but one is marked
+-- removed, and its marker hash erased, through the owner's function, in one
+-- statement. keep may be NULL: none stays.
+SELECT public.sign_out_other_devices(@household_id::uuid, @member_id::uuid, sqlc.narg(keep)::uuid, @at::timestamptz)::boolean AS done;
 
 -- name: DeleteStaleDevices :one
 -- Identity transaction: through the owner's function, which shows no row to

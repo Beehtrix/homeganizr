@@ -89,7 +89,7 @@ func (q *Queries) CreateCredential(ctx context.Context, arg CreateCredentialPara
 
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateSessionParams struct {
@@ -98,6 +98,7 @@ type CreateSessionParams struct {
 	HouseholdID uuid.UUID
 	DeviceID    *uuid.UUID
 	CreatedAt   time.Time
+	LastUsedAt  time.Time
 	ExpiresAt   time.Time
 }
 
@@ -109,6 +110,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.HouseholdID,
 		arg.DeviceID,
 		arg.CreatedAt,
+		arg.LastUsedAt,
 		arg.ExpiresAt,
 	)
 	return err
@@ -182,6 +184,44 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) (int64, e
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSessionsOfMember = `-- name: DeleteSessionsOfMember :many
+DELETE FROM sessions
+WHERE household_id = $1 AND member_id = $2
+RETURNING token_hash, member_id
+`
+
+type DeleteSessionsOfMemberParams struct {
+	HouseholdID uuid.UUID
+	MemberID    uuid.UUID
+}
+
+type DeleteSessionsOfMemberRow struct {
+	TokenHash []byte
+	MemberID  uuid.UUID
+}
+
+// Household transaction: every session of the member ends, whether it has a
+// device or not, and says which.
+func (q *Queries) DeleteSessionsOfMember(ctx context.Context, arg DeleteSessionsOfMemberParams) ([]DeleteSessionsOfMemberRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfMember, arg.HouseholdID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteSessionsOfMemberRow
+	for rows.Next() {
+		var i DeleteSessionsOfMemberRow
+		if err := rows.Scan(&i.TokenHash, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteStaleRateLimits = `-- name: DeleteStaleRateLimits :execrows
@@ -388,6 +428,44 @@ func (q *Queries) EvictUnpausedThrottles(ctx context.Context, arg EvictUnpausedT
 	return result.RowsAffected(), nil
 }
 
+const findSession = `-- name: FindSession :one
+SELECT token_hash, member_id, household_id, device_id, created_at, last_used_at, expires_at
+FROM sessions
+WHERE household_id = $1 AND token_hash = $2
+`
+
+type FindSessionParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+}
+
+type FindSessionRow struct {
+	TokenHash   []byte
+	MemberID    uuid.UUID
+	HouseholdID uuid.UUID
+	DeviceID    *uuid.UUID
+	CreatedAt   time.Time
+	LastUsedAt  time.Time
+	ExpiresAt   time.Time
+}
+
+// Household transaction: a session of this household, with the device it
+// belongs to (NULL for none).
+func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindSessionRow, error) {
+	row := q.db.QueryRow(ctx, findSession, arg.HouseholdID, arg.TokenHash)
+	var i FindSessionRow
+	err := row.Scan(
+		&i.TokenHash,
+		&i.MemberID,
+		&i.HouseholdID,
+		&i.DeviceID,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const findThrottle = `-- name: FindThrottle :one
 SELECT key, failures, level, blocked_until, last_failure_at, counting_since, protected
 FROM sign_in_throttles
@@ -481,7 +559,7 @@ func (q *Queries) GetCredentialByMember(ctx context.Context, arg GetCredentialBy
 }
 
 const getSession = `-- name: GetSession :one
-SELECT token_hash, member_id, household_id, last_used_at, expires_at
+SELECT token_hash, member_id, household_id, created_at, last_used_at, expires_at
 FROM sessions
 WHERE token_hash = $1
 `
@@ -490,6 +568,7 @@ type GetSessionRow struct {
 	TokenHash   []byte
 	MemberID    uuid.UUID
 	HouseholdID uuid.UUID
+	CreatedAt   time.Time
 	LastUsedAt  time.Time
 	ExpiresAt   time.Time
 }
@@ -502,6 +581,7 @@ func (q *Queries) GetSession(ctx context.Context, tokenHash []byte) (GetSessionR
 		&i.TokenHash,
 		&i.MemberID,
 		&i.HouseholdID,
+		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 	)
@@ -734,19 +814,29 @@ func (q *Queries) SetEvictionTimeout(ctx context.Context, timeout string) error 
 }
 
 const touchSession = `-- name: TouchSession :execrows
-UPDATE sessions SET last_used_at = $2, expires_at = $3
-WHERE token_hash = $1
+UPDATE sessions
+SET last_used_at = $1::timestamptz,
+    expires_at = LEAST($2::timestamptz, created_at + make_interval(secs => $3::double precision))
+WHERE token_hash = $4::bytea
 `
 
 type TouchSessionParams struct {
-	TokenHash  []byte
-	LastUsedAt time.Time
-	ExpiresAt  time.Time
+	LastUsedAt     time.Time
+	ExpiresAt      time.Time
+	MaxLifeSeconds float64
+	TokenHash      []byte
 }
 
-// Identity transaction presenting the token hash.
+// Identity transaction presenting the token hash. The new end is never past
+// the session's absolute end, max_life_seconds after its start, whatever the
+// caller passes.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, touchSession, arg.TokenHash, arg.LastUsedAt, arg.ExpiresAt)
+	result, err := q.db.Exec(ctx, touchSession,
+		arg.LastUsedAt,
+		arg.ExpiresAt,
+		arg.MaxLifeSeconds,
+		arg.TokenHash,
+	)
 	if err != nil {
 		return 0, err
 	}
