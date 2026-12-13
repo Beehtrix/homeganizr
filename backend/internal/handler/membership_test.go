@@ -35,8 +35,10 @@ func (s stubMembership) ListInvites(context.Context) ([]store.Invite, error) { r
 func (s stubMembership) Invite(context.Context, string, string) (store.Invite, error) {
 	return s.invite, s.err
 }
-func (s stubMembership) Resend(context.Context, uuid.UUID) (store.Invite, error) { return s.invite, s.err }
-func (s stubMembership) Withdraw(context.Context, uuid.UUID) error              { return s.err }
+func (s stubMembership) Resend(context.Context, uuid.UUID) (store.Invite, error) {
+	return s.invite, s.err
+}
+func (s stubMembership) Withdraw(context.Context, uuid.UUID) error { return s.err }
 func (s stubMembership) Accept(_ context.Context, _, _, language string, _ service.Client) (service.SignedIn, error) {
 	if s.language != nil {
 		*s.language = language
@@ -49,6 +51,9 @@ type fixedCookies struct{}
 
 func (fixedCookies) Issue(token string) string { return "s=" + token }
 func (fixedCookies) Clear() string             { return "s=" }
+func (fixedCookies) IssueFor(token string, _ time.Duration) string {
+	return "s=" + token
+}
 
 func membershipHandler(s stubMembership) *handler.Handler {
 	return handler.New(nil, nil, nil, fixedCookies{}).WithMembership(s)

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -52,6 +53,11 @@ type Identity struct {
 	// hash of its value, never the value), so that signing out ends that
 	// session alone. It is nil for a proof that is not a session.
 	SessionKey []byte
+	// SessionRemaining is how long the session the request was proven with
+	// lasts from this request, by the server's clock, after any renewal this
+	// request made: the age a cookie that carries it again may have. Zero
+	// for a proof that is not a session.
+	SessionRemaining time.Duration
 	// Agent is what the access token the request was proven with gives,
 	// when it was one; nil otherwise.
 	Agent *AgentGrant

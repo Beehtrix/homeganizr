@@ -77,14 +77,37 @@ const (
 	maxEmailChars    = 254
 )
 
-// Sessions (docs/product.md, "Staying signed in"): a session lasts
-// SessionLifetime after its last use, and each use pushes the end back. The
+// Sessions (docs/product.md, "Staying signed in"; docs/tenancy.md, "How long
+// a session lasts, and how many"): a session lasts SessionLifetime after its
+// last use, and each use pushes the end back, but never past SessionMaxLife
+// after the session started (sessions.created_at, which nothing updates). The
 // end is written at most once per SessionRenewEvery, not on every request.
+// Neither length is a setting.
 const (
 	SessionLifetime   = 30 * 24 * time.Hour
+	SessionMaxLife    = 90 * 24 * time.Hour
 	SessionRenewEvery = time.Hour
 	sessionTokenBytes = 32
 )
+
+// sessionEnd is when a session that started at born and is used at now ends:
+// SessionLifetime after now, or SessionMaxLife after born, whichever is
+// earlier.
+func sessionEnd(born, now time.Time) time.Time {
+	end, last := now.Add(SessionLifetime), born.Add(SessionMaxLife)
+	if last.Before(end) {
+		return last
+	}
+	return end
+}
+
+// sessionOver tells whether a session that started at born, and ends at
+// expiresAt, is over at now: unused for SessionLifetime, or older than
+// SessionMaxLife, whatever expiresAt says (a row an earlier version wrote
+// may carry an end past it).
+func sessionOver(born, expiresAt, now time.Time) bool {
+	return !now.Before(expiresAt) || !now.Before(born.Add(SessionMaxLife))
+}
 
 // MemberColours are the colour markers, in the order they are handed out.
 var MemberColours = []string{"magenta", "yellow", "lime", "violet", "sky"}
@@ -840,6 +863,7 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 	now := s.now()
 	var (
 		session          store.Session
+		ends             time.Time
 		expired, renewed bool
 	)
 	err := s.IdentityTx.Do(lookup.WithSession(ctx, tokenHash), func(ctx context.Context) error {
@@ -848,15 +872,20 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 		if err != nil {
 			return err
 		}
-		if !now.Before(session.ExpiresAt) {
+		// Over by its use or by its age: the lookup holds a session to the
+		// absolute end itself, so that one an earlier version wrote past it
+		// goes at its next use.
+		if sessionOver(session.CreatedAt, session.ExpiresAt, now) {
 			expired = true
 			_, err := s.Sessions.Delete(ctx, tokenHash)
 			return err
 		}
 		if renew && now.Sub(session.LastUsedAt) >= SessionRenewEvery {
 			renewed = true
-			return s.Sessions.Touch(ctx, tokenHash, now, now.Add(SessionLifetime))
+			ends = sessionEnd(session.CreatedAt, now)
+			return s.Sessions.Touch(ctx, tokenHash, now, ends, SessionMaxLife)
 		}
+		ends = session.ExpiresAt
 		return nil
 	})
 	if errors.Is(err, store.ErrNotFound) || expired {
@@ -865,7 +894,7 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 	if err != nil {
 		return auth.Identity{}, false, err
 	}
-	id := auth.Identity{MemberID: session.MemberID, HouseholdID: session.HouseholdID, SessionKey: tokenHash}
+	id := auth.Identity{MemberID: session.MemberID, HouseholdID: session.HouseholdID, SessionKey: tokenHash, SessionRemaining: ends.Sub(now)}
 	err = s.HouseholdTx.Do(auth.With(ctx, id), func(ctx context.Context) error {
 		m, err := s.Members.Get(ctx, session.MemberID)
 		if err != nil {

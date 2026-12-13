@@ -151,21 +151,34 @@ func TestAMemberWhoStaysSignedInNeverLosesTheirDevicesMarker(t *testing.T) {
 			delete(ada.cookies, api.DevicesCookieName)
 		}
 	}
+	current := first
 	for day := range 100 {
 		s.clock.Advance(24 * time.Hour)
 		expire()
 		rec := s.asBrowser(t, ada, http.MethodGet, "/api/v1/me", "")
+		if rec.Code == http.StatusUnauthorized {
+			// Being signed in ends 90 days after the sign-in, however often the
+			// device is used; the device is still remembered, so the member
+			// signs in again there, which gives it a new marker.
+			require.GreaterOrEqual(t, day+1, 90, "the session ended before its 90 days")
+			require.Equal(t, http.StatusOK, s.signInAs(t, ada, home, "ada@example.com", testPassword).Code)
+			setAt = s.clock.Now()
+			current = ada.markers(t)
+			require.Len(t, current, 1)
+			require.NotEqual(t, first, current)
+			continue
+		}
 		require.Equal(t, http.StatusOK, rec.Code, "day %d", day+1)
 		ada.learn(rec)
 		if c := deviceCookie(rec); c != nil {
 			setAt = s.clock.Now()
-			assert.Equal(t, device.Format(first), c.Value, "sent again unchanged")
+			assert.Equal(t, device.Format(current), c.Value, "sent again unchanged")
 			assert.Equal(t, int((90 * 24 * time.Hour).Seconds()), c.MaxAge)
 			assert.True(t, c.HttpOnly)
 			assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
 		}
 	}
-	require.Equal(t, first, ada.markers(t), "the browser still holds the marker on day 100")
+	require.Equal(t, current, ada.markers(t), "the browser still holds the marker on day 100")
 	var lastUsed time.Time
 	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT last_used_at FROM devices`).Scan(&lastUsed))
 	assert.WithinDuration(t, s.clock.Now(), lastUsed.UTC(), 24*time.Hour, "each renewal pushes the device's last use back")

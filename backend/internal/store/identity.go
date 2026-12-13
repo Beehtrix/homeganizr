@@ -62,15 +62,26 @@ type Session struct {
 // SessionRepository stores sessions.
 type SessionRepository interface {
 	// Create starts a session for a member of the transaction's household
-	// (household transaction; s.HouseholdID is ignored).
+	// (household transaction; s.HouseholdID is ignored), with the start,
+	// last use and end the session carries.
 	Create(ctx context.Context, s Session) error
 	// Get returns the session with the hash (identity transaction presenting
-	// it), or ErrNotFound. An expired session is returned: the caller
-	// decides.
+	// it), or ErrNotFound. An expired session, or one past its absolute end,
+	// is returned: the caller decides.
 	Get(ctx context.Context, tokenHash []byte) (Session, error)
+	// Find returns a session of the transaction's household by its hash,
+	// with the device it belongs to (household transaction); ErrNotFound when
+	// it is gone.
+	Find(ctx context.Context, tokenHash []byte) (Session, error)
 	// Touch pushes back the end of the session with the hash (identity
-	// transaction presenting it); ErrNotFound when it is gone.
-	Touch(ctx context.Context, tokenHash []byte, lastUsedAt, expiresAt time.Time) error
+	// transaction presenting it); ErrNotFound when it is gone. The end
+	// written is expiresAt or maxLife after the session's start, whichever
+	// is earlier: the database itself keeps a renewal inside the absolute
+	// end, whatever the caller passes.
+	Touch(ctx context.Context, tokenHash []byte, lastUsedAt, expiresAt time.Time, maxLife time.Duration) error
+	// EndAllOf deletes every session of the member, whether it has a device
+	// or not, and says which (household transaction).
+	EndAllOf(ctx context.Context, memberID uuid.UUID) ([]EndedSession, error)
 	// Delete deletes the session with the hash (identity transaction
 	// presenting it), and reports whether there was one.
 	Delete(ctx context.Context, tokenHash []byte) (bool, error)

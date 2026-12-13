@@ -17,6 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/homeganizr/homeganizr/backend/internal/afterwrite"
 	"github.com/homeganizr/homeganizr/backend/internal/device"
 	"github.com/homeganizr/homeganizr/backend/internal/i18n"
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
@@ -129,6 +130,12 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 		if c.issues[key] && !c.checkIssue(ctx, w, r) {
 			return
 		}
+		var afterWrite *afterwrite.Queue
+		if c.issues[key] {
+			// What an operation that sets cookies publishes about its change
+			// waits until its answer has been written.
+			ctx, afterWrite = afterwrite.With(ctx)
+		}
 		if c.issues[key] && c.devices != nil {
 			// What the browser says about itself, for the operations that
 			// start a session, and the means to answer with the devices
@@ -192,6 +199,13 @@ func (c *contract) middleware(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+		if afterWrite != nil && afterWrite.Pending() {
+			// The answer, with its cookies, is on its way to the browser
+			// before the windows that depend on them are told. (A writer that
+			// cannot flush leaves the answer to the end of the request.)
+			_ = http.NewResponseController(w).Flush()
+			afterWrite.Run()
+		}
 	})
 }
 

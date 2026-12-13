@@ -107,8 +107,18 @@ type DeviceRepository interface {
 	EndSessions(ctx context.Context, ids []uuid.UUID) ([]EndedSession, error)
 	// ListForMember returns the member's devices last used after after,
 	// the most recently used first, with whether each has a session that
-	// is still on at now (household transaction).
-	ListForMember(ctx context.Context, memberID uuid.UUID, now, after time.Time) ([]DeviceListing, error)
+	// is still on at now and was started after bornAfter, the absolute end
+	// of a session counted back from now (household transaction).
+	ListForMember(ctx context.Context, memberID uuid.UUID, now, after, bornAfter time.Time) ([]DeviceListing, error)
+	// Get returns a current device of the transaction's household
+	// (household transaction); ErrNotFound when it is gone or removed.
+	Get(ctx context.Context, id uuid.UUID) (Device, error)
+	// SignOutOthers marks every device of the member but keep removed, at
+	// at, by the member, and erases their marker hashes, in one statement,
+	// after taking all of the member's devices in id order (household
+	// transaction). keep may be uuid.Nil: none stays. ErrNotFound when the
+	// member is not a live member of the household.
+	SignOutOthers(ctx context.Context, memberID, keep uuid.UUID, at time.Time) error
 	// OfSession returns the device the session with the hash belongs to
 	// (household transaction); ErrNotFound for a session of no device.
 	OfSession(ctx context.Context, tokenHash []byte) (uuid.UUID, error)

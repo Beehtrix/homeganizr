@@ -136,7 +136,7 @@ func (AgentTokenCarrier) Read(r *http.Request) (auth.Proof, bool) {
 }
 
 // Renewed does nothing: a token is never renewed on the client.
-func (AgentTokenCarrier) Renewed(http.ResponseWriter, auth.Proof) {}
+func (AgentTokenCarrier) Renewed(http.ResponseWriter, auth.Proof, time.Duration) {}
 
 // Rejected does nothing: the tool call answers not_signed_in.
 func (AgentTokenCarrier) Rejected(http.ResponseWriter, auth.Proof) {}

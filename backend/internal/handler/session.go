@@ -29,6 +29,8 @@ type Accounts interface {
 // that start and end a session set it, as the contract says.
 type SessionCookies interface {
 	Issue(token string) string
+	// IssueFor is Issue for a session that lasts remaining from now.
+	IssueFor(token string, remaining time.Duration) string
 	Clear() string
 }
 

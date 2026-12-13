@@ -155,6 +155,9 @@ func TestCredentialRepository(t *testing.T) {
 	}))
 }
 
+// ninetyDays is the absolute length of a session, as the service counts it.
+const ninetyDays = 90 * 24 * time.Hour
+
 func TestSessionRepository(t *testing.T) {
 	// The sweep goes by the database's clock, so this test's times are real.
 	at := time.Now().UTC().Truncate(time.Microsecond)
@@ -188,12 +191,12 @@ func TestSessionRepository(t *testing.T) {
 		_, err = sessions.Get(ctx, stale)
 		require.ErrorIs(t, err, store.ErrNotFound, "a session that is not presented is not visible")
 
-		require.NoError(t, sessions.Touch(ctx, hash, at.Add(time.Minute), at.Add(2*time.Hour)))
+		require.NoError(t, sessions.Touch(ctx, hash, at.Add(time.Minute), at.Add(2*time.Hour), ninetyDays))
 		s, err = sessions.Get(ctx, hash)
 		require.NoError(t, err)
 		assert.True(t, s.LastUsedAt.Equal(at.Add(time.Minute)))
 		assert.True(t, s.ExpiresAt.Equal(at.Add(2*time.Hour)))
-		require.ErrorIs(t, sessions.Touch(ctx, stale, at, at), store.ErrNotFound)
+		require.ErrorIs(t, sessions.Touch(ctx, stale, at, at, ninetyDays), store.ErrNotFound)
 		return nil
 	}))
 
@@ -245,7 +248,7 @@ func TestSessionRepository(t *testing.T) {
 	require.NoError(t, d.inHousehold(t, hh, func(ctx context.Context) error {
 		_, err := sessions.Get(ctx, hash)
 		require.ErrorIs(t, err, ErrNotIdentityTransaction)
-		require.ErrorIs(t, sessions.Touch(ctx, hash, at, at), ErrNotIdentityTransaction)
+		require.ErrorIs(t, sessions.Touch(ctx, hash, at, at, ninetyDays), ErrNotIdentityTransaction)
 		_, err = sessions.Delete(ctx, hash)
 		require.ErrorIs(t, err, ErrNotIdentityTransaction)
 		_, err = sessions.DeleteExpired(ctx)

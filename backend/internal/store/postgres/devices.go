@@ -133,12 +133,12 @@ func (r *DeviceRepository) EndSessions(ctx context.Context, ids []uuid.UUID) ([]
 	return out, nil
 }
 
-func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now, after time.Time) ([]store.DeviceListing, error) {
+func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID, now, after, bornAfter time.Time) ([]store.DeviceListing, error) {
 	q, household, err := householdQueries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListMemberDevices(ctx, gen.ListMemberDevicesParams{Now: now, HouseholdID: household, MemberID: memberID, After: after})
+	rows, err := q.ListMemberDevices(ctx, gen.ListMemberDevicesParams{Now: now, BornAfter: bornAfter, HouseholdID: household, MemberID: memberID, After: after})
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +176,37 @@ func (r *DeviceRepository) Remove(ctx context.Context, memberID, id, actor uuid.
 		return err
 	}
 	if !removed {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := q.GetDevice(ctx, gen.GetDeviceParams{HouseholdID: household, ID: id})
+	if err != nil {
+		return store.Device{}, notFound(err)
+	}
+	return device(d.ID, d.HouseholdID, d.MemberID, d.MarkerHash, d.Browser, d.System, d.LastUsedAt, d.Failures, d.Level, d.BlockedUntil, d.LastFailureAt, d.CountingSince), nil
+}
+
+func (r *DeviceRepository) SignOutOthers(ctx context.Context, memberID, keep uuid.UUID, at time.Time) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	var kept *uuid.UUID
+	if keep != uuid.Nil {
+		kept = &keep
+	}
+	done, err := q.SignOutOtherDevices(ctx, gen.SignOutOtherDevicesParams{HouseholdID: household, MemberID: memberID, Keep: kept, At: at})
+	if err != nil {
+		return err
+	}
+	if !done {
 		return store.ErrNotFound
 	}
 	return nil

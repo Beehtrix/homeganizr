@@ -285,6 +285,7 @@ var definerCoverage = map[string]string{
 	"households_to_roll_forward":            "sweep: households_roll_forward_read",
 	"sweep_stale_devices":                   "sweep: devices_sweep_*",
 	"remove_device":                         "tenant policies only (devices_household)",
+	"sign_out_other_devices":                "tenant policies only (devices_household): TestSigningOutOtherDevicesMarksThemInOneStatement",
 	"adopt_session_device":                  "tenant policies only (sessions_household, devices_household): TestASessionWithoutADeviceIsAdoptedThroughTheTenantPolicies",
 	// TestPasswordResetFunctionsNeedTheirOwnerPolicies.
 	"issue_password_reset":      "owner policies: password_resets_owner_insert, password_resets_owner_read (RETURNING reads the new row)",
