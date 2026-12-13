@@ -10,6 +10,16 @@
 -- for its next run: FOR UPDATE SKIP LOCKED, ordered by the primary key, then a
 -- delete of exactly those rows. It never waits, so it can never be part of a
 -- deadlock, and the sessions it skips are the ones a removal is deleting now.
+
+-- Locking a row, as FOR UPDATE does, also needs an UPDATE policy that lets
+-- the row through, and forced row-level security binds the function's owner
+-- (the migration role, which is not a superuser): without this policy the
+-- sweep would see the expired sessions but lock, and so delete, none. Only
+-- the owner gets it, for expired sessions alone, and it lets nothing be
+-- written, as the other two sweeps' lock policies do (00005, 00016).
+CREATE POLICY sessions_sweep_lock ON public.sessions FOR UPDATE
+    TO CURRENT_USER USING (expires_at <= statement_timestamp()) WITH CHECK (false);
+
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION sweep_expired_sessions() RETURNS bigint
     LANGUAGE sql
@@ -40,3 +50,5 @@ AS $$
     SELECT pg_catalog.count(*) FROM gone
 $$;
 -- +goose StatementEnd
+
+DROP POLICY sessions_sweep_lock ON public.sessions;
