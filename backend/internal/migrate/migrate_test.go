@@ -87,6 +87,17 @@ func TestUpDownUp(t *testing.T) {
 		return n == 1
 	}
 	assert.True(t, ownerKept(), "the owner's row is kept by a restrictive policy")
+	// sessionSweep says whether the session sweep's lock policy exists and
+	// whether public.sweep_expired_sessions passes over held rows.
+	sessionSweep := func() (lockPolicy, skipsLocked bool) {
+		require.NoError(t, db.QueryRowContext(t.Context(), `
+			SELECT EXISTS (SELECT 1 FROM pg_policy WHERE polname = 'sessions_sweep_lock' AND polrelid = 'public.sessions'::regclass),
+			       (SELECT prosrc LIKE '%SKIP LOCKED%' FROM pg_proc WHERE oid = 'public.sweep_expired_sessions()'::regprocedure)`).Scan(&lockPolicy, &skipsLocked))
+		return lockPolicy, skipsLocked
+	}
+	lockPolicy, skipsLocked := sessionSweep()
+	assert.True(t, lockPolicy, "00017 gives the owner its lock policy on sessions")
+	assert.True(t, skipsLocked, "00017's sweep passes over held sessions")
 
 	// Every migration reverts and applies again, one step at a time.
 	for i := len(migrations) - 1; i >= 0; i-- {
@@ -94,6 +105,11 @@ func TestUpDownUp(t *testing.T) {
 		assert.Equal(t, migrations[i], rec.One("migration rolled back").Str("migration_name"))
 		if migrations[i] == "00008_invites.sql" {
 			assert.False(t, ownerKept(), "00008's down drops its policy on members")
+		}
+		if migrations[i] == "00017_sweep_without_waiting.sql" {
+			lockPolicy, skipsLocked := sessionSweep()
+			assert.False(t, lockPolicy, "00017's down drops its lock policy")
+			assert.False(t, skipsLocked, "00017's down puts the previous sweep back")
 		}
 	}
 	// Nothing granted is left behind: not even the right to use schema

@@ -291,12 +291,10 @@ func TestALinkRacingTheRemovalOfItsMember(t *testing.T) {
 
 // A reset ends a member's sessions all at once or not at all, and waits for
 // a session held elsewhere holding none; the session sweep passes over any
-// session another transaction holds and never waits. The member has two
-// expired sessions, stored in the opposite order to the one they end in
-// (the order the sweep's plan may walk them). Whichever of the two gets in
-// first, neither waits for the other while holding a session the other
-// needs, so neither is cancelled as a deadlock's victim, and every session
-// of the member ends.
+// session that another transaction holds and never waits. The member has two
+// expired sessions. Whichever of the two gets in first, neither waits for
+// the other while holding a session the other needs, so neither is
+// cancelled as a deadlock's victim, and every session of the member ends.
 func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
 	setUp := func(t *testing.T) (d tenancyDB, a, member uuid.UUID, link, first, second []byte) {
 		t.Helper()
@@ -316,16 +314,15 @@ func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
 		}
 		return d, a, member, link, first, second
 	}
-	// sweep runs the session sweep as the application role, walking the
-	// sessions by index. A sweep that waits for a lock fails within
-	// lock_timeout.
+	// sweep runs the session sweep as the application role. A sweep that
+	// waits for a lock fails within lock_timeout.
 	sweep := func(t *testing.T, d tenancyDB) (int64, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		var n int64
 		err := pgx.BeginFunc(ctx, d.app, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL lock_timeout = '1s'`); err != nil {
+			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '1s'`); err != nil {
 				return err
 			}
 			return tx.QueryRow(ctx, `SELECT sweep_expired_sessions()`).Scan(&n)
@@ -333,9 +330,11 @@ func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
 		return n, err
 	}
 
-	// A request holds the first session; the reset waits for it. The sweep
-	// meanwhile deletes the second and returns, passing over the first,
-	// and the reset ends the first once the request lets go.
+	// A request holds the first session. The reset visits the member's
+	// sessions in the order they are stored, so it waits for the first,
+	// holding none. The sweep meanwhile deletes the second and returns,
+	// passing over the first, and the reset ends the first once the request
+	// lets go. A sweep that waited, as the old one did, fails here.
 	t.Run("the reset first", func(t *testing.T) {
 		d, a, member, link, first, second := setUp(t)
 		commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -361,7 +360,8 @@ func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
 	})
 
 	// The sweep holds both sessions, deleting them; the reset waits for it
-	// and, once the sweep commits, finds no session left to end.
+	// and, once the sweep commits, finds no session left to end. This covers
+	// the other order; it passes with the old, waiting sweep too.
 	t.Run("the sweep first", func(t *testing.T) {
 		d, a, member, link, _, _ := setUp(t)
 		var swept int64

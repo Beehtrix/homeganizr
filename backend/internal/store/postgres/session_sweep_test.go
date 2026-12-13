@@ -14,7 +14,7 @@ import (
 // The session sweep runs as the tables' owner, which is not a superuser and
 // is bound by forced row-level security, and is called by the application
 // role, as serve calls it. It deletes the expired sessions it can lock and
-// passes over any another transaction holds, without waiting for them.
+// passes over any that another transaction holds, without waiting for them.
 
 // sweepSessions runs one session sweep as the app does: the application
 // role, an identity transaction, the repository. A sweep that waits for a
@@ -43,12 +43,12 @@ func (d tenancyDB) sweepSessions(t *testing.T) (int64, error) {
 // has its owner, Sam, and Kim; household b has its owner. Each of the three
 // has one expired session and one live one.
 type sweepFixture struct {
-	d                tenancyDB
-	a, b             uuid.UUID
-	sam, kim         uuid.UUID
-	kimExpired       []byte
-	expired, live    [][]byte
-	expiredElsewhere [][]byte
+	d              tenancyDB
+	a, b           uuid.UUID
+	sam, kim       uuid.UUID
+	kimExpired     []byte
+	expired, live  [][]byte
+	expiredNotKims [][]byte
 }
 
 func newSweepFixture(t *testing.T) sweepFixture {
@@ -69,7 +69,7 @@ func newSweepFixture(t *testing.T) sweepFixture {
 	insert(samExpired, a, sam, "-2 hours")
 	insert(bExpired, b, bOwner, "-1 second")
 	f.expired = [][]byte{f.kimExpired, samExpired, bExpired}
-	f.expiredElsewhere = [][]byte{samExpired, bExpired}
+	f.expiredNotKims = [][]byte{samExpired, bExpired}
 	for _, s := range []struct {
 		label      string
 		hh, member uuid.UUID
@@ -161,8 +161,8 @@ func TestTheSessionSweepPassesOverASessionARemovalHolds(t *testing.T) {
 
 	n, err := f.d.sweepSessions(t)
 	require.NoError(t, err, "the sweep does not wait for the sessions the removal holds")
-	assert.Equal(t, int64(len(f.expiredElsewhere)), n, "the expired sessions no one holds")
-	for _, h := range f.expiredElsewhere {
+	assert.Equal(t, int64(len(f.expiredNotKims)), n, "the expired sessions no one holds")
+	for _, h := range f.expiredNotKims {
 		assert.False(t, f.present(t, h))
 	}
 	assert.True(t, f.present(t, f.kimExpired), "Kim's expired session is the removal's, which has not ended")
