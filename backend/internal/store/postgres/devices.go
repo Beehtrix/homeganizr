@@ -68,6 +68,33 @@ func (r *DeviceRepository) SaveTries(ctx context.Context, id uuid.UUID, t store.
 	return err
 }
 
+func (r *DeviceRepository) LockOwn(ctx context.Context, id uuid.UUID) (store.Device, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := q.LockOwnDevice(ctx, gen.LockOwnDeviceParams{HouseholdID: household, ID: id})
+	if err != nil {
+		return store.Device{}, notFound(err)
+	}
+	return device(d.ID, d.HouseholdID, d.MemberID, d.MarkerHash, d.Browser, d.System, d.LastUsedAt, d.Failures, d.Level, d.BlockedUntil, d.LastFailureAt, d.CountingSince), nil
+}
+
+func (r *DeviceRepository) SaveOwnTries(ctx context.Context, id uuid.UUID, t store.Throttle) error {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := q.SaveOwnDeviceTries(ctx, gen.SaveOwnDeviceTriesParams{
+		HouseholdID: household, ID: id, Failures: clampInt32(t.Failures), Level: clampInt32(t.Level),
+		BlockedUntil: t.BlockedUntil, LastFailureAt: t.LastFailureAt, CountingSince: t.CountingSince,
+	})
+	if err == nil && n == 0 {
+		return store.ErrNotFound
+	}
+	return err
+}
+
 func (r *DeviceRepository) Create(ctx context.Context, d store.NewDevice) error {
 	q, household, err := householdQueries(ctx)
 	if err != nil {

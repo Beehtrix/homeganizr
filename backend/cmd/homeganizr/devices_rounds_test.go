@@ -152,6 +152,7 @@ func TestAMemberWhoStaysSignedInNeverLosesTheirDevicesMarker(t *testing.T) {
 		}
 	}
 	current := first
+	reSignedIn := false
 	for day := range 100 {
 		s.clock.Advance(24 * time.Hour)
 		expire()
@@ -166,6 +167,7 @@ func TestAMemberWhoStaysSignedInNeverLosesTheirDevicesMarker(t *testing.T) {
 			current = ada.markers(t)
 			require.Len(t, current, 1)
 			require.NotEqual(t, first, current)
+			reSignedIn = true
 			continue
 		}
 		require.Equal(t, http.StatusOK, rec.Code, "day %d", day+1)
@@ -178,6 +180,7 @@ func TestAMemberWhoStaysSignedInNeverLosesTheirDevicesMarker(t *testing.T) {
 			assert.Equal(t, http.SameSiteStrictMode, c.SameSite)
 		}
 	}
+	require.True(t, reSignedIn, "the session's 90 days ended inside the loop, which is what it tests")
 	require.Equal(t, current, ada.markers(t), "the browser still holds the marker on day 100")
 	var lastUsed time.Time
 	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT last_used_at FROM devices`).Scan(&lastUsed))
@@ -243,7 +246,7 @@ func TestEvictingADeviceAndRemovingItAtTheSameTimeNeverFail(t *testing.T) {
 		wg.Go(func() {
 			removal = s.asBrowser(t, newest, http.MethodDelete, "/api/v1/devices/"+oldest.String(), "")
 		})
-		time.Sleep(400 * time.Millisecond)
+		s.waitForALockWait(t, 1)
 	}
 	eleventh := newBrowser()
 	rec := s.signInAs(t, eleventh, "198.51.100.60", "ada@example.com", testPassword)

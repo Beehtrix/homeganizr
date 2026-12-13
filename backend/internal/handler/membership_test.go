@@ -32,7 +32,7 @@ type stubMembership struct {
 }
 
 func (s stubMembership) ListInvites(context.Context) ([]store.Invite, error) { return s.invites, s.err }
-func (s stubMembership) Invite(context.Context, string, string) (store.Invite, error) {
+func (s stubMembership) Invite(context.Context, string, string, string) (store.Invite, error) {
 	return s.invite, s.err
 }
 func (s stubMembership) Resend(context.Context, uuid.UUID) (store.Invite, error) {
@@ -94,7 +94,7 @@ func TestMembershipAnswers(t *testing.T) {
 			return written(t, resp.VisitListInvitesResponse)
 		},
 		"create": func(t *testing.T, s stubMembership) answer {
-			resp, err := membershipHandler(s).CreateInvite(ctx, gen.CreateInviteRequestObject{Body: &gen.CreateInviteRequest{Name: "Kim", Email: "kim@example.com"}})
+			resp, err := membershipHandler(s).CreateInvite(ctx, gen.CreateInviteRequestObject{Body: &gen.CreateInviteRequest{Name: "Kim", Email: "kim@example.com", Password: "p"}})
 			require.NoError(t, err)
 			return written(t, resp.VisitCreateInviteResponse)
 		},

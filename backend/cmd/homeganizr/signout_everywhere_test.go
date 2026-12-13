@@ -534,15 +534,28 @@ func TestASessionOlderThanItsAbsoluteEndIsRefusedWhateverItsEndSays(t *testing.T
 	assert.Equal(t, http.StatusOK, s.asBrowser(t, phone, http.MethodGet, "/api/v1/me", "").Code)
 	_ = phoneSession
 
-	// The sweep takes one nobody used.
-	other := newBrowser()
+	// The sweep takes one nobody used, by its end; one past its absolute end
+	// whose own end is far off is left to the lookup, which refuses and deletes
+	// it at its next use (the sweep does not scan for the absolute end).
+	other, unused := newBrowser(), newBrowser()
 	require.Equal(t, http.StatusOK, s.signInAs(t, other, "198.51.100.21", "ada@example.com", testPassword).Code)
+	require.Equal(t, http.StatusOK, s.signInAs(t, unused, "198.51.100.22", "ada@example.com", testPassword).Code)
 	_, err = s.superuser.Exec(t.Context(), `UPDATE sessions SET created_at = now() - interval '100 days', expires_at = now() + interval '200 days' WHERE token_hash = $1`, sessionKey(t, other.session()))
+	require.NoError(t, err)
+	_, err = s.superuser.Exec(t.Context(), `UPDATE sessions SET created_at = now() - interval '100 days', expires_at = now() - interval '1 hour' WHERE token_hash = $1`, sessionKey(t, unused.session()))
 	require.NoError(t, err)
 	_, err = s.sweeper.Accounts.Sweep(t.Context())
 	require.NoError(t, err)
-	_, there = s.sessionOfCookie(t, "ada@example.com", other.session())
+	_, there = s.sessionOfCookie(t, "ada@example.com", unused.session())
 	assert.False(t, there, "swept")
+	_, there = s.sessionOfCookie(t, "ada@example.com", other.session())
+	assert.True(t, there, "past its absolute end, far from its own: the sweep leaves it")
+	_, err = s.superuser.Exec(t.Context(), `UPDATE sessions SET created_at = $2, expires_at = $3 WHERE token_hash = $1`,
+		sessionKey(t, other.session()), s.clock.Now().Add(-service.SessionMaxLife-time.Hour), s.clock.Now().Add(100*24*time.Hour))
+	require.NoError(t, err)
+	requireRefusal(t, s.asBrowser(t, other, http.MethodGet, "/api/v1/me", ""), http.StatusUnauthorized, "not_signed_in")
+	_, there = s.sessionOfCookie(t, "ada@example.com", other.session())
+	assert.False(t, there, "refused and deleted at its next use")
 }
 
 // An open connection learns that its session passed the absolute end at its
@@ -609,7 +622,7 @@ func TestSigningOutEverywhereElseWhileAnotherSignInOrRemovalIsUnderWay(t *testin
 				signIn = s.signInAs(t, tablet, "198.51.100.30", "ada@example.com", testPassword)
 			})
 			<-started
-			time.Sleep(400 * time.Millisecond)
+			s.waitForALockWait(t, 1)
 		}
 		rec := s.signOutOthers(t, laptop)
 		wg.Wait()
@@ -637,7 +650,7 @@ func TestSigningOutEverywhereElseWhileAnotherSignInOrRemovalIsUnderWay(t *testin
 				ended = s.signOutOthers(t, laptop)
 			})
 			<-started
-			time.Sleep(400 * time.Millisecond)
+			s.waitForALockWait(t, 1)
 		}
 		signIn := s.signInAs(t, tablet, "198.51.100.30", "ada@example.com", testPassword)
 		wg.Wait()
@@ -664,7 +677,7 @@ func TestSigningOutEverywhereElseWhileAnotherSignInOrRemovalIsUnderWay(t *testin
 				removal = s.asBrowser(t, old, http.MethodDelete, "/api/v1/devices/"+phoneDevice.String(), "")
 			})
 			<-started
-			time.Sleep(400 * time.Millisecond)
+			s.waitForALockWait(t, 1)
 		}
 		rec := s.signOutOthers(t, laptop)
 		wg.Wait()

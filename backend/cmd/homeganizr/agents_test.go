@@ -36,7 +36,25 @@ type agentsAPI struct {
 
 func (a agentsAPI) do(t *testing.T, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	if method == http.MethodPost && target == agentTokensPath {
+		body = withTestPassword(body)
+	}
 	return a.s.call(t, method, target, body, "Cookie", cookieHeader(a.cookie))
+}
+
+// withTestPassword adds the member's password, which creating a token asks
+// for again, to a JSON object that does not carry one: the members of these
+// tests all have testPassword.
+func withTestPassword(body string) string {
+	if !strings.HasPrefix(body, "{") || strings.Contains(body, `"password"`) {
+		return body
+	}
+	rest := strings.TrimPrefix(body, "{")
+	sep := ","
+	if strings.HasPrefix(strings.TrimSpace(rest), "}") {
+		sep = ""
+	}
+	return `{"password":"` + testPassword + `"` + sep + rest
 }
 
 // create creates a token with body, which must succeed.
@@ -632,16 +650,35 @@ func TestRevokingRacesTheRemovalOfItsMember(t *testing.T) {
 	assert.Empty(t, s.logs.AtLevel("ERROR"), "never a server failure")
 }
 
+// moreDevices signs the member in on n more browsers, each its own device, and
+// returns their session cookies. Asking for the password again is counted and
+// hashed one try at a time per device, so a test that wants many requests at
+// once sends each from a device of its own.
+func (s appStack) moreDevices(t *testing.T, email string, n int) []*http.Cookie {
+	t.Helper()
+	out := make([]*http.Cookie, 0, n)
+	for i := range n {
+		b := newBrowser()
+		require.Equal(t, http.StatusOK, s.signInAs(t, b, fmt.Sprintf("198.51.100.%d", 100+i), email, testPassword).Code)
+		out = append(out, b.session())
+	}
+	return out
+}
+
 // Many creations at once never pass the cap.
 func TestTheTokenCapHoldsUnderConcurrentCreations(t *testing.T) {
 	s := newAppStack(t, appConfig(testHTTPConfig()))
-	owner := agentsAPI{s, s.createHousehold(t, "ada@example.com", "en")}
-	const tries = 14
-	codes := make(chan int, tries)
+	first := s.createHousehold(t, "ada@example.com", "en")
+	owner := agentsAPI{s, first}
+	for range 4 {
+		owner.create(t, `{"name":"before","access":"read"}`)
+	}
+	cookies := append([]*http.Cookie{first}, s.moreDevices(t, "ada@example.com", service.MaxDevices-1)...)
+	codes := make(chan int, len(cookies))
 	var wg sync.WaitGroup
-	for range tries {
+	for _, c := range cookies {
 		wg.Go(func() {
-			codes <- owner.do(t, http.MethodPost, agentTokensPath, `{"name":"racer","access":"read"}`).Code
+			codes <- agentsAPI{s, c}.do(t, http.MethodPost, agentTokensPath, `{"name":"racer","access":"read"}`).Code
 		})
 	}
 	wg.Wait()
@@ -656,7 +693,7 @@ func TestTheTokenCapHoldsUnderConcurrentCreations(t *testing.T) {
 			t.Errorf("unexpected status %d", c)
 		}
 	}
-	assert.Equal(t, service.MaxActiveAgentTokens, created)
+	assert.Equal(t, service.MaxActiveAgentTokens-4, created, "ten racers, six places")
 	assert.Equal(t, service.MaxActiveAgentTokens, s.rows(t, "agent_tokens"))
 }
 

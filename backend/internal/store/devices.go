@@ -76,6 +76,15 @@ type DeviceRepository interface {
 	// identity transaction may change of it; ErrNotFound when no presented
 	// device has that id.
 	SaveTries(ctx context.Context, id uuid.UUID, t Throttle) error
+	// LockOwn returns a current device of the transaction's household, by id,
+	// locked until the transaction ends, so that tries at its member's
+	// password made from a session (not a sign-in) are counted one after the
+	// other (household transaction); ErrNotFound when it is gone or removed.
+	LockOwn(ctx context.Context, id uuid.UUID) (Device, error)
+	// SaveOwnTries writes the count of wrong tries of a current device of the
+	// transaction's household (household transaction); ErrNotFound when it is
+	// gone or removed.
+	SaveOwnTries(ctx context.Context, id uuid.UUID, t Throttle) error
 	// Create makes a device for a member of the transaction's household
 	// (household transaction).
 	Create(ctx context.Context, d NewDevice) error

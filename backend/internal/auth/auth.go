@@ -17,6 +17,12 @@ import (
 	"github.com/homeganizr/homeganizr/backend/internal/tenant"
 )
 
+// SessionMaxLife is how long a session lasts at most, counted from the
+// sign-in it came from (sessions.created_at), whatever its use. It is the one
+// place the length is written: SQL never holds it as a literal, it is passed in
+// wherever a statement needs it.
+const SessionMaxLife = 90 * 24 * time.Hour
+
 // Kind is the kind of proof a carrier read.
 type Kind int
 
@@ -100,4 +106,32 @@ func Without(ctx context.Context) context.Context {
 func From(ctx context.Context) (Identity, bool) {
 	id, ok := ctx.Value(identityKey{}).(Identity)
 	return id, ok
+}
+
+type noGuardKey struct{}
+
+// WithoutSessionGuard returns ctx for work that is itself about the session
+// the request was identified with: identifying it, ending it, replacing it.
+// A household transaction run for a session checks, as its last statement,
+// that the session is still on (postgres.Transactor); work that ends or
+// replaces that session cannot pass that check, and so asks not to be given
+// it. Every other household transaction of a session-identified request is
+// checked.
+func WithoutSessionGuard(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noGuardKey{}, true)
+}
+
+// SessionGuarded reports whether work done for the identity in ctx must end
+// with the check that its session is still on: the identity was proven with
+// a session (an access token has its own credential, checked by the agent
+// endpoint) and the work did not opt out (WithoutSessionGuard).
+func SessionGuarded(ctx context.Context) ([]byte, bool) {
+	id, ok := From(ctx)
+	if !ok || id.SessionKey == nil || id.Agent != nil {
+		return nil, false
+	}
+	if off, _ := ctx.Value(noGuardKey{}).(bool); off {
+		return nil, false
+	}
+	return id.SessionKey, true
 }

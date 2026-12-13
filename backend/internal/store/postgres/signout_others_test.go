@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/homeganizr/homeganizr/backend/internal/auth"
 	"github.com/homeganizr/homeganizr/backend/internal/lookup"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 )
@@ -149,7 +150,7 @@ func TestRenewingASessionNeverPassesItsAbsoluteEnd(t *testing.T) {
 		t.Helper()
 		var s store.Session
 		require.NoError(t, d.inIdentityPresenting(t, lookup.WithSession(t.Context(), hash), func(ctx context.Context) error {
-			require.NoError(t, repo.Touch(ctx, hash, now, asked, ninetyDays))
+			require.NoError(t, repo.Touch(ctx, hash, now, asked, auth.SessionMaxLife))
 			var err error
 			s, err = repo.Get(ctx, hash)
 			return err
@@ -159,10 +160,10 @@ func TestRenewingASessionNeverPassesItsAbsoluteEnd(t *testing.T) {
 	s := touch(young, now.Add(30*24*time.Hour))
 	assert.WithinDuration(t, now.Add(30*24*time.Hour), s.ExpiresAt, time.Millisecond, "an ordinary renewal is as asked")
 	s = touch(old, now.Add(30*24*time.Hour))
-	assert.WithinDuration(t, now.Add(-89*24*time.Hour).Add(ninetyDays), s.ExpiresAt, time.Millisecond, "a session near its end is held to it")
+	assert.WithinDuration(t, now.Add(-89*24*time.Hour).Add(auth.SessionMaxLife), s.ExpiresAt, time.Millisecond, "a session near its end is held to it")
 	assert.WithinDuration(t, now.Add(-89*24*time.Hour), s.CreatedAt, time.Millisecond, "its start is read, never written")
 	s = touch(old, now.Add(1000*24*time.Hour))
-	assert.WithinDuration(t, now.Add(-89*24*time.Hour).Add(ninetyDays), s.ExpiresAt, time.Millisecond, "whatever the caller asks")
+	assert.WithinDuration(t, now.Add(-89*24*time.Hour).Add(auth.SessionMaxLife), s.ExpiresAt, time.Millisecond, "whatever the caller asks")
 	s = touch(legacy, now.Add(30*24*time.Hour))
 	assert.True(t, s.ExpiresAt.Before(now), "a row past its absolute end is renewed to a time already gone, never to the future: %v", s.ExpiresAt)
 }
@@ -216,9 +217,12 @@ func TestEveryOneOfAMembersSessionsEnds(t *testing.T) {
 	}))
 }
 
-// The sweep takes a session past its absolute end as it takes an expired one,
-// and the device list counts a session as signed in only inside it.
-func TestTheSweepAndTheDeviceListHoldASessionToItsAbsoluteEnd(t *testing.T) {
+// The device list counts a session as signed in only inside its absolute end,
+// as the application counts it (auth.SessionMaxLife, passed in). The sweep is
+// not about that end: it takes expired sessions by their index and leaves one
+// that is past its absolute end but not expired, which the lookup refuses and
+// deletes at its next use.
+func TestTheDeviceListHoldsASessionToItsAbsoluteEndAndTheSweepDoesNotScanForIt(t *testing.T) {
 	d := newTenancyDB(t)
 	a, ada := d.household(t, "a@example.com")
 	young, old := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
@@ -232,7 +236,7 @@ func TestTheSweepAndTheDeviceListHoldASessionToItsAbsoluteEnd(t *testing.T) {
 
 	listed := map[uuid.UUID]bool{}
 	require.NoError(t, d.inHousehold(t, a, func(ctx context.Context) error {
-		rows, err := NewDeviceRepository().ListForMember(ctx, ada, now, now.Add(-90*24*time.Hour), now.Add(-ninetyDays))
+		rows, err := NewDeviceRepository().ListForMember(ctx, ada, now, now.Add(-90*24*time.Hour), now.Add(-auth.SessionMaxLife))
 		require.NoError(t, err)
 		for _, r := range rows {
 			listed[r.ID] = r.SignedIn
@@ -243,7 +247,12 @@ func TestTheSweepAndTheDeviceListHoldASessionToItsAbsoluteEnd(t *testing.T) {
 
 	n, err := d.sweepSessions(t)
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
+	assert.Equal(t, int64(0), n, "neither is expired: the sweep leaves the one past its absolute end to the lookup")
+	assert.Equal(t, 2, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`))
+	_, err = d.superuser.Exec(t.Context(), `UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE device_id = $1`, old)
+	require.NoError(t, err)
+	n, err = d.sweepSessions(t)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n, "an expired one goes")
 	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`))
-	assert.Equal(t, 0, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE device_id = $1`, old))
 }

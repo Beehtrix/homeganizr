@@ -84,8 +84,11 @@ const (
 // end is written at most once per SessionRenewEvery, not on every request.
 // Neither length is a setting.
 const (
-	SessionLifetime   = 30 * 24 * time.Hour
-	SessionMaxLife    = 90 * 24 * time.Hour
+	SessionLifetime = 30 * 24 * time.Hour
+	// SessionMaxLife is auth.SessionMaxLife, the one place the absolute length
+	// is written: the database check that ends a request holds a session to
+	// it too, and no SQL names it.
+	SessionMaxLife    = auth.SessionMaxLife
 	SessionRenewEvery = time.Hour
 	sessionTokenBytes = 32
 )
@@ -789,7 +792,8 @@ func (s *AccountService) SignOut(ctx context.Context) error {
 		return nil
 	}
 	var deleted bool
-	err := s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
+	// Ending the session is this work: it is not held to the session being on.
+	err := s.HouseholdTx.Do(auth.WithoutSessionGuard(ctx), func(ctx context.Context) error {
 		var err error
 		deleted, err = s.Sessions.End(ctx, id.SessionKey)
 		return err
@@ -895,7 +899,9 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 		return auth.Identity{}, false, err
 	}
 	id := auth.Identity{MemberID: session.MemberID, HouseholdID: session.HouseholdID, SessionKey: tokenHash, SessionRemaining: ends.Sub(now)}
-	err = s.HouseholdTx.Do(auth.With(ctx, id), func(ctx context.Context) error {
+	// Identifying the request is what this transaction is for: the check that
+	// holds the rest of the request's work to its session is not made here.
+	err = s.HouseholdTx.Do(auth.WithoutSessionGuard(auth.With(ctx, id)), func(ctx context.Context) error {
 		m, err := s.Members.Get(ctx, session.MemberID)
 		if err != nil {
 			return err

@@ -698,6 +698,9 @@ other = "Ese correo y esa contraseña no coinciden. Revísalos e inténtalo de n
 [error.too_many_attempts.sign_in]
 other = "Demasiados intentos. Espera un poco e inténtalo de nuevo."
 
+[error.wrong_password.again]
+other = "Esa contraseña no es correcta. Revísala e inténtalo de nuevo."
+
 [error.password_too_short.creation]
 other = "Esa contraseña es un poco corta. Usa al menos 10 caracteres."
 

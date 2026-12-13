@@ -104,7 +104,7 @@ func (h *Handler) ListAgentTokens(ctx context.Context, _ gen.ListAgentTokensRequ
 func (h *Handler) CreateAgentToken(ctx context.Context, req gen.CreateAgentTokenRequestObject) (gen.CreateAgentTokenResponseObject, error) {
 	var in service.NewAgentToken
 	if b := req.Body; b != nil {
-		in.Name, in.Access = b.Name, string(b.Access)
+		in.Name, in.Access, in.Password = b.Name, string(b.Access), b.Password
 		if b.Tools != nil {
 			// Present but empty is refused by the contract (minItems 1); kept
 			// non-nil so that it can never mean "every tool".
@@ -119,6 +119,8 @@ func (h *Handler) CreateAgentToken(ctx context.Context, req gen.CreateAgentToken
 	switch {
 	case err == nil:
 		return gen.CreateAgentToken201JSONResponse{Token: agentTokenToAPI(created.Token), Secret: created.Secret}, nil
+	case errors.Is(err, service.ErrWrongPassword):
+		return gen.CreateAgentToken422JSONResponse(refuse(ctx, wrongPassword())), nil
 	case errors.Is(err, service.ErrTokenNameBlank):
 		return gen.CreateAgentToken422JSONResponse(refuse(ctx, invalidTokenName(i18n.ErrorInvalidTokenNameBlank))), nil
 	case errors.Is(err, service.ErrTokenNameTooLong):
@@ -160,7 +162,7 @@ func (h *Handler) CreateAgentToken(ctx context.Context, req gen.CreateAgentToken
 			status: http.StatusBadRequest, code: codeInvalidRequest, field: fieldAgentTokenLifetime, id: i18n.ErrorInvalidRequestBodyUndecodable,
 		})), nil
 	case errors.As(err, &tooMany):
-		return gen.CreateAgentToken429JSONResponse{TooManyRequestsJSONResponse: tooManyRooms(ctx, tooMany)}, nil
+		return gen.CreateAgentToken429JSONResponse{TooManyRequestsOrAttemptsJSONResponse: tooManyAttempts(ctx, tooMany)}, nil
 	}
 	return nil, err
 }

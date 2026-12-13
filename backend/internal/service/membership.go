@@ -152,11 +152,13 @@ func (s *MembershipService) ListInvites(ctx context.Context) ([]store.Invite, er
 }
 
 // Invite stores a waiting invite for name and email and hands its email to
-// the delivery worker. Owner only. The answer, and the work done before it,
+// the delivery worker. Owner only, and only with the owner's own password
+// (ErrWrongPassword, *TooManyError while the device waits: nothing is stored
+// or sent). The answer, and the work done before it,
 // are the same whether or not the address has an account anywhere: only
 // the worker looks, after the answer, and sends either the link or a short
 // note without one.
-func (s *MembershipService) Invite(ctx context.Context, name, email string) (store.Invite, error) {
+func (s *MembershipService) Invite(ctx context.Context, name, email, password string) (store.Invite, error) {
 	id, ok := auth.From(ctx)
 	if !ok {
 		return store.Invite{}, errNotSignedIn
@@ -181,6 +183,13 @@ func (s *MembershipService) Invite(ctx context.Context, name, email string) (sto
 	email = NormalizeEmail(email)
 	if !plausibleEmail(email) || !mail.ValidAddress(email) {
 		return store.Invite{}, ErrInvalidEmail
+	}
+	// The owner's own password, asked again (ConfirmPassword): the invited
+	// person becomes a member for good, which a copy of the owner's sign-in
+	// alone must not be enough to do. Before any effect of the invite; the
+	// last transaction below still holds the whole of it to the session.
+	if err := s.accounts.ConfirmPassword(ctx, password); err != nil {
+		return store.Invite{}, err
 	}
 	// The refusals the owner's own list explains come first, so that they
 	// cost no invite email from the household's allowance. They are checked

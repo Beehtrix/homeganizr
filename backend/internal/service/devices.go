@@ -598,7 +598,10 @@ func (s *DeviceService) SignOutOthers(ctx context.Context) (SignedOutOthers, err
 		ended     []store.EndedSession
 		remaining time.Duration
 	)
-	err = a.HouseholdTx.Do(ctx, func(ctx context.Context) error {
+	// The session making the request is ended and replaced here, and found
+	// ended by someone else below: this work is its own check, so it is not
+	// held to the session being on at its end (it no longer is).
+	err = a.HouseholdTx.Do(auth.WithoutSessionGuard(ctx), func(ctx context.Context) error {
 		grant, ended, remaining = deviceGrant{}, nil, 0 // a retried transaction starts afresh
 		if err := a.Members.HoldExclusive(ctx, id.MemberID); errors.Is(err, store.ErrNotFound) {
 			return auth.ErrNotSignedIn
