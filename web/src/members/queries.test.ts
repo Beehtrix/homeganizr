@@ -25,6 +25,9 @@ test("a refusal is told by the contract's code, and anything else is a plain fai
     message: "Words.",
   });
   expect(inviteRefusalOf(new ServerMessage("Wait.", 429, "too_many_requests")).reason).toBe("too_many_requests");
+  expect(inviteRefusalOf(new ServerMessage("Day.", 429, "invite_daily_limit")).reason).toBe("invite_daily_limit");
+  expect(inviteRefusalOf(new ServerMessage("Hour.", 429, "invite_mail_paused")).reason).toBe("invite_mail_paused");
+  expect(inviteRefusalOf(new ServerMessage("Odd.", 429, "teapot")).reason).toBe("too_many_requests");
   expect(inviteRefusalOf(new ServerMessage("Odd.", 418, "teapot")).reason).toBe("failed");
   expect(inviteRefusalOf(new TypeError("offline")).reason).toBe("failed");
   expect(memberRefusalOf(new ServerMessage("Gone.", 404, "member_not_found")).reason).toBe("member_not_found");

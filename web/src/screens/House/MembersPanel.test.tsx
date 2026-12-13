@@ -188,6 +188,9 @@ test.each([
   ["already_invited", 409, "Already invited. Use Send again on their invite.", "email"],
   ["household_full", 409, "A household holds up to five people for now.", "email"],
   ["too_many_requests", 429, "Too many invites sent just now. Wait a little and try again.", "email"],
+  ["invite_daily_limit", 429, "No more invites can be sent from this household today. Try again tomorrow.", "email"],
+  ["invite_mail_paused", 429, "Invite emails are paused for a little while. Try again in an hour.", "email"],
+  ["a_new_limit", 429, "Too many invites sent just now. Wait a little and try again.", "email"],
   ["unavailable", 503, "Mail cannot go out right now, said the server.", "email"],
   ["internal", 500, "That did not work. Try again in a moment.", "email"],
 ])("adding: %s shows its note at the field, keeps what was typed and the focus", async (code, status, note, field) => {
@@ -444,6 +447,9 @@ test("Send again sends once however often it is pressed, keeps focus on the key,
 
 test.each([
   [429, "too_many_requests", "Too many invites sent just now. Wait a little and try again."],
+  [429, "invite_daily_limit", "No more invites can be sent from this household today. Try again tomorrow."],
+  [429, "invite_mail_paused", "Invite emails are paused for a little while. Try again in an hour."],
+  [429, "a_new_limit", "Too many invites sent just now. Wait a little and try again."],
   [404, "invite_not_found", "That invite isn't waiting anymore."],
   [503, "unavailable", "Server words."],
   [500, "internal", "That did not work. Try again in a moment."],

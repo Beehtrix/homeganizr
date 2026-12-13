@@ -27,6 +27,8 @@ function Note({ id, problem }: { id: string; problem: Problem }) {
           {problem.reason === "already_invited" ? t("members.noteAlreadyInvited") : null}
           {problem.reason === "household_full" ? t("members.noteFull") : null}
           {problem.reason === "too_many_requests" ? t("members.noteWait") : null}
+          {problem.reason === "invite_daily_limit" ? t("members.noteDayLimit") : null}
+          {problem.reason === "invite_mail_paused" ? t("members.noteMailPaused") : null}
           {problem.reason === "unavailable" ? problem.message : null}
           {problem.reason === "failed" ? t("members.noteFailed") : null}
         </p>
