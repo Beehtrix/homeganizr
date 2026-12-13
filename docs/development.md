@@ -25,7 +25,7 @@ Follow the getting-started instructions in `README.md`. In a linked worktree, co
 - `mise run govulncheck` scans the backend Go module against the official Go vulnerability database and fails when the code reaches a known vulnerable symbol.
 - Fonts are bundled with the app from npm packages; nothing is loaded from Google at runtime.
 - **Worktrees are independent.** Ports, the Compose project name and the URLs built from them come from variables: defaults in `mise.toml`, overrides in `.env`. In a linked git worktree, `worktree:env` (run by `mise run setup`) derives the project name from the folder plus a hash of the full path (`homeganizr-<folder>-<hash>`) and nine ports from blocks of ten, selected by hashing the path, skipping blocks that are busy or reserved in another worktree's `.env`, and keeps them across runs. The managed block sets the loopback metrics address from the assigned metrics port, so it takes precedence over an inherited address. The block records its path and owns its variables: a copied or damaged block is regenerated, and earlier assignments of those variables in `.env` are commented out. Tasks that run the worktree's own Compose services or use its ports refuse to run before `worktree:guard` confirms the block. The shared `obs:up` task exits in a linked worktree. The tool is `backend/tools/worktreeenv`. `mise run dev` starts Vite with a strict port in every checkout. The main checkout keeps the default ports. `mise run worktree:clean` removes a worktree's containers, network and volumes; `db:down` removes the current Compose project's containers and network and keeps its volumes.
-- Tests that need PostgreSQL skip when none is reachable; run `mise run db:up` first. CI starts a PostgreSQL service, and there (`CI=true`) a test that cannot reach it fails.
+- Tests that need PostgreSQL skip when none is reachable; run `mise run db:up` first. They also skip, with a reason saying to run `mise run db:up`, when the migration role does not exist yet (a database volume older than [[#Database roles|the role split]]). Any other failure to create a test database fails the test. CI starts a PostgreSQL service, and there (`CI=true`) no test skips for want of a database: a test that cannot reach it fails. `mise run test` lists skipped tests and their reasons; a plain `go test ./...` shows them only with `-v`. Each test creates its own database, owned and migrated by the migration role; see [[#Database roles]].
 - `mise run test` runs the Go tests through gotestsum (`gotestsum --format pkgname -- ./...`), with the same `go test` flags and database settings as a plain `go test ./...`. To run a subset, call it directly from `backend/`, with `go test` arguments after the `--`: `gotestsum -- ./internal/schedule/... -run TestName`.
 - CI runs the same task. There, gotestsum also writes a JUnit report and a JSON log (through `GOTESTSUM_JUNITFILE` and `GOTESTSUM_JSONFILE`, outside the checkout); the job summary shows the totals, any failed tests and the slowest tests, and the JUnit file is kept for 7 days as the `go-test-report` artifact.
 - CI runs the cheap checks first and restores Go's caches from `main`; see [[workflow#Repository settings]]. It sets `GOFLAGS=-count=1` so that every test runs; a local run keeps Go's test cache.
@@ -35,13 +35,42 @@ Follow the getting-started instructions in `README.md`. In a linked worktree, co
 
 ## Browser tests and screenshots
 
-Run `mise run e2e:install` to install the Playwright browser under `web/node_modules`, then `mise run e2e` to run the specs. The run first builds the backend into the ignored `bin/homeganizr-e2e`, every time, so the binary is never older than the source. Playwright starts that binary twice on free ports: once as the real backend, once with household creation closed. Start the specs through the task. Arguments after `--` go to `playwright test`, for example `mise run e2e -- --shard=1/6` for one sixth of the specs, as each CI shard does; a bare `npx playwright test` skips the build and uses whatever binary is there. The setup in `web/scripts/e2e.mjs` creates and migrates a scratch PostgreSQL database and assigns a separate Valkey database. The backend runs with the restricted application role. The test run drops its scratch database afterward.
+Run `mise run e2e:install` to install the Playwright browser under `web/node_modules`, then `mise run e2e` to run the specs. The run first builds the backend into the ignored `bin/homeganizr-e2e`, every time, so the binary is never older than the source. Playwright starts that binary twice on free ports: once as the real backend, once with household creation closed. Start the specs through the task. Arguments after `--` go to `playwright test`, for example `mise run e2e -- --shard=1/6` for one sixth of the specs, as each CI shard does; a bare `npx playwright test` skips the build and uses whatever binary is there. The setup in `web/scripts/e2e.mjs` creates a scratch PostgreSQL database owned by the migration role, migrates it as that role, and assigns a separate Valkey database. The backend runs with the restricted application role. See [[#Database roles]]. The test run drops its scratch database afterward.
 
 With `CI` set, a failed spec is retried once, its trace is recorded on the retry, and a blob report is written to the ignored `web/blob-report/` (the `e2e` workflow merges the shards' blobs into one report). Without it there are no retries and only the list output.
 
-Some cases arrange data directly in the scratch database, such as past task dates needed for Still open. A trusted loopback proxy gives tests distinct network addresses so their rate limits are independent. The new-version spec builds the web app into a temporary folder and serves it alongside a backend with a different release version.
+Some cases arrange data directly in the scratch database, such as past task dates needed for Still open. They connect as the bootstrap superuser, since row-level security would refuse the migration role. A trusted loopback proxy gives tests distinct network addresses so their rate limits are independent. The new-version spec builds the web app into a temporary folder and serves it alongside a backend with a different release version.
 
 `mise run screenshots` captures screens at 375px and 1280px into the ignored `web/screenshots/` folder. It uses a scratch database and Mailpit, or an existing app supplied with `SCREENSHOT_URL`, `SCREENSHOT_EMAIL` and `SCREENSHOT_PASSWORD`. Scratch mode includes the confirmation screens.
+
+## Database roles
+
+The development database server has three roles, the same three the tests and CI use. [[tenancy#The roles in tests and development]] explains why the migration role is not a superuser.
+
+| Role | Variables | Default name | Used for |
+|---|---|---|---|
+| Bootstrap superuser | `POSTGRES_USER`, `POSTGRES_PASSWORD` | `homeganizr` | Creating the other two roles and the databases. Test set-up that must look past row-level security. Never for migrations or the app. |
+| Migration role | `POSTGRES_OWNER_USER`, `POSTGRES_OWNER_PASSWORD` | `homeganizr_owner` | Owns the database. `mise run migrate` and the tests' migrations run as it. |
+| Application role | `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD` | `homeganizr_app` | `mise run dev`, the browser tests' backend, and tests acting as the app. |
+
+`mise.toml` builds three connection settings from them: `HOMEGANIZR_DATABASE_URL` (application role), `HOMEGANIZR_MIGRATE_DATABASE_URL` (migration role; the Go tests read the same setting, so they migrate as a deployment would) and `HOMEGANIZR_TEST_SUPERUSER_URL` (bootstrap, tests only). In a Go test, `testdb.New` returns a database owned by the migration role and `testdb.SuperuserURL` is the only way to the superuser.
+
+`mise run db:up` runs two bootstrap steps as the superuser on every start. Both are safe to repeat, and a fresh volume runs the same two from the init script `ops/postgres/init/10-roles.sh`:
+
+1. `db:role` creates the migration and application roles if they are missing (`ops/postgres/roles.sql`).
+2. `db:handover` gives the development database, and what the superuser owns in its `public` schema, to the migration role, and re-points the policies that name the superuser (`ops/postgres/handover.sql`). It runs in one transaction and does nothing when there is nothing left to hand over.
+
+Both files pin `search_path` to `pg_catalog, pg_temp`, so nothing created in `public` can run with the superuser's rights. Compose mounts the `ops/postgres` folder read-only in the database container, where the tasks read them.
+
+| The handover | What |
+|---|---|
+| Moves | The database, and the `public` schema when the superuser owns it (on PostgreSQL 15 and later it follows the database's owner by itself). In `public`: tables (partitioned tables and partitions included), sequences, views, materialized views and foreign tables; functions, procedures and aggregates; enum, domain, range and standalone composite types. |
+| Lets follow what they belong to | Indexes, TOAST tables, a table's own row type, array types, the multirange of a range type, and the sequences of serial and identity columns. |
+| Leaves alone | Other schemas and databases, objects of any other role, objects that belong to an extension, default privileges, and rarer kinds of object, such as operators, casts, collations, text search objects, statistics, foreign servers, event triggers and publications; the file's header has the full list. The migrations create none of these. |
+
+It stops with an error, and changes nothing, when it is not run by a superuser, when the migration role is missing or is itself a superuser or able to bypass row-level security, or when it has waited 5 seconds for a lock: close whatever holds a transaction open on the database and run `mise run db:up` again.
+
+**A database volume created before this split** was migrated by the superuser. Run `mise run db:up` once: the data is kept and the ownership moves. Until then `mise run migrate` fails with a permission error. If your `.env` sets `HOMEGANIZR_MIGRATE_DATABASE_URL` itself, point it at the migration role.
 
 ## Local observability
 
@@ -70,4 +99,4 @@ WebSocket event payloads are defined as schemas in the same OpenAPI document, so
 - Keep real secrets in local configuration or in the deployment's secret store. The tracked `.env.example` holds placeholders. See [[architecture#Go conventions]] for flags, environment variables and config files.
 - Gitleaks scans staged changes in the pre-commit hook. `mise run secrets` scans the working tree and history reachable from `HEAD`, and CI runs that task.
 - `mise run setup` enables the pre-commit hook. GitHub push protection runs on push. The CI scan checks what reached the repository.
-- Development defaults (`homeganizr` for PostgreSQL, `admin`/`admin` for Grafana) are accepted by the owner for local tools. Compose publishes development ports on loopback. The host-run backend defaults to `:8080`. Use separate credentials for [[deployment]].
+- Development defaults (`homeganizr`, `homeganizr_owner` and `homeganizr_app` for PostgreSQL, `admin`/`admin` for Grafana) are accepted by the owner for local tools. CI uses passwords of the same kind for its throwaway database. Compose publishes development ports on loopback. The host-run backend defaults to `:8080`. Use separate credentials for [[deployment]].

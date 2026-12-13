@@ -153,7 +153,8 @@ func TestDownRefusesWhileARepeatingTaskExists(t *testing.T) {
 	for i := len(migrations) - 1; migrations[i] != "00007_repeat_after_completion.sql"; i-- {
 		assert.Equal(t, migrations[i], run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	}
-	db, err := migrate.OpenDB(url, migrate.LockTimeout)
+	// Seeds and inspects rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
+	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := t.Context()
@@ -211,7 +212,8 @@ func TestDownRefusesWhileACalendarTaskOrAnotherPolicyExists(t *testing.T) {
 	for i := len(migrations) - 1; migrations[i] != "00009_repeat_on_calendar.sql"; i-- {
 		run(t, url, migrate.Down)
 	}
-	db, err := migrate.OpenDB(url, migrate.LockTimeout)
+	// Seeds and inspects rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
+	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := t.Context()
@@ -267,7 +269,8 @@ func TestTimeOfDayIsHeldToItsFormAndDroppedOnTheWayDown(t *testing.T) {
 	url := testdb.New(t)
 	testdb.AppURL(t, url)
 	run(t, url, migrate.Up)
-	db, err := migrate.OpenDB(url, migrate.LockTimeout)
+	// Seeds and inspects rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
+	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := t.Context()
@@ -336,7 +339,8 @@ func TestPauseAndDeleteAreHeldToTheirFormAndKeptOnTheWayDown(t *testing.T) {
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
-	db, err := migrate.OpenDB(url, migrate.LockTimeout)
+	// Seeds and inspects rows of forced-RLS tables on purpose, past the policies: as the bootstrap superuser.
+	db, err := migrate.OpenDB(testdb.SuperuserURL(t, url), migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := t.Context()

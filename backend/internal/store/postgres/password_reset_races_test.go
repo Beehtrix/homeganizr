@@ -112,7 +112,7 @@ func sessionHash(label string) []byte {
 
 func (d tenancyDB) sessionsOf(t *testing.T, member uuid.UUID) int {
 	t.Helper()
-	return count(t, t.Context(), d.admin, `SELECT count(*) FROM sessions WHERE member_id = $1`, member)
+	return count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE member_id = $1`, member)
 }
 
 // A sign-in that checked the old password and holds the credential makes a
@@ -192,7 +192,7 @@ func TestRetiringLinksAndUsingOneTakeTurns(t *testing.T) {
 	assert.Zero(t, d.resetRows(t))
 	assert.Zero(t, d.sessionsOf(t, member))
 	var verifier string
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, member).Scan(&verifier))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT password_hash FROM credentials WHERE member_id = $1`, member).Scan(&verifier))
 	assert.Equal(t, "$argon2id$new", verifier)
 }
 
@@ -308,13 +308,13 @@ func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
 		hash     []byte
 		endedMin int
 	}{{first, 1}, {second, 2}} {
-		_, err := d.admin.Exec(ctx, `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
+		_, err := d.superuser.Exec(ctx, `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
 			VALUES ($1, $2, $3, now() - make_interval(mins => $4))`, s.hash, member, a, s.endedMin)
 		require.NoError(t, err)
 	}
 
 	commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
-		return pgx.BeginFunc(ctx, d.admin, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, d.superuser, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE`, first); err != nil {
 				return err
 			}
@@ -353,12 +353,12 @@ func TestAResetEndsAnExpiredSessionBeingRenewed(t *testing.T) {
 	_, err := d.issueResetFor(t, a, member, link)
 	require.NoError(t, err)
 	renewed := sessionHash("renewed")
-	_, err = d.admin.Exec(ctx, `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
+	_, err = d.superuser.Exec(ctx, `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
 		VALUES ($1, $2, $3, now() - interval '1 second')`, renewed, member, a)
 	require.NoError(t, err)
 
 	commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
-		return pgx.BeginFunc(ctx, d.admin, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, d.superuser, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE sessions SET last_used_at = now(), expires_at = now() + interval '30 days'
 				WHERE token_hash = $1`, renewed); err != nil {
 				return err

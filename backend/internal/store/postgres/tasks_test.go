@@ -201,7 +201,7 @@ func TestATaskHasAtMostOneOpenOccurrence(t *testing.T) {
 	assert.ErrorIs(t, err, store.ErrOpenOccurrenceExists)
 
 	// The rule holds for a writer that skips the repository.
-	_, err = d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state) VALUES ($1, $2, $3, 'open')`, newID(), hh, task.ID)
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state) VALUES ($1, $2, $3, 'open')`, newID(), hh, task.ID)
 	assert.Equal(t, codeUniqueViolation, pgCode(err))
 	assert.NotEqual(t, occ.ID, second.ID)
 }
@@ -298,7 +298,7 @@ func TestTasksAreHiddenWithoutATenant(t *testing.T) {
 		require.NoError(t, d.app.QueryRow(t.Context(), `SELECT count(*) FROM `+table).Scan(&n))
 		assert.Zero(t, n, table)
 		var enabled, forced bool
-		require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = $1`, table).Scan(&enabled, &forced))
+		require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = $1`, table).Scan(&enabled, &forced))
 		assert.True(t, enabled, table)
 		assert.True(t, forced, table)
 	}
@@ -343,16 +343,16 @@ func TestOnlyAnOpenNextOccurrenceCanBeDeleted(t *testing.T) {
 		if state != "open" {
 			actedOn, actedAt = "2026-12-06", at
 		}
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			id, hh, task, state, follows, actedOn, actedAt)
 		require.NoError(t, err)
 		return id
 	}
-	_, err := d.admin.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2, acted_by = $3 WHERE id = $1`, first.ID, at, member)
+	_, err := d.superuser.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2, acted_by = $3 WHERE id = $1`, first.ID, at, member)
 	require.NoError(t, err)
 	doneNext := insert(a, task.ID, first.ID, "done")
 	openNext := insert(a, task.ID, doneNext, "open")
-	_, err = d.admin.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2 WHERE id = $1`, otherFirst.ID, at)
+	_, err = d.superuser.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2 WHERE id = $1`, otherFirst.ID, at)
 	require.NoError(t, err)
 	otherNext := insert(b, otherTask.ID, otherFirst.ID, "open")
 
@@ -389,12 +389,12 @@ func TestAnOccurrenceAnotherFollowsIsNeverDeleted(t *testing.T) {
 		if state != "open" {
 			actedOn, actedAt = "2026-12-06", at
 		}
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			id, a, task.ID, state, follows, actedOn, actedAt)
 		require.NoError(t, err)
 		return id
 	}
-	_, err := d.admin.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2 WHERE id = $1`, first.ID, at)
+	_, err := d.superuser.Exec(t.Context(), `UPDATE occurrences SET state = 'done', acted_on = '2026-12-06', acted_at = $2 WHERE id = $1`, first.ID, at)
 	require.NoError(t, err)
 	second := insert(first.ID, "done")
 	third := insert(second, "open")
@@ -415,14 +415,14 @@ func TestAnOccurrenceAnotherFollowsIsNeverDeleted(t *testing.T) {
 	assert.Contains(t, err.Error(), "occurrences_follows_fkey", "the delete is refused, not the link erased")
 
 	var follows *uuid.UUID
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT follows_id FROM occurrences WHERE id = $1`, third).Scan(&follows))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT follows_id FROM occurrences WHERE id = $1`, third).Scan(&follows))
 	require.NotNil(t, follows)
 	assert.Equal(t, second, *follows)
 
-	_, err = d.admin.Exec(t.Context(), `DELETE FROM tasks WHERE id = $1`, task.ID)
+	_, err = d.superuser.Exec(t.Context(), `DELETE FROM tasks WHERE id = $1`, task.ID)
 	require.NoError(t, err, "removing the task removes the chain")
 	var left int
-	require.NoError(t, d.admin.QueryRow(t.Context(), `SELECT count(*) FROM occurrences WHERE task_id = $1`, task.ID).Scan(&left))
+	require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT count(*) FROM occurrences WHERE task_id = $1`, task.ID).Scan(&left))
 	assert.Zero(t, left)
 }
 
@@ -434,7 +434,7 @@ func TestAnOccurrenceCannotFollowAnotherTasksOccurrence(t *testing.T) {
 	_, first := d.addTask(t, a, store.TaskFields{Title: "one", Schedule: noDate})
 	other, _ := d.addTask(t, a, store.TaskFields{Title: "two", Schedule: noDate})
 
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $4, '2026-12-06', $5)`,
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $4, '2026-12-06', $5)`,
 		newID(), a, other.ID, first.ID, at)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "occurrences_follows_fkey")
@@ -521,7 +521,7 @@ func TestTaskTableRules(t *testing.T) {
 	hh, member := d.household(t, "a@example.com")
 	task, _ := d.addTask(t, hh, store.TaskFields{Title: "t", Schedule: noDate})
 	insertTask := func(title string, notes *string, mode, date any) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, notes, schedule_kind, one_off_mode, one_off_date) VALUES ($1, $2, $3, $4, 'one_off', $5, $6)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, notes, schedule_kind, one_off_mode, one_off_date) VALUES ($1, $2, $3, $4, 'one_off', $5, $6)`,
 			newID(), hh, title, notes, mode, date)
 		return err
 	}
@@ -541,7 +541,7 @@ func TestTaskTableRules(t *testing.T) {
 	require.NoError(t, insertTask(strings.Repeat("x", 120), &[]string{strings.Repeat("n", 2000)}[0], "scheduled_day", "2026-12-06"))
 
 	insertOcc := func(state string, actedOn, actedAt any) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
 			newID(), hh, task.ID, state, actedOn, actedAt)
 		return err
 	}
@@ -551,19 +551,19 @@ func TestTaskTableRules(t *testing.T) {
 	assert.Equal(t, "23514", pgCode(insertOcc("open", "2026-12-06", at)), "an open occurrence has no action")
 	assert.Equal(t, "23514", pgCode(insertOcc("done", "infinity", at)), "the day of an action is a real day")
 	assert.Equal(t, "23514", pgCode(insertOcc("discarded", "-infinity", at)), "the day of an action is a real day")
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_at) VALUES ($1, $2, $3, 'expired', '2026-12-06', '2026-12-06', $4)`,
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_at) VALUES ($1, $2, $3, 'expired', '2026-12-06', '2026-12-06', $4)`,
 		newID(), hh, task.ID, at)
 	require.NoError(t, err, "nobody acts on an expired one")
-	_, err = d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_by) VALUES ($1, $2, $3, 'open', $4)`, newID(), hh, task.ID, member)
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_by) VALUES ($1, $2, $3, 'open', $4)`, newID(), hh, task.ID, member)
 	assert.Equal(t, "23514", pgCode(err), "an open occurrence names nobody who acted")
-	_, err = d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, 'expired', '2026-12-06', '2026-12-06', $4, $5)`,
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, 'expired', '2026-12-06', '2026-12-06', $4, $5)`,
 		newID(), hh, task.ID, member, at)
 	assert.Equal(t, "23514", pgCode(err), "an expired occurrence names nobody: the day passing expired it")
-	_, err = d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, 'done', '2026-12-06', $4, $5)`,
+	_, err = d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, acted_on, acted_by, acted_at) VALUES ($1, $2, $3, 'done', '2026-12-06', $4, $5)`,
 		newID(), hh, task.ID, member, at)
 	require.NoError(t, err, "a done occurrence names who did it")
 	for _, due := range []string{"infinity", "-infinity"} {
-		_, err = d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due) VALUES ($1, $2, $3, 'expired', $4)`, newID(), hh, task.ID, due)
+		_, err = d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, due) VALUES ($1, $2, $3, 'expired', $4)`, newID(), hh, task.ID, due)
 		assert.Equal(t, "23514", pgCode(err), "an occurrence's date is a real day: "+due)
 	}
 }
@@ -573,7 +573,7 @@ func TestRepeatingTaskTableRules(t *testing.T) {
 	hh, _ := d.household(t, "a@example.com")
 	task, first := d.addTask(t, hh, store.TaskFields{Title: "t", Schedule: noDate})
 	insertTask := func(kind, mode, date, every, unit, firstDue, end any) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, one_off_date,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO tasks (id, household_id, title, schedule_kind, one_off_mode, one_off_date,
 			after_completion_every, after_completion_unit, after_completion_first_due, schedule_end) VALUES ($1, $2, 't', $3, $4, $5, $6, $7, $8, $9)`,
 			newID(), hh, kind, mode, date, every, unit, firstDue, end)
 		return err
@@ -598,13 +598,13 @@ func TestRepeatingTaskTableRules(t *testing.T) {
 	// An occurrence follows another of its own household, never itself, and
 	// an action sets at most one.
 	self := newID()
-	_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $1, '2026-12-06', $4)`,
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $1, '2026-12-06', $4)`,
 		self, hh, task.ID, at)
 	assert.Equal(t, "23514", pgCode(err), "an occurrence does not follow itself")
 	other, _ := d.household(t, "b@example.com")
 	_, otherOcc := d.addTask(t, other, store.TaskFields{Title: "t", Schedule: noDate})
 	insertNext := func(follows uuid.UUID) error {
-		_, err := d.admin.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $4, '2026-12-06', $5)`,
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO occurrences (id, household_id, task_id, state, follows_id, acted_on, acted_at) VALUES ($1, $2, $3, 'done', $4, '2026-12-06', $5)`,
 			newID(), hh, task.ID, follows, at)
 		return err
 	}

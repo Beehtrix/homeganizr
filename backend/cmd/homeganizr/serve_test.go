@@ -30,15 +30,30 @@ func serveConfig(databaseURL string) config.Config {
 	return cfg
 }
 
-// serve refuses to start as the migration role, a superuser, before it
-// listens: the role check is part of start-up, not only a function.
-func TestServeRefusesTheMigrationRole(t *testing.T) {
-	adminURL, _ := testdb.Migrated(t)
+// serve refuses to start as the bootstrap superuser, before it listens: the
+// role check is part of start-up, not only a function.
+func TestServeRefusesASuperuser(t *testing.T) {
+	ownerURL, _ := testdb.Migrated(t)
 	logger, rec := logtest.New(t)
 	ctx := observability.WithLogger(t.Context(), logger)
 
-	err := serve(ctx, serveConfig(adminURL), "t")
+	err := serve(ctx, serveConfig(testdb.SuperuserURL(t, ownerURL)), "t")
 	require.ErrorIs(t, err, postgres.ErrRoleSuperuser)
+	assert.Empty(t, rec.Find("listener bound"), "nothing was served")
+}
+
+// serve refuses to start as the migration role too, which owns the tables
+// and the database though it is no superuser and cannot bypass row-level
+// security.
+func TestServeRefusesTheMigrationRole(t *testing.T) {
+	ownerURL, _ := testdb.Migrated(t)
+	logger, rec := logtest.New(t)
+	ctx := observability.WithLogger(t.Context(), logger)
+
+	err := serve(ctx, serveConfig(ownerURL), "t")
+	require.ErrorIs(t, err, postgres.ErrRoleOwnsRelation)
+	require.ErrorIs(t, err, postgres.ErrRoleOwnsDatabase)
+	assert.NotErrorIs(t, err, postgres.ErrRoleSuperuser, "the migration role is no superuser")
 	assert.Empty(t, rec.Find("listener bound"), "nothing was served")
 }
 

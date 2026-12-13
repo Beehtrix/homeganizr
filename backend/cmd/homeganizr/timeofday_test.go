@@ -91,9 +91,9 @@ func TestTimesOfDayFromCreationToNow(t *testing.T) {
 	assert.Len(t, api.timedNow(t).AnyTime, 1, "nothing was saved")
 
 	// The database holds the rule too.
-	_, err := s.admin.Exec(t.Context(), `UPDATE tasks SET one_off_mode = 'no_date', one_off_date = NULL, time_of_day = '08:00' WHERE id = $1`, plain.ID)
+	_, err := s.superuser.Exec(t.Context(), `UPDATE tasks SET one_off_mode = 'no_date', one_off_date = NULL, time_of_day = '08:00' WHERE id = $1`, plain.ID)
 	require.Error(t, err)
-	_, err = s.admin.Exec(t.Context(), `UPDATE tasks SET time_of_day = '08:00:30' WHERE id = $1`, plain.ID)
+	_, err = s.superuser.Exec(t.Context(), `UPDATE tasks SET time_of_day = '08:00:30' WHERE id = $1`, plain.ID)
 	require.Error(t, err)
 
 	for _, typed := range []string{"Evening", "Morning"} {

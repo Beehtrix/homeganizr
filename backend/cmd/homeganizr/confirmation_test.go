@@ -97,7 +97,7 @@ func TestHouseholdConfirmationJourney(t *testing.T) {
 	hash := sha256.Sum256(raw)
 	var storedToken []byte
 	var storedPassword string
-	require.NoError(t, s.admin.QueryRow(t.Context(),
+	require.NoError(t, s.superuser.QueryRow(t.Context(),
 		"SELECT token_hash, password_hash FROM pending_household_confirmations").Scan(&storedToken, &storedPassword))
 	assert.Equal(t, hash[:], storedToken)
 	assert.True(t, strings.HasPrefix(storedPassword, "$argon2id$"))
@@ -175,7 +175,7 @@ func TestHouseholdConfirmationAttemptsAreIndependent(t *testing.T) {
 	assert.Equal(t, 1, s.rows(t, "sessions"))
 	assert.Equal(t, 1, s.rows(t, "pending_household_confirmations"), "the failed transaction rolls the claim back")
 
-	_, err := s.admin.Exec(t.Context(), "UPDATE pending_household_confirmations SET created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour'")
+	_, err := s.superuser.Exec(t.Context(), "UPDATE pending_household_confirmations SET created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour'")
 	require.NoError(t, err)
 	require.Equal(t, http.StatusGone, s.call(t, http.MethodPost, confirmHouseholdPath, confirmBody(t, first, testPassword)).Code)
 	swept, err := s.sweeper.Accounts.Sweep(t.Context())
@@ -203,7 +203,7 @@ func TestHouseholdConfirmationPreservesAnExistingSession(t *testing.T) {
 	require.NotNil(t, cookie)
 	const sessionLastUsed = "SELECT last_used_at FROM sessions WHERE member_id = $1"
 	var lastUsed, usedAfterConflict time.Time
-	require.NoError(t, s.admin.QueryRow(t.Context(), sessionLastUsed, member.Member.Id).Scan(&lastUsed))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), sessionLastUsed, member.Member.Id).Scan(&lastUsed))
 	s.clock.Advance(2 * time.Hour) // Even a session due for renewal stays untouched.
 	rows := s.rows(t, "rate_limits")
 
@@ -213,7 +213,7 @@ func TestHouseholdConfirmationPreservesAnExistingSession(t *testing.T) {
 	assert.Equal(t, "confirmation_already_signed_in", conflict.Code)
 	assert.Equal(t, "You're already signed in. Sign out and reopen the same link to confirm your email.", conflict.Message)
 	assert.Empty(t, rec.Header().Values("Set-Cookie"))
-	require.NoError(t, s.admin.QueryRow(t.Context(), sessionLastUsed, member.Member.Id).Scan(&usedAfterConflict))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), sessionLastUsed, member.Member.Id).Scan(&usedAfterConflict))
 	assert.Equal(t, lastUsed, usedAfterConflict)
 	assert.Equal(t, rows, s.rows(t, "rate_limits"))
 	assert.Equal(t, 1, s.rows(t, "households"))
@@ -249,7 +249,7 @@ func TestHouseholdConfirmationQueueSaturationAllowsRetry(t *testing.T) {
 	counters := s.rows(t, "rate_limits")
 	var hitsBefore, hitsAfter int
 	const totalHits = "SELECT sum(hits) FROM rate_limits"
-	require.NoError(t, s.admin.QueryRow(t.Context(), totalHits).Scan(&hitsBefore))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), totalHits).Scan(&hitsBefore))
 	coolingReply := signup(cooling)
 	require.Equal(t, http.StatusServiceUnavailable, coolingReply.Code)
 	rec := signup(recipient)
@@ -260,7 +260,7 @@ func TestHouseholdConfirmationQueueSaturationAllowsRetry(t *testing.T) {
 	assert.Empty(t, rec.Header().Values("Set-Cookie"))
 	assert.Equal(t, 16, s.rows(t, "pending_household_confirmations"))
 	assert.Equal(t, counters, s.rows(t, "rate_limits"), "overload must not insert a new cooldown counter")
-	require.NoError(t, s.admin.QueryRow(t.Context(), totalHits).Scan(&hitsAfter))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), totalHits).Scan(&hitsAfter))
 	assert.Equal(t, hitsBefore+2, hitsAfter, "only the two network hits are counted")
 
 	// Seeing the second send guarantees the first job returned its slot.
@@ -275,7 +275,7 @@ func TestCancelledHouseholdSignupReleasesDeliveryCapacity(t *testing.T) {
 	s := newAppStackWithSender(t, appConfig(testHTTPConfig()), cheapHashing, messages)
 	// Block the insert after the request holds its slot and has hit the
 	// recipient counter. Cancellation must release the slot and roll back.
-	tx, err := s.admin.Begin(t.Context())
+	tx, err := s.superuser.Begin(t.Context())
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(t.Context()) }()
 	var blocker int32
@@ -291,7 +291,7 @@ func TestCancelledHouseholdSignupReleasesDeliveryCapacity(t *testing.T) {
 	}()
 	require.Eventually(t, func() bool {
 		var waiting bool
-		err := s.admin.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", blocker).Scan(&waiting)
+		err := s.superuser.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", blocker).Scan(&waiting)
 		return err == nil && waiting
 	}, 5*time.Second, 10*time.Millisecond)
 	cancel()

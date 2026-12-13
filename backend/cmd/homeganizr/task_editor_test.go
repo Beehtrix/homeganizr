@@ -94,7 +94,7 @@ func TestTaskEditorLastDoneStartsTheSameScheduleItPreviews(t *testing.T) {
 
 			var count int
 			var due, state string
-			require.NoError(t, s.admin.QueryRow(t.Context(), `
+			require.NoError(t, s.superuser.QueryRow(t.Context(), `
 				SELECT count(*), min(due)::text, min(state) FROM occurrences WHERE task_id = $1
 			`, saved.Id).Scan(&count, &due, &state))
 			assert.Equal(t, 1, count, "creating with lastDone only opens the first occurrence")
@@ -147,7 +147,7 @@ func TestTaskEditorLastDoneRefusals(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, api.do(t, http.MethodPost, "/api/v1/tasks", body).Code)
 	}
 	var count int
-	require.NoError(t, s.admin.QueryRow(t.Context(), `SELECT count(*) FROM tasks`).Scan(&count))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM tasks`).Scan(&count))
 	assert.Zero(t, count, "refused inputs leave no task")
 
 	once := api.create(t, taskBody(t, "One-off", "noDate", "", nil))
@@ -241,7 +241,7 @@ func TestTaskEditorCompletionHistory(t *testing.T) {
 
 	// Reorder timestamps independently of the action day, and tie the two
 	// later days, to check the timestamp ordering and the ID tie-break.
-	_, err := s.admin.Exec(t.Context(), `UPDATE occurrences
+	_, err := s.superuser.Exec(t.Context(), `UPDATE occurrences
 		SET acted_at = CASE WHEN id = $1 THEN $4::timestamptz ELSE $5::timestamptz END
 		WHERE id IN ($1, $2, $3)`, secondDay, thirdDay, fourthDay, end, end.Add(-time.Second))
 	require.NoError(t, err)

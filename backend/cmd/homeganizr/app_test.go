@@ -78,11 +78,13 @@ type appStack struct {
 	stack
 	clock   *clock
 	mailbox capturedMail
-	// admin is a pool of the migration role, which sees every row, for
-	// checking what the app wrote.
-	admin *pgxpool.Pool
-	pool  *pgxpool.Pool
-	hub   *events.Hub
+	// superuser is a pool of the bootstrap superuser, which skips row-level
+	// security and so sees every row, for seeding and checking what the app
+	// wrote. It is not the migration role: that one is a plain owner, bound
+	// by the policies (testdb).
+	superuser *pgxpool.Pool
+	pool      *pgxpool.Pool
+	hub       *events.Hub
 	// sweeper is the sweep serve runs on a ticker; tests call it directly.
 	sweeper service.Sweeper
 	// rollForwarder is the roll-forward job serve runs on a ticker; tests
@@ -138,7 +140,7 @@ func newAppStackWithSender(t *testing.T, cfg config.Config, hashing func(int, in
 // sender; mailbox is what the stack's tests read (sender may deliver to it).
 func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, int) service.PasswordConfig, mailbox capturedMail, sender service.ConfirmationSender) appStack {
 	t.Helper()
-	adminURL, appURL := testdb.Migrated(t)
+	ownerURL, appURL := testdb.Migrated(t)
 	logger, rec := logtest.New(t)
 	ctx := observability.WithLogger(t.Context(), logger)
 	// Eight connections, unless the configuration names a size.
@@ -153,11 +155,11 @@ func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, 
 	t.Cleanup(pool.Close)
 	require.NoError(t, postgres.CheckApplicationRole(ctx, pool), "the stack runs as the application role")
 	// Four connections: a test may hold two rows and still look around.
-	admin, err := postgres.NewPool(ctx, adminURL, postgres.PoolConfig{
+	superuser, err := postgres.NewPool(ctx, testdb.SuperuserURL(t, ownerURL), postgres.PoolConfig{
 		MaxConns: 4, MaxConnLifetime: time.Hour, StatementTimeout: 10 * time.Second, IdleInTransactionTimeout: 10 * time.Second,
 	})
 	require.NoError(t, err)
-	t.Cleanup(admin.Close)
+	t.Cleanup(superuser.Close)
 
 	c := &clock{t: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}
 	m := observability.NewMetrics()
@@ -200,7 +202,7 @@ func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, 
 	return appStack{
 		stack:         stack{public: newPublicHandler(apiHandler, srv, m, cfg.HTTP, logger, a.clients), metrics: m, pinger: p, logs: rec},
 		clock:         c,
-		admin:         admin,
+		superuser:     superuser,
 		pool:          pool,
 		hub:           a.hub,
 		sweeper:       a.sweeper,
@@ -263,7 +265,7 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 func (s appStack) rows(t *testing.T, table string) int {
 	t.Helper()
 	var n int
-	require.NoError(t, s.admin.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n))
+	require.NoError(t, s.superuser.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n))
 	return n
 }
 
