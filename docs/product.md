@@ -605,7 +605,7 @@ flowchart LR
 Members are managed on the House screen (see [[#Screens in v1]]), in its Members panel. Every point here was decided on 2026-12-06 while the owner was away, by the orchestrators, and is **open to the owner's correction**; those marked "main orchestrator" were given to this slice, the others were decided while building it.
 
 - **Who sees what** (main orchestrator). Every member sees the list of members: a colour marker and a name each, oldest first, with "You" on their own row and "Owner" on the owner's row ([[#The household]]). Only the household's owner sees the rest: the invites still waiting, the form to add a member, and the key to remove one. The owner cannot remove themselves. Emails of members are shown to nobody; the owner sees the address of an invite that is still waiting, since they typed it.
-- **Adding a member.** The owner gives a name (the same rule as the name on the create-household screen: 1 to 80 characters, at least one visible) and an email. The app sends an invite to that address and the person shows in the owner's list as "Invited", with the address and the day the link stops working. Nobody chooses a colour: the new member gets the first free one when they join (main orchestrator).
+- **Adding a member.** The owner gives a name (the same rule as the name on the create-household screen: 1 to 80 characters, at least one visible), an email, and their own password ([[#Devices]], "The password, asked again"). The app sends an invite to that address and the person shows in the owner's list as "Invited", with the address and the day the link stops working. Nobody chooses a colour: the new member gets the first free one when they join (main orchestrator).
 - **The invite email** (main orchestrator) is written in the owner's current language, since the app does not know the new person's yet. It says who is asking by the owner's own email address, which was confirmed when the household was created (there is one owner and ownership cannot move), and carries one link. It holds no text the sender chose, neither the owner's name nor the name given for the new person, so an invite cannot be used to send someone a message of the sender's making (decided after the security review). No copy of the link is shown in the app: the link only ever travels by email.
 - **Joining.** The link opens a screen that asks for a password ([[#Joining and signing in]], "Passwords") and nothing else; the screen follows the device's saved language choice or the browser default. That becomes the new member's language. Setting the password creates the member, signs them in and opens Now. It also confirms the address, since the link was sent there: no second message is sent (main orchestrator). If that browser is already signed in to an account, nothing is changed and the screen offers to open that account so the person can sign out; the link stays usable, as for [[#Joining and signing in|confirming a household]].
 - **The link** (main orchestrator) works once and lasts 7 days. A link that is unknown, used, withdrawn, replaced or too old gets one plain screen, the same for all of these: it can't be used, ask the person who invited you to send it again.
@@ -747,7 +747,7 @@ A device that has signed in is remembered, so that a stranger who keeps guessing
 - **It does not buy more time.** This device's 90 days still count from when the member last typed their password on it.
 - **Afterwards** the list holds this device only, and one quiet line under it says "Signed out everywhere else."
 - **The password is not asked for**, and stays as it is. A member who thinks someone knows their password uses [[#Forgotten password]] instead, which signs out and forgets every device as well.
-- **Agent tokens stay**, as they do for a new password ([[#Forgotten password]]): they are separate, and are listed and revoked in the panel just above ([[#Agent access]]).
+- **Agent tokens stay**, as they do for a new password ([[#Forgotten password]]): they are separate, and are listed and revoked in the panel just above ([[#Agent access]]). Nobody can have made one, or invited anyone, with a copied sign-in alone: both ask for the password ("The password, asked again", below).
 - **Agents.** It is not a tool ([[#What an agent can do]]).
 
 ```mermaid
@@ -758,6 +758,18 @@ stateDiagram-v2
     SignedIn --> [*]: removed from the list, signed out from another device with "everywhere else", new password elsewhere, member removed, an eleventh device
     Remembered --> [*]: the same, or 90 days without use
 ```
+
+**The password, asked again.** Being signed in ends: after 30 days unused, after 90 days in any case, or when the member signs out everywhere else. Two actions create a way into the household that outlasts all of that, so each asks for the member's own password, every time (orchestrator's decision after the security review, 2026-12-13, **open to the owner's correction**):
+
+- **Creating an agent token** ([[#Tokens]]): a token works for up to a year.
+- **Inviting a member** ([[#Members and invites]]), which only the owner does: the invited person becomes a member for good.
+
+Without this, someone holding a copy of a member's sign-in could make themselves a token, or the owner's copy an invite, and stay after the sign-in itself had ended.
+
+- **On screen** each of the two forms has one more field, "Your password", the last before the form's key, with one line under it: "Asked again because this opens a new way into your household." Nothing else in the app asks for it: sending an invite again, withdrawing one, revoking a token and removing a device or a member take access away, or renew what the owner already granted, and stay as they are.
+- **A wrong password** shows the plain note at that field, "That password isn't right. Check it and try again.", and nothing is created or sent. The password field is emptied and has the focus; what was typed in the other fields stays. Left empty, the field says "Type your password to go on." and nothing is sent.
+- **Wrong tries are counted on the device**, exactly like its wrong tries at sign-in and together with them ([[#Devices]], "Its own wrong tries"): after 5 in a row the form answers with the usual wait note for 1 minute, then 2, 4, 8, and 15 minutes at most. So a copied sign-in is not a way to guess the password without limit either. A right password here, like a right one at sign-in, starts the count again.
+- **It stays signed in.** A wrong password or a wait never signs the member out.
 
 What remains, stated plainly:
 
@@ -820,6 +832,7 @@ A member can let an agent (an AI assistant or a script) use the household throug
 
 ### Tokens
 
+- **Creating one asks for the member's password** ([[#Devices]], "The password, asked again"): a token outlasts being signed in, so a copied sign-in alone must not be enough to make one.
 - **A token belongs to one member.** A member creates a personal access token on House, gives it to their agent, and the agent then acts as that member in their household: what it does is attributed to the member and appears live in every open window, exactly as if the member had done it in the app ([[#Live updates]]). A token never reaches another household.
 - **Shown once.** The app shows the token once, right after creating it, with a "Copy" key and the address to give the agent. Only its hash is stored: nobody, the member included, can read it again. A lost token is revoked and replaced.
 - **A name.** Each token has a name chosen by the member ("Kitchen assistant"), 1 to 60 characters, cleaned like a room name. Two tokens may share a name.
