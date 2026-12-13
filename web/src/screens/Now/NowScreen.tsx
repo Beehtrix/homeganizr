@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { Button } from "../../components/Button/Button";
 import { Chip } from "../../components/Chip/Chip";
 import { EmptyState } from "../../components/EmptyState/EmptyState";
+import { useErrorView } from "../../lib/useErrorView";
 import { SectionHeader } from "../../components/SectionHeader/SectionHeader";
 import { TaskCard } from "../../components/TaskCard/TaskCard";
 import { UndoRow } from "../../components/UndoRow/UndoRow";
@@ -230,8 +231,14 @@ export function NowScreen() {
   const openSection = section("still_open", openId, t("screens.now.openSection"), t("screens.now.openNote"), false);
   const anySection = section("any_time", anyId, t("screens.now.anySection"), t("screens.now.anyNote"), false);
 
+  const showError = useErrorView(now.isError, Boolean(now.data));
   const tryAgain = (
-    <Button size="sm" onClick={() => void retry(async () => void (await now.refetch()))}>
+    <Button
+      size="sm"
+      aria-disabled={now.isFetching || undefined}
+      aria-busy={now.isFetching || undefined}
+      onClick={() => void retry(async () => void (await now.refetch()))}
+    >
       {t("screens.now.retry")}
     </Button>
   );
@@ -260,8 +267,8 @@ export function NowScreen() {
           {noteText ? <p className={styles.note}>{noteText}</p> : null}
         </div>
 
-        {now.isPending ? <p className={styles.hint}>{t("screens.now.loading")}</p> : null}
-        {now.isError && !now.data ? (
+        {now.isPending && !showError ? <p className={styles.hint}>{t("screens.now.loading")}</p> : null}
+        {showError && !now.data ? (
           <EmptyState title={readMessage ?? t("screens.now.loadFailed")} action={tryAgain} />
         ) : null}
         {/* A refresh the server refused (while the list is being brought up to date): the list stays, and the reason is said. */}

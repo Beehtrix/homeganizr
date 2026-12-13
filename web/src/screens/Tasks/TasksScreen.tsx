@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import { Button, ButtonLink, ButtonPlus } from "../../components/Button/Button";
 import { Chip } from "../../components/Chip/Chip";
 import { EmptyState } from "../../components/EmptyState/EmptyState";
+import { useErrorView } from "../../lib/useErrorView";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { TimePlate } from "../../components/TimePlate/TimePlate";
@@ -95,10 +96,7 @@ export function TasksScreen() {
   const data = list.data;
   // The error view stays while the retry's read is on its way (a first read that failed is "pending" again meanwhile), so
   // the focused key is not removed under the member; once the read lands and the view goes, focus is put somewhere that stays.
-  const [failedBefore, setFailedBefore] = useState(false);
-  if (list.isError && !failedBefore) setFailedBefore(true);
-  if (data && !list.isError && failedBefore) setFailedBefore(false);
-  const showError = list.isError || (failedBefore && !data);
+  const showError = useErrorView(list.isError, Boolean(data));
   const hadError = useRef(false);
   useEffect(() => {
     if (showError) {

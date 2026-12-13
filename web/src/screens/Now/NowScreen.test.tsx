@@ -861,6 +861,28 @@ test("the next action takes the saved line away", async () => {
   await waitFor(() => expect(screen.queryByText(/Saved\. It will show on Now/)).toBeNull());
 });
 
+test("the Try again key stays on the page while its retry is on its way (#157)", async () => {
+  // A retry puts the read back to "pending", which used to swap the error view for the
+  // loading line and drop the keyboard's place on Try again.
+  const retry = held(() => json(200, sample));
+  let fail = true;
+  server = mockSession(sam, { "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : retry.handler()) });
+  renderApp("/now");
+  expect(await screen.findByText("Nothing.")).toBeVisible();
+  const key = screen.getByRole("button", { name: "Try again" });
+  key.focus();
+  expect(document.activeElement).toBe(key);
+  fail = false;
+  await userEvent.setup().click(key);
+  // The retry's read is still on its way: the key is still there, still focused, and says it is busy.
+  const busy = screen.getByRole("button", { name: "Try again" });
+  expect(busy).toBeVisible();
+  expect(busy).toHaveAttribute("aria-busy", "true");
+  expect(document.activeElement).toBe(key);
+  act(() => retry.release());
+  expect(await screen.findByRole("link", { name: "Take the recycling out" })).toBeVisible();
+});
+
 test("a failed read says so, with a way to try again", async () => {
   const state: State = { now: sample };
   let fail = true;
