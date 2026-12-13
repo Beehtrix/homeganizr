@@ -19,8 +19,8 @@ const evictCatchUp = 4
 // evictStatementTimeout), so that a slow one fails closed quickly.
 const roomTimeout = 5 * time.Second
 
-// roomFor makes room in namespace of rate_limits for the unprotected
-// counters among limits that have no row yet, when the flow is at its
+// roomFor makes room in namespace of rate_limits for the counters among
+// limits that have no row yet, protected or not, when the flow is at its
 // ceiling (ceiling.go: the invariant). It returns true when the flow is
 // full and room could not be made (the eviction failed, timed out or took
 // too few rows): the caller then refuses every counter of the request that

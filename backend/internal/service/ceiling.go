@@ -26,24 +26,31 @@ import (
 //     in sign_in_throttles (an email that has an account), a household's
 //     invite counters, a live link's counter (a pending confirmation, an
 //     invite or a password reset token). Protected rows are bounded by what
-//     the database already holds. They are never evicted: only the sweep
-//     removes them, once stale. They count against the ceiling and need
-//     room like any other row, so that a request leaves the count the same
-//     whether its rows are protected or not.
+//     the database already holds. A protected row is never evicted while it
+//     counts something. In sign_in_throttles only the sweep removes one,
+//     once stale. In rate_limits one whose window is over counts nothing
+//     (the next hit restarts it at 1), so it is evicted first, like any
+//     other row, protected or not; a live one is never evicted. Protected
+//     rows count against the ceiling and need room like any other row, so
+//     that a request leaves the count the same whether its rows are
+//     protected or not.
 //  2. Every other row is UNPROTECTED: an address, a network (/48), an email
 //     and address pair, an email with no account, a recipient (a password
 //     reset recipient is never protected, so that nothing tells a member
 //     from another address). When a request needs new rows and its table
 //     (for rate_limits, its flow) is at the ceiling, room is made for every
-//     row it lacks, protected or not, by evicting unprotected rows of that
-//     table (that flow), never one of the request's own keys. In
+//     row it lacks, protected or not, by evicting rows of that table (that
+//     flow), never one of the request's own keys and never a protected row
+//     that counts something: unprotected rows, and in rate_limits also the
+//     protected rows whose window is over. In
 //     sign_in_throttles, the rows that never paused in their current state
 //     go first, the least recently touched first, which takes the rows that
 //     count nothing any more before the live counts; only then the rows
 //     that have paused, a lapsed pause before a live one, the live pause
 //     that ends soonest last. A row that has paused outlives one that never
 //     did because it carries the escalation level. In rate_limits, a window
-//     already over goes first, and then the live counters by when their
+//     already over goes first, protected or not, and then the unprotected
+//     live counters by when their
 //     window started, the oldest first (not by when it ends): a one-minute
 //     cooldown that just started outlives the counts of an hour, and is
 //     evicted only if the flow took a ceiling's worth of newer counters

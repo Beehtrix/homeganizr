@@ -94,8 +94,8 @@ type Throttle struct {
 	LastFailureAt *time.Time
 	// CountingSince is when the current count of Failures started.
 	CountingSince *time.Time
-	// Protected marks the row of a member's email: eviction never takes it
-	// (service/ceiling.go). It counts against the ceiling like any other.
+	// Protected marks the row of a member's email: eviction never takes it,
+	// only the sweep removes it once stale (service/ceiling.go). It counts against the ceiling like any other.
 	Protected bool
 }
 
@@ -158,9 +158,9 @@ type RateLimitRepository interface {
 	// Hit counts one request for key in the window that started within
 	// window of now (a new one when that is over) and returns it. A row it
 	// creates belongs to namespace, the flow the counter serves, is
-	// protected as given (eviction never takes a protected row; it counts
-	// against the ceiling all the same; service/ceiling.go), and ends when the window
-	// does; a window that restarts ends window after now. A row that exists
+	// protected as given (eviction takes a protected row only once its window
+	// is over; it counts against the ceiling all the same; service/ceiling.go),
+	// and ends when the window does; a window that restarts ends window after now. A row that exists
 	// keeps its namespace and its protection.
 	Hit(ctx context.Context, key []byte, namespace string, protected bool, now time.Time, window time.Duration) (RateWindow, error)
 	// HitExisting is Hit for a key that already has a row. Without one it

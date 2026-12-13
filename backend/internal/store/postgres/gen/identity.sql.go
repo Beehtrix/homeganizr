@@ -48,7 +48,7 @@ SELECT count(*) FROM sign_in_throttles
 `
 
 // Every row counts against the ceiling, protected or not: a protected row is
-// only never evicted.
+// only never evicted (here, only the sweep removes it).
 func (q *Queries) CountThrottles(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countThrottles)
 	var count int64

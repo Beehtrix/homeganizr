@@ -90,7 +90,7 @@ WHERE key = $1;
 
 -- name: CountThrottles :one
 -- Every row counts against the ceiling, protected or not: a protected row is
--- only never evicted.
+-- only never evicted (here, only the sweep removes it).
 SELECT count(*) FROM sign_in_throttles;
 
 -- name: EvictUnpausedThrottles :execrows
