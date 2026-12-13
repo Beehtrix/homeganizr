@@ -235,10 +235,12 @@ func (s *Confirmations) message(job confirmationDelivery, used bool) mail.Messag
 		subject, body, linkText = i18n.MailExistingAccountSubject, i18n.MailExistingAccountBody, i18n.MailExistingAccountLink
 		link = s.origin + "/signin"
 	}
+	linkLabel := i18n.Render(lang, linkText, nil)
 	return mail.Message{
 		To: job.email, Link: link,
 		Subject: i18n.Render(lang, subject, nil), Text: i18n.Render(lang, body, nil),
-		LinkText: i18n.Render(lang, linkText, nil),
+		LinkText: linkLabel,
+		LinkLine: i18n.Render(lang, i18n.MailLinkLine, i18n.Data{"Text": linkLabel, "Link": link}),
 	}
 }
 

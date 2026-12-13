@@ -318,6 +318,7 @@ const (
 	MailConfirmationSubject    MessageID = "mail.confirmation.subject"
 	MailConfirmationBody       MessageID = "mail.confirmation.body"
 	MailConfirmationLink       MessageID = "mail.confirmation.link"
+	MailLinkLine               MessageID = "mail.link_line"
 	MailExistingAccountSubject MessageID = "mail.existing_account.subject"
 	MailExistingAccountBody    MessageID = "mail.existing_account.body"
 	MailExistingAccountLink    MessageID = "mail.existing_account.link"

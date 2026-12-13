@@ -1268,3 +1268,6 @@ other = "Hello,\n\nA new password was asked for the Homeganizr account of this e
 ["mail.password_reset.link"]
 description = "Password reset email: the text of the link that opens the new-password screen."
 other = "Choose a new password"
+
+["mail.link_line"]
+other = "{{.Text}}: {{.Link}}"

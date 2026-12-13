@@ -958,3 +958,6 @@ other = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr d
 
 ["mail.password_reset.link"]
 other = "Elige una contraseña nueva"
+
+["mail.link_line"]
+other = "{{.Text}}: {{.Link}}"

@@ -956,3 +956,6 @@ other = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Hom
 
 ["mail.password_reset.link"]
 other = "Choisis un nouveau mot de passe"
+
+["mail.link_line"]
+other = "{{.Text}} : {{.Link}}"

@@ -25,6 +25,10 @@ type Message struct {
 	Text     string
 	Link     string
 	LinkText string
+	// LinkLine is the whole plain-text link line, already localized, when the
+	// caller's language puts its own spacing before the colon. Empty falls back
+	// to LinkText, a colon and Link.
+	LinkLine string
 }
 
 var bodyTemplate = template.Must(template.New("email").Parse(
@@ -53,7 +57,11 @@ func render(from string, message Message, date time.Time) ([]byte, error) {
 		return nil, errors.New("email HTML rendering failed")
 	}
 	if message.Link != "" {
-		body += "\n\n" + message.LinkText + ": " + message.Link
+		line := message.LinkLine
+		if line == "" {
+			line = message.LinkText + ": " + message.Link
+		}
+		body += "\n\n" + line
 	}
 
 	var payload bytes.Buffer
