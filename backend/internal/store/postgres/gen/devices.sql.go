@@ -12,6 +12,31 @@ import (
 	"github.com/google/uuid"
 )
 
+const adoptSessionDevice = `-- name: AdoptSessionDevice :one
+SELECT public.adopt_session_device($1::uuid, $2::bytea, $3::uuid, $4::timestamptz)::boolean AS adopted
+`
+
+type AdoptSessionDeviceParams struct {
+	HouseholdID uuid.UUID
+	TokenHash   []byte
+	DeviceID    uuid.UUID
+	At          time.Time
+}
+
+// Household transaction: gives a session that has no device one, through the
+// owner's function. False when it has one already or is gone.
+func (q *Queries) AdoptSessionDevice(ctx context.Context, arg AdoptSessionDeviceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, adoptSessionDevice,
+		arg.HouseholdID,
+		arg.TokenHash,
+		arg.DeviceID,
+		arg.At,
+	)
+	var adopted bool
+	err := row.Scan(&adopted)
+	return adopted, err
+}
+
 const createDevice = `-- name: CreateDevice :exec
 INSERT INTO devices (id, household_id, member_id, marker_hash, browser, system, created_at, last_used_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
@@ -282,6 +307,75 @@ func (q *Queries) ListMemberDevices(ctx context.Context, arg ListMemberDevicesPa
 	return items, nil
 }
 
+const liveMarkerHashes = `-- name: LiveMarkerHashes :many
+SELECT marker_hash FROM devices
+WHERE household_id = $1 AND marker_hash = ANY($2::bytea[])
+  AND removed_at IS NULL AND last_used_at > $3
+`
+
+type LiveMarkerHashesParams struct {
+	HouseholdID uuid.UUID
+	Hashes      [][]byte
+	After       time.Time
+}
+
+// Household transaction: of these marker hashes, the ones that belong to a
+// current device of the household.
+func (q *Queries) LiveMarkerHashes(ctx context.Context, arg LiveMarkerHashesParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, liveMarkerHashes, arg.HouseholdID, arg.Hashes, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var marker_hash []byte
+		if err := rows.Scan(&marker_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, marker_hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockDevices = `-- name: LockDevices :many
+SELECT id FROM devices
+WHERE household_id = $1 AND id = ANY($2::uuid[]) AND removed_at IS NULL
+ORDER BY id
+FOR UPDATE
+`
+
+type LockDevicesParams struct {
+	HouseholdID uuid.UUID
+	Ids         []uuid.UUID
+}
+
+// Household transaction: takes these current devices of the household, by id,
+// before the sessions that belong to them are taken (the lock order of
+// 00021's header), and says which it took.
+func (q *Queries) LockDevices(ctx context.Context, arg LockDevicesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockDevices, arg.HouseholdID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPresentedDevice = `-- name: LockPresentedDevice :one
 SELECT id, household_id, member_id, marker_hash, browser, system, last_used_at,
        failures, level, blocked_until, last_failure_at, counting_since
@@ -423,7 +517,7 @@ func (q *Queries) SaveDeviceTries(ctx context.Context, arg SaveDeviceTriesParams
 	return result.RowsAffected(), nil
 }
 
-const touchSessionDevice = `-- name: TouchSessionDevice :exec
+const touchSessionDevice = `-- name: TouchSessionDevice :execrows
 UPDATE devices SET last_used_at = $3
 WHERE devices.household_id = $1 AND devices.removed_at IS NULL
   AND devices.id = (SELECT s.device_id FROM sessions s WHERE s.household_id = $1 AND s.token_hash = $2)
@@ -435,8 +529,12 @@ type TouchSessionDeviceParams struct {
 	LastUsedAt  time.Time
 }
 
-// Household transaction: the session's device was used.
-func (q *Queries) TouchSessionDevice(ctx context.Context, arg TouchSessionDeviceParams) error {
-	_, err := q.db.Exec(ctx, touchSessionDevice, arg.HouseholdID, arg.TokenHash, arg.LastUsedAt)
-	return err
+// Household transaction: the session's device was used. Says how many devices
+// that was: none for a session that has no device yet (AdoptSessionDevice).
+func (q *Queries) TouchSessionDevice(ctx context.Context, arg TouchSessionDeviceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchSessionDevice, arg.HouseholdID, arg.TokenHash, arg.LastUsedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

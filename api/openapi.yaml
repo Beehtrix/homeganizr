@@ -1436,8 +1436,10 @@ paths:
       summary: List the member's devices
       description: >-
         Returns the signed-in member's own devices: the browsers that have
-        signed in for them and are remembered, at most 10. This device comes
-        first, then the others, the most recently used first. Nobody sees
+        signed in for them and are remembered: every one that is current, which is
+        10 or fewer except for a short while after an upgrade, until the
+        member's next sign-in. This device comes first, then the others, the
+        most recently used first. Nobody sees
         another member's devices, the owner included. A device is described by
         a browser family and a system family, never by anything else about it,
         and nothing here says how many wrong tries it saw or whether it is
@@ -2181,7 +2183,10 @@ components:
         in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90
         days, holding up to five markers of remembered devices. It is set only
         by an answer that succeeds, never by a refusal, and read only by those
-        same operations.
+        same operations. A request that renews the session (about once an
+        hour of use) sends it again, unchanged, with its 90 days counted from
+        then, so that the browser never forgets a device the server still
+        remembers.
       schema:
         type: string
     RetryAfter:
@@ -3952,8 +3957,7 @@ components:
       type: array
       description: >-
         The member's devices: this one first, then the others, the most
-        recently used first. At most 10.
-      maxItems: 10
+        recently used first. Normally at most 10 (see listDevices).
       items:
         $ref: "#/components/schemas/Device"
     CreateAgentTokenRequest:

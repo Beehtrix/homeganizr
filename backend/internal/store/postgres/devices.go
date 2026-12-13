@@ -181,12 +181,42 @@ func (r *DeviceRepository) Remove(ctx context.Context, memberID, id, actor uuid.
 	return nil
 }
 
-func (r *DeviceRepository) TouchSession(ctx context.Context, tokenHash []byte, at time.Time) error {
+func (r *DeviceRepository) TouchSession(ctx context.Context, tokenHash []byte, at time.Time) (bool, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return false, err
+	}
+	n, err := q.TouchSessionDevice(ctx, gen.TouchSessionDeviceParams{HouseholdID: household, TokenHash: tokenHash, LastUsedAt: at})
+	return n > 0, err
+}
+
+func (r *DeviceRepository) Lock(ctx context.Context, ids []uuid.UUID) error {
 	q, household, err := householdQueries(ctx)
 	if err != nil {
 		return err
 	}
-	return q.TouchSessionDevice(ctx, gen.TouchSessionDeviceParams{HouseholdID: household, TokenHash: tokenHash, LastUsedAt: at})
+	_, err = q.LockDevices(ctx, gen.LockDevicesParams{HouseholdID: household, Ids: ids})
+	return err
+}
+
+func (r *DeviceRepository) LiveMarkers(ctx context.Context, hashes [][]byte, after time.Time) ([][]byte, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.LiveMarkerHashes(ctx, gen.LiveMarkerHashesParams{HouseholdID: household, Hashes: hashes, After: after})
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (r *DeviceRepository) AdoptSession(ctx context.Context, tokenHash []byte, deviceID uuid.UUID, at time.Time) (bool, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return false, err
+	}
+	return q.AdoptSessionDevice(ctx, gen.AdoptSessionDeviceParams{HouseholdID: household, TokenHash: tokenHash, DeviceID: deviceID, At: at})
 }
 
 func (r *DeviceRepository) DeleteStale(ctx context.Context) (int64, error) {

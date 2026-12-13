@@ -26,6 +26,13 @@ func NewDeviceRepository(next store.DeviceRepository, reg prometheus.Registerer)
 	return &DeviceRepository{next: next, c: collectorsFor(reg)}
 }
 
+func (r *DeviceRepository) AdoptSession(ctx context.Context, tokenHash []byte, deviceID uuid.UUID, at time.Time) (bool, error) {
+	start := time.Now()
+	r0, err := r.next.AdoptSession(ctx, tokenHash, deviceID, at)
+	r.c.observe("device", "AdoptSession", start, err)
+	return r0, err
+}
+
 func (r *DeviceRepository) Create(ctx context.Context, d store.NewDevice) error {
 	start := time.Now()
 	err := r.next.Create(ctx, d)
@@ -75,6 +82,20 @@ func (r *DeviceRepository) ListForMember(ctx context.Context, memberID uuid.UUID
 	return r0, err
 }
 
+func (r *DeviceRepository) LiveMarkers(ctx context.Context, hashes [][]byte, after time.Time) ([][]byte, error) {
+	start := time.Now()
+	r0, err := r.next.LiveMarkers(ctx, hashes, after)
+	r.c.observe("device", "LiveMarkers", start, err)
+	return r0, err
+}
+
+func (r *DeviceRepository) Lock(ctx context.Context, ids []uuid.UUID) error {
+	start := time.Now()
+	err := r.next.Lock(ctx, ids)
+	r.c.observe("device", "Lock", start, err)
+	return err
+}
+
 func (r *DeviceRepository) LockPresented(ctx context.Context, id uuid.UUID) (store.Device, error) {
 	start := time.Now()
 	r0, err := r.next.LockPresented(ctx, id)
@@ -110,9 +131,9 @@ func (r *DeviceRepository) SaveTries(ctx context.Context, id uuid.UUID, t store.
 	return err
 }
 
-func (r *DeviceRepository) TouchSession(ctx context.Context, tokenHash []byte, at time.Time) error {
+func (r *DeviceRepository) TouchSession(ctx context.Context, tokenHash []byte, at time.Time) (bool, error) {
 	start := time.Now()
-	err := r.next.TouchSession(ctx, tokenHash, at)
+	r0, err := r.next.TouchSession(ctx, tokenHash, at)
 	r.c.observe("device", "TouchSession", start, err)
-	return err
+	return r0, err
 }

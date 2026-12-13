@@ -57,6 +57,27 @@ FROM devices
 WHERE household_id = $1 AND member_id = $2 AND removed_at IS NULL AND last_used_at > $3
 ORDER BY last_used_at, id;
 
+-- name: LockDevices :many
+-- Household transaction: takes these current devices of the household, by id,
+-- before the sessions that belong to them are taken (the lock order of
+-- 00021's header), and says which it took.
+SELECT id FROM devices
+WHERE household_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]) AND removed_at IS NULL
+ORDER BY id
+FOR UPDATE;
+
+-- name: LiveMarkerHashes :many
+-- Household transaction: of these marker hashes, the ones that belong to a
+-- current device of the household.
+SELECT marker_hash FROM devices
+WHERE household_id = @household_id AND marker_hash = ANY(sqlc.arg(hashes)::bytea[])
+  AND removed_at IS NULL AND last_used_at > @after;
+
+-- name: AdoptSessionDevice :one
+-- Household transaction: gives a session that has no device one, through the
+-- owner's function. False when it has one already or is gone.
+SELECT public.adopt_session_device(@household_id::uuid, @token_hash::bytea, @device_id::uuid, @at::timestamptz)::boolean AS adopted;
+
 -- name: DeleteDevices :exec
 -- Household transaction.
 DELETE FROM devices WHERE household_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
@@ -86,8 +107,9 @@ SELECT device_id FROM sessions WHERE household_id = $1 AND token_hash = $2;
 -- erased.
 SELECT public.remove_device($1, $2, $3, $4, $5, $6)::boolean AS removed;
 
--- name: TouchSessionDevice :exec
--- Household transaction: the session's device was used.
+-- name: TouchSessionDevice :execrows
+-- Household transaction: the session's device was used. Says how many devices
+-- that was: none for a session that has no device yet (AdoptSessionDevice).
 UPDATE devices SET last_used_at = $3
 WHERE devices.household_id = $1 AND devices.removed_at IS NULL
   AND devices.id = (SELECT s.device_id FROM sessions s WHERE s.household_id = $1 AND s.token_hash = $2);

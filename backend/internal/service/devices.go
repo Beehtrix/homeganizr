@@ -70,12 +70,23 @@ type deviceGrant struct {
 // member's row for the count to be exact (Members.HoldExclusive), or the
 // member is new in this transaction.
 //
+// Lock order, the one every place that ends devices and sessions together
+// follows (the sweep, a reset, a member's removal, removing a device, this):
+// the member's row, then the member's devices (by id when several), then their
+// sessions. The member's two locks do not conflict (this one holds it FOR NO
+// KEY UPDATE, removing a device FOR KEY SHARE), so only that order keeps this
+// and a removal of the same device from waiting for each other. The devices
+// that give way are locked before their sessions are ended, and so is the
+// device that is renewed. See 00021_devices.sql, "Lock order".
+//
 // With known (a device of this member that the sign-in matched), the device
 // is renewed: a new marker in its row, its label as of this request, its
 // count of wrong tries cleared, and its previous session replaced. Without
-// it, a device is made; at MaxDevices current ones the used longest ago go,
-// with their sessions, so that a member never has more than MaxDevices.
-// replaced is the presented marker that known had.
+// it, a device is made. Either way the member ends with at most MaxDevices
+// current devices, this one among them: the others used longest ago go, with
+// their sessions, as many as it takes, never the device signing in (a member
+// may be over the limit after an upgrade, or when a session an older version
+// made was given a device). replaced is the presented marker that known had.
 func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, sessionHash []byte, now time.Time, known *store.Device) (deviceGrant, error) {
 	req := device.From(ctx)
 	session := store.Session{
@@ -91,14 +102,38 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 	}
 	browser, system := device.Classify(req.UserAgent)
 	var grant deviceGrant
+	current, err := s.Devices.Current(ctx, memberID, now.Add(-DeviceLifetime))
+	if err != nil {
+		return deviceGrant{}, err
+	}
+	others := make([]uuid.UUID, 0, len(current))
+	for _, c := range current {
+		if known == nil || c.ID != known.ID {
+			others = append(others, c.ID)
+		}
+	}
+	if over := len(others) - (MaxDevices - 1); over > 0 {
+		gone := others[:over]
+		if err := s.Devices.Lock(ctx, gone); err != nil {
+			return deviceGrant{}, err
+		}
+		if grant.ended, err = s.Devices.EndSessions(ctx, gone); err != nil {
+			return deviceGrant{}, err
+		}
+		if err := s.Devices.Delete(ctx, gone); err != nil {
+			return deviceGrant{}, err
+		}
+	}
 	replaced := ""
 	if known != nil {
 		if err := s.Devices.Rotate(ctx, known.ID, markerHash, browser, system, now); err != nil {
 			return deviceGrant{}, err
 		}
-		if grant.ended, err = s.Devices.EndSessions(ctx, []uuid.UUID{known.ID}); err != nil {
+		previous, err := s.Devices.EndSessions(ctx, []uuid.UUID{known.ID})
+		if err != nil {
 			return deviceGrant{}, err
 		}
+		grant.ended = append(grant.ended, previous...)
 		grant.deviceID = known.ID
 		for _, m := range req.Markers {
 			if h, ok := device.Hash(m); ok && string(h) == string(known.MarkerHash) {
@@ -106,22 +141,6 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 			}
 		}
 	} else {
-		current, err := s.Devices.Current(ctx, memberID, now.Add(-DeviceLifetime))
-		if err != nil {
-			return deviceGrant{}, err
-		}
-		if over := len(current) - MaxDevices + 1; over > 0 {
-			ids := make([]uuid.UUID, over)
-			for i := range ids {
-				ids[i] = current[i].ID
-			}
-			if grant.ended, err = s.Devices.EndSessions(ctx, ids); err != nil {
-				return deviceGrant{}, err
-			}
-			if err := s.Devices.Delete(ctx, ids); err != nil {
-				return deviceGrant{}, err
-			}
-		}
 		if grant.deviceID, err = uuid.NewV7(); err != nil {
 			return deviceGrant{}, err
 		}
@@ -135,8 +154,42 @@ func (s *AccountService) startSession(ctx context.Context, memberID uuid.UUID, s
 	if err := s.Sessions.Create(ctx, session); err != nil {
 		return deviceGrant{}, err
 	}
-	grant.markers = device.Next(req.Markers, replaced, marker)
+	live, err := s.liveMarkers(ctx, req.Markers, replaced, now)
+	if err != nil {
+		return deviceGrant{}, err
+	}
+	grant.markers = device.Next(req.Markers, replaced, marker, live)
 	return grant, nil
+}
+
+// liveMarkers tells which of the presented markers (all but replaced) belong
+// to a current device of the household, so that a marker that belongs to
+// nothing here is the one to give way when the cookie is full (device.Next).
+// It looks only when the cookie would be over its limit: the answer for a
+// request that carries few markers is what it was without the look. A marker
+// of another household is not seen and counts as belonging to nothing: the
+// rule cannot tell it from a dead one. nil means not looked at.
+func (s *AccountService) liveMarkers(ctx context.Context, presented []string, replaced string, now time.Time) (map[string]bool, error) {
+	var hashes [][]byte
+	byHash := map[string]string{}
+	for _, m := range presented {
+		if h, ok := device.Hash(m); ok && m != replaced {
+			hashes = append(hashes, h)
+			byHash[string(h)] = m
+		}
+	}
+	if len(hashes)+1 <= device.MaxMarkers {
+		return nil, nil
+	}
+	found, err := s.Devices.LiveMarkers(ctx, hashes, now.Add(-DeviceLifetime))
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[string]bool, len(found))
+	for _, h := range found {
+		live[byHash[string(h)]] = true
+	}
+	return live, nil
 }
 
 // sessionStarted tells what a committed session start changed: the windows of
@@ -236,7 +289,7 @@ func (s *AccountService) signInRemembered(ctx context.Context, email, password s
 			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "password hashing refused: a remembered device already has a try",
 				slog.String(keyLimit, hashingDevice), slog.Int(keyRefused, n))
 		}
-		if gerr := s.settleDevice(ctx, hashes, dev.ID, before, after, now, false); gerr != nil {
+		if gerr := s.settleDeviceBounded(ctx, hashes, dev.ID, before, after, now, false); gerr != nil {
 			return SignedIn{}, true, gerr
 		}
 		return SignedIn{}, true, &TooManyError{Limit: LimitSignIn, RetryAfter: hashingRetryAfter}
@@ -310,13 +363,20 @@ const hashingDevice = "hashing_per_device"
 // password was right but whose sign-in failed for another reason, and logs
 // the failure at Warn (the try then stays counted) without failing anything.
 func (s *AccountService) settleDeviceRight(ctx context.Context, cred store.Credential, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	if err := s.settleDevice(ctx, hashes, id, before, after, now, true); err != nil {
+	if err := s.settleDeviceBounded(ctx, hashes, id, before, after, now, true); err != nil {
 		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back",
 			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
 			slog.String(observability.KeyDeviceID, id.String()), observability.Err(err))
 	}
+}
+
+// settleDeviceBounded is settleDevice that runs even when the client has gone
+// away, within settleTimeout: a try counted and never checked must not stay
+// counted because the request was cancelled.
+func (s *AccountService) settleDeviceBounded(ctx context.Context, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time, right bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	return s.settleDevice(ctx, hashes, id, before, after, now, right)
 }
 
 // settleDevice gives back a try counted on a device: the count starts again
@@ -367,8 +427,10 @@ type DeviceView struct {
 }
 
 // List returns the signed-in member's own devices: this one first, then the
-// others, the most recently used first, at most MaxDevices. Nobody sees
-// another member's devices.
+// others, the most recently used first. Every current device is listed, none
+// is hidden: a member has MaxDevices or fewer, except after an upgrade or
+// when a session an older version made was given a device, until their next
+// sign-in ends the extra ones. Nobody sees another member's devices.
 func (s *DeviceService) List(ctx context.Context) ([]DeviceView, error) {
 	id, ok := auth.From(ctx)
 	if !ok {
@@ -399,9 +461,6 @@ func (s *DeviceService) List(ctx context.Context) ([]DeviceView, error) {
 		} else {
 			out = append(out, v)
 		}
-	}
-	if len(out) > MaxDevices {
-		out = out[:MaxDevices]
 	}
 	return out, nil
 }

@@ -73,10 +73,28 @@ func TestTheNextMarkersKeepOthersReplaceOneAndDropTheFirstPastFive(t *testing.T)
 		require.NoError(t, err)
 		ms = append(ms, m)
 	}
-	assert.Equal(t, []string{ms[0], ms[1], ms[2]}, device.Next([]string{ms[0], ms[1]}, "", ms[2]))
-	assert.Equal(t, []string{ms[0], ms[2]}, device.Next([]string{ms[0], ms[1]}, ms[1], ms[2]), "the replaced marker goes")
-	assert.Equal(t, ms[2:7], device.Next(ms[1:6], "", ms[6]), "a sixth drops the first")
-	assert.Equal(t, []string{ms[0]}, device.Next(nil, "", ms[0]))
+	assert.Equal(t, []string{ms[0], ms[1], ms[2]}, device.Next([]string{ms[0], ms[1]}, "", ms[2], nil))
+	assert.Equal(t, []string{ms[0], ms[2]}, device.Next([]string{ms[0], ms[1]}, ms[1], ms[2], nil), "the replaced marker goes")
+	assert.Equal(t, ms[2:7], device.Next(ms[1:6], "", ms[6], nil), "a sixth drops the first")
+	assert.Equal(t, []string{ms[0]}, device.Next(nil, "", ms[0], nil))
+}
+
+// A marker that belongs to nothing gives way before a live one, whatever its
+// place; with every marker live, or none looked at, the first goes.
+func TestTheNextMarkersDropOneThatBelongsToNothingFirst(t *testing.T) {
+	var ms []string
+	for range 7 {
+		m, _, err := device.NewMarker()
+		require.NoError(t, err)
+		ms = append(ms, m)
+	}
+	live := map[string]bool{ms[0]: true, ms[1]: true, ms[2]: true, ms[3]: true, ms[4]: true}
+	assert.Equal(t, []string{ms[0], ms[1], ms[2], ms[4], ms[5]}, device.Next(ms[:5], "", ms[5], map[string]bool{ms[0]: true, ms[1]: true, ms[2]: true, ms[4]: true}),
+		"the one that is not live goes, not the first")
+	assert.Equal(t, []string{ms[1], ms[2], ms[3], ms[4], ms[5]}, device.Next(ms[:5], "", ms[5], live), "all live: the first goes")
+	assert.Equal(t, []string{ms[1], ms[2], ms[3], ms[4], ms[5]}, device.Next(ms[:5], "", ms[5], nil), "not looked at: the first goes")
+	assert.Equal(t, []string{ms[0], ms[1], ms[2], ms[3], ms[5]}, device.Next(ms[:5], ms[4], ms[5], map[string]bool{}),
+		"the replaced marker made the room: nothing else goes")
 }
 
 func TestFamiliesAreWorkedOutFromTheUserAgent(t *testing.T) {

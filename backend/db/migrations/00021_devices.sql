@@ -28,11 +28,31 @@
 -- that an instance of the previous version, which does not know it, can still
 -- insert a session during a rolling deploy. Every session that exists now is
 -- given a device with no marker (browser and system "other"): it is listed,
--- and remembered from its next sign-in.
+-- and remembered from its next sign-in. One that an old instance creates
+-- after this migration is given its device the next time the new version
+-- renews it (adopt_session_device, below).
 --
--- Lock order, the member's row first (docs/tenancy.md): a sign-in that makes or
+-- Lock order, one for everything that ends or makes devices and sessions
+-- together (docs/tenancy.md): the member's row, then the member's devices (by
+-- id when there are several), then their sessions. A sign-in that makes or
 -- renews a device holds the member FOR NO KEY UPDATE, so that the count of a
--- member's devices is exact; removing a device holds it FOR KEY SHARE.
+-- member's devices is exact, then locks the devices that give way before it
+-- ends their sessions and deletes them; removing a device holds the member FOR
+-- KEY SHARE, marks the device, then ends its session; a reset and a member's
+-- removal (below) mark every device of the member before they delete the
+-- sessions; the sweep takes devices, and their sessions go with them by the
+-- foreign key, never the other way round. The two locks on the member do not
+-- conflict, so the order of the devices and sessions below it is what keeps
+-- them from waiting for each other.
+--
+-- This migration's own cost. ALTER TABLE sessions ADD COLUMN takes ACCESS
+-- EXCLUSIVE on sessions, and CREATE TABLE devices REFERENCES members takes
+-- SHARE ROW EXCLUSIVE on members; both are held until this transaction
+-- commits, so every request that authenticates (it reads sessions) waits for
+-- the whole backfill below, which is two statements over every session: about
+-- 5 seconds for 300,000 sessions (a loop of one statement per session took
+-- 15 seconds for the same). A household of a few hundred sessions waits
+-- under a second.
 
 SET LOCAL search_path = pg_catalog, pg_temp;
 
@@ -80,25 +100,15 @@ CREATE INDEX devices_last_used_idx ON public.devices (last_used_at) WHERE remove
 CREATE INDEX devices_removed_by_idx ON public.devices (household_id, removed_by) WHERE removed_by IS NOT NULL;
 
 -- Every session that exists gets a device with no marker. The backfill runs
--- as the migration role, which forced row-level security binds, and neither
--- table has a policy that lets it write here: the forcing is lifted for these
--- statements and put back before anything else can look.
+-- as the migration role, which forced row-level security binds: sessions is
+-- forced, so its forcing is lifted for these statements and put back before
+-- anything else can look (devices has no row-level security yet). Each is one
+-- statement over all the rows, not one per session.
 ALTER TABLE public.sessions ADD COLUMN device_id uuid;
 ALTER TABLE public.sessions NO FORCE ROW LEVEL SECURITY;
--- +goose StatementBegin
-DO $$
-DECLARE
-    n record;
-BEGIN
-    FOR n IN SELECT token_hash, household_id, member_id, created_at, last_used_at, gen_random_uuid() AS device_id
-             FROM public.sessions LOOP
-        INSERT INTO public.devices (id, household_id, member_id, browser, system, created_at, last_used_at)
-        VALUES (n.device_id, n.household_id, n.member_id, 'other', 'other', n.created_at, n.last_used_at);
-        UPDATE public.sessions SET device_id = n.device_id WHERE token_hash = n.token_hash;
-    END LOOP;
-END
-$$;
--- +goose StatementEnd
+UPDATE public.sessions SET device_id = pg_catalog.gen_random_uuid();
+INSERT INTO public.devices (id, household_id, member_id, browser, system, created_at, last_used_at)
+SELECT device_id, household_id, member_id, 'other', 'other', created_at, last_used_at FROM public.sessions;
 ALTER TABLE public.sessions FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE public.sessions
@@ -176,7 +186,10 @@ CREATE POLICY devices_sweep_delete ON public.devices FOR DELETE TO CURRENT_USER
 -- Deletes at most 1000 devices that have not been used for 90 days by the
 -- database's clock (a removed device is kept, not deleted), passing over any
 -- a transaction holds, and says how many. Their sessions, long expired, go
--- with them.
+-- with them by the foreign key: devices before sessions, the lock order of
+-- the header. A session another transaction holds is waited for, which cannot
+-- deadlock: whoever holds a session either holds nothing else, or holds its
+-- device too, which this passes over.
 -- +goose StatementBegin
 CREATE FUNCTION public.sweep_stale_devices() RETURNS bigint
     LANGUAGE sql
@@ -221,6 +234,49 @@ $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION public.remove_device(uuid, uuid, uuid, uuid, timestamptz, timestamptz) FROM PUBLIC;
 
+-- A session without a device (one an instance of the previous version created
+-- after this migration, during a rolling deploy) is given one the next time
+-- the new version renews it: a device with no marker, which is listed,
+-- removable and counted. The member first, then the session, as the lock order
+-- of the header says (the device is a new row nobody else can hold). False when
+-- the session has a device already, or is gone, or its member is.
+-- +goose StatementBegin
+CREATE FUNCTION public.adopt_session_device(p_household uuid, p_token_hash bytea, p_device uuid, p_at timestamptz) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_member uuid;
+    v_created timestamptz;
+BEGIN
+    IF p_household IS DISTINCT FROM NULLIF(current_setting('app.household_id', true), '')::uuid THEN
+        RETURN false;
+    END IF;
+    SELECT s.member_id INTO v_member FROM public.sessions AS s
+    WHERE s.household_id = p_household AND s.token_hash = p_token_hash AND s.device_id IS NULL;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    PERFORM 1 FROM public.members
+    WHERE household_id = p_household AND id = v_member AND deleted_at IS NULL FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    SELECT s.created_at INTO v_created FROM public.sessions AS s
+    WHERE s.household_id = p_household AND s.token_hash = p_token_hash AND s.device_id IS NULL FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.devices (id, household_id, member_id, browser, system, created_at, last_used_at)
+    VALUES (p_device, p_household, v_member, 'other', 'other', v_created, p_at);
+    UPDATE public.sessions SET device_id = p_device
+    WHERE household_id = p_household AND token_hash = p_token_hash;
+    RETURN true;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION public.adopt_session_device(uuid, bytea, uuid, timestamptz) FROM PUBLIC;
+
 -- 00016's removal of a member and its choosing of a new password, which now
 -- also forget the member's devices in the same transaction.
 -- +goose StatementBegin
@@ -254,11 +310,13 @@ BEGIN
     UPDATE public.occurrences SET acted_by = NULL WHERE household_id = p_household AND acted_by = p_id;
     UPDATE public.credentials SET retired_at = p_at, password_hash = NULL
     WHERE household_id = p_household AND member_id = p_id;
-    DELETE FROM public.sessions WHERE household_id = p_household AND member_id = p_id;
     -- Every remembered device of the member is forgotten, in this transaction:
-    -- the row stays, marked, and what made it remembered is erased.
+    -- the row stays, marked, and what made it remembered is erased. Devices
+    -- before sessions, the lock order of 00021's header: a sign-in or a
+    -- removal of a device holds a device and waits for its session.
     UPDATE public.devices SET removed_at = p_at, removed_by = p_actor, marker_hash = NULL
     WHERE household_id = p_household AND member_id = p_id AND removed_at IS NULL;
+    DELETE FROM public.sessions WHERE household_id = p_household AND member_id = p_id;
     DELETE FROM public.password_resets WHERE household_id = p_household AND member_id = p_id;
     -- Preserve anonymization on any token the member had revoked. Retain
     -- their own tokens, ending all unrevoked ones and hiding their history.
@@ -363,6 +421,7 @@ BEGIN
     EXECUTE pg_catalog.format('GRANT SELECT (device_id), INSERT (device_id) ON public.sessions TO %I', app);
     EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION public.sweep_stale_devices() TO %I', app);
     EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION public.remove_device(uuid, uuid, uuid, uuid, timestamptz, timestamptz) TO %I', app);
+    EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION public.adopt_session_device(uuid, bytea, uuid, timestamptz) TO %I', app);
 END
 $$;
 -- +goose StatementEnd
@@ -385,6 +444,7 @@ BEGIN
         EXECUTE pg_catalog.format('REVOKE SELECT (device_id), INSERT (device_id) ON public.sessions FROM %I', app);
         EXECUTE pg_catalog.format('REVOKE ALL ON FUNCTION public.sweep_stale_devices() FROM %I', app);
         EXECUTE pg_catalog.format('REVOKE ALL ON FUNCTION public.remove_device(uuid, uuid, uuid, uuid, timestamptz, timestamptz) FROM %I', app);
+        EXECUTE pg_catalog.format('REVOKE ALL ON FUNCTION public.adopt_session_device(uuid, bytea, uuid, timestamptz) FROM %I', app);
     END IF;
 END
 $$;
@@ -501,6 +561,7 @@ $$;
 
 DROP FUNCTION public.sweep_stale_devices();
 DROP FUNCTION public.remove_device(uuid, uuid, uuid, uuid, timestamptz, timestamptz);
+DROP FUNCTION public.adopt_session_device(uuid, bytea, uuid, timestamptz);
 ALTER TABLE public.sessions DROP COLUMN device_id;
 DROP TABLE public.devices;
 DROP FUNCTION public.devices_identity_update_limits();

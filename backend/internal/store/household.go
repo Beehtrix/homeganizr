@@ -165,7 +165,10 @@ type MemberRepository interface {
 	// rows to be exact (their devices): it takes the stronger lock a password
 	// reset takes (FOR NO KEY UPDATE), so two such writes for one member take
 	// turns. A removal still waits for it, and the foreign-key checks of other
-	// writes do not.
+	// writes do not. The member's row comes first in a lock order that goes on
+	// with the member's devices (by id), then their sessions: whatever ends
+	// devices and sessions together takes them in that order
+	// (00021_devices.sql, "Lock order").
 	HoldExclusive(ctx context.Context, id uuid.UUID) error
 	// Delete retires the member and their credentials, ends their sessions
 	// and tokens, and leaves their tasks to nobody. The occurrences they acted on name

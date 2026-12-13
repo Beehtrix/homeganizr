@@ -86,6 +86,19 @@ type DeviceRepository interface {
 	// Current returns the member's devices last used after after, the one
 	// used longest ago first (household transaction).
 	Current(ctx context.Context, memberID uuid.UUID, after time.Time) ([]DeviceRef, error)
+	// Lock holds the current devices among ids, in id order, until the
+	// transaction ends (household transaction). Whatever ends devices and
+	// their sessions in one transaction takes the devices first, then the
+	// sessions: see 00021_devices.sql, "Lock order".
+	Lock(ctx context.Context, ids []uuid.UUID) error
+	// LiveMarkers returns, of the marker hashes, those that belong to a
+	// device of the transaction's household last used after after
+	// (household transaction). It says nothing of which member's.
+	LiveMarkers(ctx context.Context, hashes [][]byte, after time.Time) ([][]byte, error)
+	// AdoptSession gives the session with the hash, when it has no device,
+	// a new device with no marker, with the id given (household
+	// transaction); false when the session has one, or is gone.
+	AdoptSession(ctx context.Context, tokenHash []byte, deviceID uuid.UUID, at time.Time) (bool, error)
 	// Delete deletes devices of the transaction's household outright, for
 	// housekeeping (household transaction). Their sessions go with them.
 	Delete(ctx context.Context, ids []uuid.UUID) error
@@ -104,8 +117,9 @@ type DeviceRepository interface {
 	// member has no such current device (last used after after).
 	Remove(ctx context.Context, memberID, id, actor uuid.UUID, at, after time.Time) error
 	// TouchSession writes the last use of the device the session with the
-	// hash belongs to (household transaction).
-	TouchSession(ctx context.Context, tokenHash []byte, at time.Time) error
+	// hash belongs to (household transaction), and says whether there was
+	// one: a session may have none (AdoptSession).
+	TouchSession(ctx context.Context, tokenHash []byte, at time.Time) (bool, error)
 	// DeleteStale deletes the devices not used for 90 days by the database's
 	// clock, at most a batch, passing over any that a transaction holds
 	// (identity transaction), and says how many.

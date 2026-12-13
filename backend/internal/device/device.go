@@ -98,20 +98,31 @@ func Hashes(markers []string) [][]byte {
 
 // Next is the markers the browser keeps after a sign-in that made the marker
 // added: the presented ones, except replaced (the marker the device had; ""
-// for none), then added last. The first goes when there would be more than
-// MaxMarkers.
-func Next(presented []string, replaced, added string) []string {
-	out := make([]string, 0, MaxMarkers)
+// for none), then added last. When there would be more than MaxMarkers, one
+// goes: the first that live says belongs to nothing, else the first. live is
+// nil when it was not looked at: then the first goes. A marker that belongs
+// to nothing is one the server cannot tell from a live marker of another
+// household, which it does not see.
+func Next(presented []string, replaced, added string, live map[string]bool) []string {
+	out := make([]string, 0, MaxMarkers+1)
 	for _, m := range presented {
 		if m != replaced && m != added {
 			out = append(out, m)
 		}
 	}
-	out = append(out, added)
-	if len(out) > MaxMarkers {
-		out = out[len(out)-MaxMarkers:]
+	for len(out) >= MaxMarkers {
+		drop := 0
+		if live != nil {
+			for i, m := range out {
+				if !live[m] {
+					drop = i
+					break
+				}
+			}
+		}
+		out = slices.Delete(out, drop, drop+1)
 	}
-	return out
+	return append(out, added)
 }
 
 // Families of browser and system, the closed lists a device is labelled with.

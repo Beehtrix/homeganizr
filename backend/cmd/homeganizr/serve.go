@@ -224,6 +224,9 @@ type wiring struct {
 	livePings          events.TickerFunc
 	confirmationSender service.ConfirmationSender
 	publicOrigin       string
+	// wrapDevices wraps the devices' storage: nil in serve; a test puts a
+	// fault or a pause between two of the service's statements.
+	wrapDevices func(store.DeviceRepository) store.DeviceRepository
 }
 
 // wireApp builds the repositories, the services and the handler.
@@ -330,6 +333,9 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 		func(r store.DeviceRepository) store.DeviceRepository {
 			return cache.NewDeviceRepository(r)
 		})
+	if w.wrapDevices != nil {
+		devices = w.wrapDevices(devices)
+	}
 	throttles := wire(c, store.ThrottleRepository(postgres.NewThrottleRepository()),
 		func(r store.ThrottleRepository, l querylog.QueryLog) store.ThrottleRepository {
 			return querylog.NewThrottleRepository(r, l)

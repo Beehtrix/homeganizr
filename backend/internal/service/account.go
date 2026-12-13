@@ -875,7 +875,19 @@ func (s *AccountService) identify(ctx context.Context, tokenHash []byte, renew b
 		id.TimeFormat = m.TimeFormat
 		if renewed && s.Devices != nil {
 			// The device's last use follows the session's (about once an hour).
-			return s.Devices.TouchSession(ctx, tokenHash, now)
+			// A session that has none (an older version made it during a
+			// rolling deploy) is given one, so that it is listed, removable
+			// and counted.
+			touched, err := s.Devices.TouchSession(ctx, tokenHash, now)
+			if err != nil || touched {
+				return err
+			}
+			deviceID, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			_, err = s.Devices.AdoptSession(ctx, tokenHash, deviceID, now)
+			return err
 		}
 		return nil
 	})

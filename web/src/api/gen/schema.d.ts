@@ -518,7 +518,7 @@ export interface paths {
         };
         /**
          * List the member's devices
-         * @description Returns the signed-in member's own devices: the browsers that have signed in for them and are remembered, at most 10. This device comes first, then the others, the most recently used first. Nobody sees another member's devices, the owner included. A device is described by a browser family and a system family, never by anything else about it, and nothing here says how many wrong tries it saw or whether it is waiting.
+         * @description Returns the signed-in member's own devices: the browsers that have signed in for them and are remembered: every one that is current, which is 10 or fewer except for a short while after an upgrade, until the member's next sign-in. This device comes first, then the others, the most recently used first. Nobody sees another member's devices, the owner included. A device is described by a browser family and a system family, never by anything else about it, and nothing here says how many wrong tries it saw or whether it is waiting.
          */
         get: operations["listDevices"];
         put?: never;
@@ -1596,7 +1596,7 @@ export interface components {
              */
             last_used_at: string;
         };
-        /** @description The member's devices: this one first, then the others, the most recently used first. At most 10. */
+        /** @description The member's devices: this one first, then the others, the most recently used first. Normally at most 10 (see listDevices). */
         Devices: components["schemas"]["Device"][];
         CreateAgentTokenRequest: {
             name: components["schemas"]["AgentTokenName"];
@@ -1830,7 +1830,7 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. It is set only by an answer that succeeds, never by a refusal, and read only by those same operations. */
+        /** @description Sets or clears the session cookie (__Host-homeganizr_session; homeganizr_session when the Secure attribute is turned off for plain-HTTP development): HttpOnly, SameSite=Lax, path /, Secure, no Domain. An answer that starts a session (signIn, confirmHousehold, acceptInvite, resetPassword) also sets a second cookie, the devices cookie (__Host-homeganizr_devices; homeganizr_devices without Secure in development): HttpOnly, SameSite=Strict, path /, Secure, kept 90 days, holding up to five markers of remembered devices. It is set only by an answer that succeeds, never by a refusal, and read only by those same operations. A request that renews the session (about once an hour of use) sends it again, unchanged, with its 90 days counted from then, so that the browser never forgets a device the server still remembers. */
         SessionCookie: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;

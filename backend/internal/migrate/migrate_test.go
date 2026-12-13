@@ -1197,6 +1197,8 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES ('` + member + `', '` + household + `', 'ada@example.com', '$argon2id$x')`,
 		`INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES (sha256('one'::bytea), '` + member + `', '` + household + `', now() + interval '1 day')`,
 		`INSERT INTO sessions (token_hash, member_id, household_id, expires_at) VALUES (sha256('two'::bytea), '` + member + `', '` + household + `', now() + interval '1 day')`,
+		// Many more, so that the backfill's two statements run over a crowd.
+		`INSERT INTO sessions (token_hash, member_id, household_id, expires_at) SELECT sha256(('s' || g)::bytea), '` + member + `', '` + household + `', now() + interval '1 day' FROM generate_series(1, 3000) g`,
 	} {
 		_, err = db.ExecContext(ctx, sql)
 		require.NoError(t, err)
@@ -1211,11 +1213,12 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 			(SELECT count(*) FROM devices WHERE marker_hash IS NULL AND browser = 'other' AND system = 'other' AND removed_at IS NULL),
 			(SELECT count(*) FROM sessions s JOIN devices d ON d.id = s.device_id AND d.household_id = s.household_id AND d.member_id = s.member_id),
 			(SELECT count(DISTINCT device_id) FROM sessions)`).Scan(&devices, &sessions, &unmarked, &linked, &distinct))
-		assert.Equal(t, 2, sessions)
-		assert.Equal(t, 2, devices, "one device per session")
-		assert.Equal(t, 2, unmarked, "with no marker, labelled other")
-		assert.Equal(t, 2, linked)
-		assert.Equal(t, 2, distinct, "no two sessions share a device")
+		const total = 3002
+		assert.Equal(t, total, sessions)
+		assert.Equal(t, total, devices, "one device per session")
+		assert.Equal(t, total, unmarked, "with no marker, labelled other")
+		assert.Equal(t, total, linked)
+		assert.Equal(t, total, distinct, "no two sessions share a device")
 	}
 	run(t, url, migrate.Up)
 	check()
@@ -1223,7 +1226,7 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	var sessions int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM sessions`).Scan(&sessions))
-	assert.Equal(t, 2, sessions)
+	assert.Equal(t, 3002, sessions)
 	var table *string
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT to_regclass('public.devices')::text`).Scan(&table))
 	assert.Nil(t, table)

@@ -153,3 +153,39 @@ func TestTheHashingQueueIsBounded(t *testing.T) {
 	}
 	assert.Equal(t, 2, admitted, "every place given back: one address has its two again, and no more")
 }
+
+// A remembered device has one try admitted at a time, outside the caps that
+// an address and the waiting room put on everybody else; the place is given
+// back once, however many times release is called.
+func TestARememberedDeviceHasOneAdmittedTryAtATime(t *testing.T) {
+	cfg := cheap
+	cfg.MaxWaiting, cfg.MaxPerClient = 1, 1
+	p, err := NewPasswords(t.Context(), cfg)
+	require.NoError(t, err)
+	// The caps are full for everybody else.
+	r1, err := p.Admit("client")
+	require.NoError(t, err)
+	defer r1()
+	_, err = p.Admit("client")
+	require.ErrorIs(t, err, ErrHashingClientBusy)
+
+	first, err := p.AdmitRemembered("device-a")
+	require.NoError(t, err, "not subject to the address cap")
+	_, err = p.AdmitRemembered("device-a")
+	require.ErrorIs(t, err, ErrHashingDeviceBusy, "a second try of the same device is turned away")
+	other, err := p.AdmitRemembered("device-b")
+	require.NoError(t, err, "another device is not")
+	other()
+
+	first()
+	first() // twice: harmless
+	again, err := p.AdmitRemembered("device-a")
+	require.NoError(t, err, "the place was given back")
+	first() // a stale release does not free the place of the new try
+	_, err = p.AdmitRemembered("device-a")
+	require.ErrorIs(t, err, ErrHashingDeviceBusy)
+	again()
+	again, err = p.AdmitRemembered("device-a")
+	require.NoError(t, err)
+	again()
+}

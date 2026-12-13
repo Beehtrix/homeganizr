@@ -171,8 +171,10 @@ const DevicesCookieLifetime = 90 * 24 * time.Hour
 //
 // It is read by the operations that start a session only (the pipeline gives
 // them what it carries, device.Request), and written by those operations when
-// they succeed, never by a refusal. It is a proof of nothing: a marker never
-// signs anybody in.
+// they succeed, never by a refusal. It is also sent again, unchanged, with a
+// fresh lifetime, whenever a request renews the session (renewDevices), so the
+// browser's copy never runs out before the server forgets the device. It is a
+// proof of nothing: a marker never signs anybody in.
 type DeviceCookie struct {
 	secure bool
 	name   string

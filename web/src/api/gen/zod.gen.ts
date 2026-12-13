@@ -741,9 +741,9 @@ export const zDevice = z.object({
 });
 
 /**
- * The member's devices: this one first, then the others, the most recently used first. At most 10.
+ * The member's devices: this one first, then the others, the most recently used first. Normally at most 10 (see listDevices).
  */
-export const zDevices = z.array(zDevice).check(z.maxLength(10));
+export const zDevices = z.array(zDevice);
 
 export const zCreateAgentTokenRequest = z.object({
     name: zAgentTokenName,
