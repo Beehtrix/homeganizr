@@ -259,13 +259,20 @@ WHERE key = ANY(ARRAY(
 ));
 
 -- name: DeleteStaleRateLimits :execrows
--- A counter whose window started before before counts nothing any more. At
--- most max_rows at a time, passing over any row a household creation holds
--- (SKIP LOCKED), as for the throttles.
+-- A counter counts nothing any more once its window is over: a counter that
+-- knows its end (ends_at) is deleted when that end has passed, whatever its
+-- window was, so a counter with a long window (the household's invite day)
+-- lives its whole window and one with a short window goes at its own end. A
+-- counter without one (made by an earlier version) goes when its window
+-- started before before. At most max_rows at a time, passing over any row a
+-- household creation holds (SKIP LOCKED), as for the throttles. It reads the
+-- whole table, as it did when it filtered on window_start alone: no index
+-- serves it, and the sweep runs once an interval.
 DELETE FROM rate_limits
 WHERE key IN (
     SELECT r.key FROM rate_limits r
-    WHERE r.window_start < sqlc.arg(before)
+    WHERE (r.ends_at IS NOT NULL AND r.ends_at <= sqlc.arg(now))
+        OR (r.ends_at IS NULL AND r.window_start < sqlc.arg(before))
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
 );
