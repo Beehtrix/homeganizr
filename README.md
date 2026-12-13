@@ -47,6 +47,7 @@ The `docs/` folder is an Obsidian vault and plain Markdown; start at [docs/index
 - [How work is organised](docs/workflow.md) — vertical slices, one pull request per slice, agent roles.
 - [Review report template](docs/review-report.md) — the format every reviewing agent must use.
 - [Rules for agents](AGENTS.md) — what any agent working here must follow.
+- [Contributing](CONTRIBUTING.md) — what a contribution needs, AI-written ones included, and what to expect from the review.
 
 ## Layout
 
