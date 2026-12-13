@@ -1,3 +1,4 @@
+import { openResetLink, waitForResetMail } from "./password-reset";
 import {
   createMember,
   expect,
@@ -105,11 +106,11 @@ test.describe("signing in and out", () => {
     }
     await fillSignIn(page, member.email, "wrong try 6");
     await submitSignIn(page).click();
-    await expect(note(page)).toHaveText(waitNote);
+    await expect(note(page)).toContainText(waitNote);
     // the pause holds for the right password too
     await fillSignIn(page, member.email, password);
     await submitSignIn(page).click();
-    await expect(note(page)).toHaveText(waitNote);
+    await expect(note(page)).toContainText(waitNote);
     await expect(page).toHaveURL(/\/signin$/);
 
     // someone else, from another address, is not held up
@@ -120,6 +121,42 @@ test.describe("signing in and out", () => {
     await submitSignIn(elsewhere).click();
     await expect(elsewhere).toHaveURL(/\/now$/);
     await other.close();
+  });
+
+  test("a paused sign-in offers a link by email that signs the member in without waiting", async ({
+    page,
+    context,
+  }) => {
+    // Six wrong tries, as the test before: they count against this test's own network address, which no other spec shares.
+    const member = await createMember(context.request);
+    await context.clearCookies();
+    await open(page, "/signin", signInTitle);
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      await fillSignIn(page, member.email, `wrong try ${attempt}`);
+      await submitSignIn(page).click();
+      await expect(note(page)).toContainText(attempt <= 5 ? wrongNote : waitNote);
+    }
+    await expect(note(page)).toHaveText(
+      `${waitNote} ${words("en", "screens.signIn.pausedWayOut").replace(/<\/?reset>/g, "")}`,
+    );
+    // the pause holds for the right password too, so the link is the way out
+    await fillSignIn(page, member.email, password);
+    await submitSignIn(page).click();
+    await expect(page).toHaveURL(/\/signin$/);
+    await expect(note(page)).toContainText(waitNote);
+
+    await note(page).getByRole("link", { name: "get a link by email to choose a new password" }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    await expect(field.email(page)).toHaveValue(member.email);
+    await page.getByRole("button", { name: words("en", "screens.forgot.submit"), exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText(words("en", "screens.forgot.sent"));
+
+    const mail = await waitForResetMail(member.email);
+    await openResetLink(page, mail.link);
+    await page.getByLabel(words("en", "screens.reset.password"), { exact: true }).fill("a fresh passphrase");
+    await page.getByRole("button", { name: words("en", "screens.reset.submit"), exact: true }).click();
+    await expect(page).toHaveURL(/\/now$/);
+    expect((await whoAmI(page)).body?.member.email).toBe(member.email);
   });
 
   test("the sign-in screen's keys are named for a password manager, and Show reveals the password", async ({
