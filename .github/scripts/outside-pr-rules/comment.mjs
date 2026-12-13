@@ -175,8 +175,14 @@ const GROUP_TEXT = {
   script: "scripts",
   tooling: "tool and container files",
   generated: "generated files",
+  generated_contract: "generated files that changed with the contract",
 };
-const KIND_TEXT = { hash: "a hash-sign number", gh: "a GH- number", url: "a link to an issue or pull request" };
+const KIND_TEXT = {
+  hash: "a hash-sign number",
+  repo: "a number after a repository name",
+  gh: "a GH- number",
+  url: "a link to an issue, a pull request or a discussion",
+};
 const FIX_TEXT = {
   missing: "The last line of the description must be `Fixes #<number>`, with the number of an open issue of this repository.",
   not_last: "The `Fixes #<number>` line must be the last line of the description.",
@@ -190,6 +196,8 @@ export const zeroSha = "0".repeat(40);
 // Returns { body, result: "green" | "red" }.
 // Green has one path: no script check failed, nothing is left unchecked, and the model answer is valid and not confidently
 // against the change. A doubtful model answer is an open item for a person. Green never says that every rule is met.
+// A line labelled "Passed" says what the script did, in its own terms: the action and the scope, and nothing more. It never
+// says that the pull request meets a rule. (A test keeps the list of the allowed texts.)
 export function renderComment(facts, model, repo) {
   const f = facts;
   // A pull request that waits gets a short comment: the waiting item, and the link to CONTRIBUTING.md. No preview of the rest.
@@ -216,13 +224,13 @@ export function renderComment(facts, model, repo) {
   const add = (kind, text, list) => items.push({ kind, text, list });
 
   const issue = lit(`#${f.fixes.issue}`);
-  if (f.fixes.state === "pass") add("pass", `The description ends with ${lit(`Fixes #${f.fixes.issue}`)}, and that issue is open.`);
+  if (f.fixes.state === "pass") add("pass", `The script read the last line of the description as ${lit(`Fixes #${f.fixes.issue}`)} and found that issue open in this repository.`);
   else if (f.fixes.code === "no_issue") add("broken", `Issue ${issue} does not exist in this repository.`);
   else if (f.fixes.code === "closed") add("broken", `Issue ${issue} is closed. Pick an open issue.`);
   else if (f.fixes.code === "pull_request") add("broken", `${issue} is a pull request, not an issue.`);
   else add("broken", FIX_TEXT[f.fixes.code] ?? FIX_TEXT.missing);
 
-  if (f.agent.found) add("pass", "The description says whether an AI agent was used.");
+  if (f.agent.found) add("pass", "The script found words about an AI agent in the description. It did not check what they say.");
   else add("open", "The description does not say whether an AI agent wrote or helped to write this change. Please add one line. Both answers are welcome.");
 
   if (f.size.unread) {
@@ -240,29 +248,39 @@ export function renderComment(facts, model, repo) {
     } else if (f.numbers.unread === 0) {
       // "Passed" is only for lines that were read. The text says how many files were read and which kinds were skipped.
       const n = f.numbers;
-      const parts = [`Read ${lit(n.read)} ${n.read === 1 ? "file" : "files"}.`];
+      const parts = [`The script found no reference to an issue, a pull request or a discussion (a hash-sign number, a GH- number, a number after a repository name, or a link) in the added lines of the ${lit(n.read)} ${n.read === 1 ? "file" : "files"} that it read.`];
       const skipped = [];
       if (n.lock > 0) skipped.push(`${lit(n.lock)} lock ${n.lock === 1 ? "file" : "files"} (${LOCK_FILE_NAMES.join(", ")})`);
       if (n.generated > 0) skipped.push(`${lit(n.generated)} generated ${n.generated === 1 ? "file" : "files"} (files that end in _gen.go, and files in a gen folder)`);
-      if (skipped.length > 0) parts.push(`Skipped by name: ${skipped.join(" and ")}.`);
-      if (n.nothing > 0) parts.push(`Nothing to read in ${lit(n.nothing)} ${n.nothing === 1 ? "file" : "files"} (removed, renamed without a change, or empty).`);
-      add("pass", `No issue or pull request number was found in the lines you added. ${parts.join(" ")}`);
+      if (skipped.length > 0) parts.push(`It skipped by name: ${skipped.join(" and ")}.`);
+      if (n.nothing > 0) parts.push(`It had nothing to read in ${lit(n.nothing)} ${n.nothing === 1 ? "file" : "files"} (removed, renamed with the same content, or empty).`);
+      add("pass", parts.join(" "));
     }
     if (f.numbers.unread > 0) {
-      unchecked.push(`The numbers in the lines you added were not fully checked: ${lit(f.numbers.unread)} ${f.numbers.unread === 1 ? "file was" : "files were"} not read (a binary file, or GitHub did not give its changes). A person on the team will look.`);
+      unchecked.push(
+        `This pull request has ${lit(f.numbers.unread)} ${f.numbers.unread === 1 ? "file" : "files"} that the automated check cannot read, for example an image. The numbers in ${f.numbers.unread === 1 ? "its" : "their"} lines were not checked. A person on the team looks at ${f.numbers.unread === 1 ? "it" : "them"}.`,
+      );
     }
 
     const prot = f.protected;
-    const protList = prot.hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} (${GROUP_TEXT[h.group]})`);
-    if (prot.state === "pass") add("pass", "No protected file changed.");
-    else if (prot.state === "open") add("open", "This pull request changes protected files. The linked issue seems to be about them, and a person on the team decides whether the issue asks for it.", protList);
-    else add("broken", "A protected file changed, and the issue is not about it. Protected files change only when the issue asks for it.", protList);
+    if (prot.state === "pass") add("pass", "The script found no changed path (new or old name) on the list of protected paths.");
+    else {
+      // Generated files that changed with the contract are always for a person: the script cannot tell a regenerated file from a hand edit.
+      const contract = prot.hits.filter((h) => h.group === "generated_contract");
+      const others = prot.hits.filter((h) => h.group !== "generated_contract");
+      const list = (hits) => hits.slice(0, MAX_ITEMS_SHOWN).map((h) => `${code(h.path)} (${GROUP_TEXT[h.group]})`);
+      if (others.length > 0) {
+        if (others.every((h) => h.issueMatch)) add("open", "This pull request changes protected files. The linked issue seems to be about them, and a person on the team decides whether the issue asks for it.", list(others));
+        else add("broken", "A protected file changed, and the issue is not about it. Protected files change only when the issue asks for it.", list(others));
+      }
+      if (contract.length > 0) add("open", "Generated files changed together with the contract (api/openapi.yaml). A person on the team makes sure that they match what the generator writes.", list(contract));
+    }
 
-    if (f.tests.state === "exempt") add("pass", "Only documents changed, so no test file is needed.");
-    else if (f.tests.state === "pass") add("pass", "A test file changed.");
+    if (f.tests.state === "exempt") add("pass", "The script found that every changed path is under docs/ or ends in .md.");
+    else if (f.tests.state === "pass") add("pass", "The script found a changed path with the name of a test file.");
     else add("broken", "Add a test that fails without your change.");
   }
-  add("pass", `This is one of your ${MAX_LIVE_PULL_REQUESTS} oldest open pull requests.`);
+  add("pass", `The script counted this pull request among the ${MAX_LIVE_PULL_REQUESTS} oldest open pull requests of its author.`);
 
   if (f.size.tooLarge && !f.size.unread) {
     unchecked.push(
@@ -300,8 +318,8 @@ export function renderComment(facts, model, repo) {
 
   const head = green
     ? open === 0
-      ? "No rule is broken that this check can see. The automated reading is not a verdict: a person on the team still reads this pull request."
-      : "No rule is shown to be broken, and some items are still open. A person on the team looks at the open items. This is not a statement that every rule is met."
+      ? "The automated checks found nothing to change. This is not a review: a person on the team still reads this pull request."
+      : "The automated checks found nothing to change, and some items are still open. A person on the team looks at the open items. This is not a review, and not a statement that every rule is met."
     : broken > 0
       ? "Some rules are not met yet. Please fix the items marked \"Please change\", then edit the description or push again. This check runs again when you do."
       : "This pull request could not be fully checked yet. This is not a verdict on your change.";

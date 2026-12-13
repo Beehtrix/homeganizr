@@ -49,7 +49,7 @@ function main() {
     timed(`parseFixesLine last line ${label}`, () => parseFixesLine(`Intro\n\n${text.replace(/\n/g, " ")}`));
     timed(`checkAgentStatement ${label}`, () => checkAgentStatement(text));
     timed(`checkProtected ${label}`, () => checkProtected([{ filename: text.replace(/\n/g, "_").slice(0, 1000) }], text));
-    timed(`protectedGroup ${label}`, () => protectedGroup(text.replace(/\n/g, "_"), false));
+    timed(`protectedGroup ${label}`, () => protectedGroup(text.replace(/\n/g, "_")));
     timed(`classifyFile ${label}`, () => classifyFile({ filename: text, status: "added", patch: text }));
     timed(`checkSize ${label}`, () => checkSize([{ filename: text, status: "added", patch: text, changes: 1 }], 1));
     timed(`checkTests ${label}`, () => checkTests([{ filename: text.replace(/\n/g, "_"), status: "added" }]));

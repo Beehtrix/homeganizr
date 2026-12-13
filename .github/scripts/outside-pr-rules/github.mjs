@@ -3,7 +3,7 @@ const API = process.env.GITHUB_API_URL || "https://api.github.com";
 
 export function makeApi(token, fetchImpl = globalThis.fetch) {
   if (!token) throw new Error("no GitHub token in the environment of this step");
-  async function request(method, path, body) {
+  async function request(method, path, body, redirectIsNotFound = false) {
     const res = await fetchImpl(`${API}${path}`, {
       method,
       redirect: "manual",
@@ -19,17 +19,18 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
     });
     // 404: no such thing. 410: it was deleted (an issue can be). Both mean "does not exist". Any other answer is an error.
     if (res.status === 404 || res.status === 410) return { status: res.status, json: null };
-    // A redirect is not followed: it can lead to another repository (a transferred issue). The caller sees "not found".
+    // A redirect is not followed: it can lead to another repository (a transferred issue). It is "not found" only where the
+    // caller says so (the issue lookup, `redirectIsNotFound`); for every other read it is an error ("could not check").
     if (res.status >= 300 && res.status < 400) {
-      if (method !== "GET") throw new Error(`GitHub API ${method} ${path.split("?")[0]} answered ${res.status}`);
+      if (method !== "GET" || !redirectIsNotFound) throw new Error(`GitHub API ${method} ${path.split("?")[0]} answered ${res.status}`);
       return { status: res.status, json: null };
     }
     if (!res.ok) throw new Error(`GitHub API ${method} ${path.split("?")[0]} answered ${res.status}`);
     return { status: res.status, json: await res.json() };
   }
   return {
-    // null when the resource does not exist
-    get: async (path) => (await request("GET", path)).json,
+    // null when the resource does not exist (a redirect counts as "does not exist" only with redirectIsNotFound)
+    get: async (path, { redirectIsNotFound = false } = {}) => (await request("GET", path, undefined, redirectIsNotFound)).json,
     post: async (path, body) => (await request("POST", path, body)).json,
     patch: async (path, body) => (await request("PATCH", path, body)).json,
     // Reads pages of 100 until a short page or maxPages. pick(json) returns the array of one page.

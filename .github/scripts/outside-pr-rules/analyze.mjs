@@ -53,7 +53,8 @@ export function analyze(input, nonce) {
   const tests = size.unread ? { state: "unchecked" } : checkTests(files);
 
   const anyFail = fixes.state === "fail" || numbers.total > 0 || protectedPaths.state === "fail" || tests.state === "fail";
-  const withinCost = !size.tooLarge && !rate.over;
+  // A file that nobody can read (an image, a diff GitHub left out) keeps the model off: the prompt would not hold its lines.
+  const withinCost = !size.tooLarge && !rate.over && numbers.unread === 0;
   const modelAsked = withinCost && (mode.askAnyway || (!anyFail && !waiting.waits));
 
   const facts = validateFacts({

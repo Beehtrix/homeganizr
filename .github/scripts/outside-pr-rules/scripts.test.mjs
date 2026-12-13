@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { extractStructuredOutput } from "./extract.mjs";
-import { readPullRequest } from "./gather.mjs";
+import { readPullRequest, withPreviousBlobs } from "./gather.mjs";
 import { makeApi } from "./github.mjs";
 import { isGreen } from "./finish.mjs";
 import { checkBody, isOurComment, post } from "./post.mjs";
@@ -479,9 +479,78 @@ test("gather: an issue that the answer places in another repository, or that red
     calls.push(init.redirect);
     return { status: 301, ok: false, json: async () => ({}) };
   };
-  assert.equal(await makeApi("tok", fetchImpl).get("/repos/o/r/issues/7"), null);
+  assert.equal(await makeApi("tok", fetchImpl).get("/repos/o/r/issues/7", { redirectIsNotFound: true }), null);
   assert.deepEqual(calls, ["manual"]);
+  // for every other read a redirect is an error ("could not check"), never a missing thing
+  await assert.rejects(() => makeApi("tok", fetchImpl).get("/repos/o/r/actions/workflows/w.yml/runs"), /answered 301/);
+  await assert.rejects(() => makeApi("tok", fetchImpl).get("/repos/o/r/pulls?state=open"), /answered 301/);
+  await assert.rejects(() => makeApi("tok", fetchImpl).paginate("/repos/o/r/pulls?state=open"), /answered 301/);
   await assert.rejects(() => makeApi("tok", fetchImpl).post("/repos/o/r/issues/7/comments", { body: "x" }), /answered 301/);
+});
+
+// A rename without a patch is "nothing" only when the blob id of the old path at the base commit equals the new blob id.
+test("gather: a renamed file without a patch is read only when the old blob id at the base commit is the same", async () => {
+  const BASE_SHA = "c".repeat(40);
+  const NEW_BLOB = "b".repeat(40);
+  const rename = { filename: "docs/notes.md", previous_filename: "docs/x y.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: NEW_BLOB };
+  const run = async (contents) => {
+    const calls = [];
+    const routes = [
+      [/\/pulls\/5$/, 200, prData({ base: { ref: "main", sha: BASE_SHA, repo: { full_name: REPO } } })],
+      [/\/pulls\/5\/files/, 200, [rename]],
+      [/\/pulls\/5\/commits/, 200, [{ commit: { message: "m" } }]],
+      [/\/issues\/7$/, 200, { repository_url: `https://api.github.com/repos/${REPO}`, state: "open", title: "T", body: "B" }],
+      [/\/pulls\?state=open/, 200, []],
+      [/\/actions\/workflows\//, 200, { total_count: 0, workflow_runs: [] }],
+      [/\/contents\//, ...contents],
+    ];
+    const read = await readPullRequest(makeApi("tok", fakeFetch(routes, calls)), REPO, 5, MODE);
+    return { read, calls, numbers: analyze(read.input, "0123456789abcdef0123456789abcdef").facts.numbers };
+  };
+  const same = await run([200, { type: "file", sha: NEW_BLOB }]);
+  assert.deepEqual([same.numbers.nothing, same.numbers.unread], [1, 0]);
+  // the read is of the base repository at the base commit, for the old path, and only GET
+  const reads = same.calls.filter((c) => c.path.includes("/contents/"));
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].method, "GET");
+  assert.equal(reads[0].path, `/repos/${REPO}/contents/docs/x%20y.md`);
+  assert.equal(reads[0].search, `?ref=${BASE_SHA}`);
+  // anything else is not read: another blob id, a missing file, a folder, a wrong shape, an error, a redirect
+  for (const [why, answer] of [
+    ["another blob id", [200, { type: "file", sha: "a".repeat(40) }]],
+    ["not found", [404, null]],
+    ["a folder", [200, [{ type: "file", sha: NEW_BLOB }]]],
+    ["no id", [200, { type: "file" }]],
+    ["an id of the wrong shape", [200, { type: "file", sha: "B".repeat(40) }]],
+    ["a symbolic link", [200, { type: "symlink", sha: NEW_BLOB }]],
+    ["a server error", [500, null]],
+    ["a redirect", [301, null]],
+  ]) {
+    const r = await run(answer);
+    assert.deepEqual([r.numbers.nothing, r.numbers.unread], [0, 1], why);
+  }
+});
+
+test("gather: the old blob ids are read only for renamed files without a patch, and never more than the file limit", async () => {
+  const BASE_SHA = "c".repeat(40);
+  const asked = [];
+  const api = { get: async (p) => (asked.push(p), { type: "file", sha: "b".repeat(40) }) };
+  const files = [
+    { filename: "a.md", status: "modified", changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
+    { filename: "b.md", previous_filename: "old-b.md", status: "renamed", changes: 1, patch: "@@ -1 +1 @@\n+x", sha: "b".repeat(40) },
+    { filename: "c.md", status: "added", changes: 0, sha: "b".repeat(40), previous_sha: "b".repeat(40) },
+    ...Array.from({ length: 300 }, (_, i) => ({ filename: `r${i}.md`, previous_filename: `o${i}.md`, status: "renamed", changes: 0, sha: "b".repeat(40) })),
+  ];
+  const out = await withPreviousBlobs(api, `/repos/${REPO}`, BASE_SHA, files);
+  assert.equal(asked.length, 300);
+  assert.ok(asked.every((p) => p.endsWith(`?ref=${BASE_SHA}`)));
+  assert.equal(out[2].previous_sha, null, "a value that comes with the file is dropped: only gather sets it");
+  assert.equal(out[0].previous_sha, null);
+  // no usable base commit: no read at all, and every rename stays not read
+  asked.length = 0;
+  const none = await withPreviousBlobs(api, `/repos/${REPO}`, undefined, files.slice(3, 6));
+  assert.equal(asked.length, 0);
+  assert.deepEqual(none.map((f) => f.previous_sha), [null, null, null]);
 });
 
 // ---- the GitHub client ----

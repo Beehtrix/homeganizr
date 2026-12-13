@@ -61,14 +61,20 @@ test("limits: the nonce is removed from text until the text does not change", ()
 });
 
 // ---- protected paths ----
-test("protected: a generated file is protected wherever it is, unless the contract changed in the same pull request", () => {
-  for (const p of ["backend/x_gen.go", "backend/internal/api/gen/api.gen.go", "web/src/api/gen/zod.gen.ts", "web/src/api/gen/client.ts", "gen/a.json"]) {
-    assert.equal(protectedGroup(p, false), "generated", p);
-    assert.equal(protectedGroup(p, true), null, `${p} with the contract changed`);
+test("protected: a generated file is always protected; with a change of the contract it is an open item, never a pass", () => {
+  for (const p of ["backend/x_gen.go", "backend/internal/api/gen/api.gen.go", "web/src/api/gen/zod.gen.ts", "web/src/api/gen/client.ts", "gen/a.json", "docs/gen/notes.md"]) {
+    assert.equal(protectedGroup(p), "generated", p);
+    const alone = checkProtected([{ filename: p }], "Fix the date shown on the task screen");
+    assert.equal(alone.state, "fail", `${p}: the contract did not change`);
+    const withContract = checkProtected([{ filename: "api/openapi.yaml" }, { filename: p }], "Fix the date shown on the task screen");
+    assert.notEqual(withContract.state, "pass", `${p}: the contract changed too`);
+    assert.equal(withContract.state, "open", p);
+    assert.deepEqual(withContract.hits.map((h) => h.group), ["generated_contract"], p);
   }
-  assert.equal(protectedGroup("web/src/generic/a.ts", false), null);
-  const out = checkProtected([{ filename: "web/src/api/gen/zod.gen.ts" }, { filename: "web/src/x.test.ts" }], "Fix the date shown on the task screen");
-  assert.equal(out.state, "fail");
+  assert.equal(protectedGroup("web/src/generic/a.ts"), null);
+  assert.equal(checkProtected([{ filename: "web/src/generic/a.ts" }, { filename: "api/openapi.yaml" }], "").state, "pass");
+  // another protected file next to the contract change still fails
+  assert.equal(checkProtected([{ filename: "api/openapi.yaml" }, { filename: "web/src/api/gen/zod.gen.ts" }, { filename: ".github/workflows/ci.yml" }], "").state, "fail");
 });
 
 test("protected: every file that the number check skips by name is a protected path", () => {
@@ -78,16 +84,16 @@ test("protected: every file that the number check skips by name is a protected p
   for (const p of skipped) {
     assert.equal(isLockFile(p) || isGeneratedFile(p), true, `${p} is a skipped name`);
     assert.equal(classifyFile({ filename: p, status: "modified", patch: "@@ -1 +1 @@\n+x" }) === "lock" || classifyFile({ filename: p, status: "modified", patch: "@@ -1 +1 @@\n+x" }) === "generated", true, p);
-    assert.notEqual(protectedGroup(p, false), null, `${p} is skipped by name and must be protected`);
+    assert.notEqual(protectedGroup(p), null, `${p} is skipped by name and must be protected`);
   }
   for (const name of ["yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "npm-shrinkwrap.json"]) assert.ok(LOCK_FILE_NAMES.includes(name), name);
 });
 
 test("protected: .gitattributes and .gitmodules", () => {
-  assert.equal(protectedGroup(".gitattributes", false), "tooling");
-  assert.equal(protectedGroup(".gitmodules", false), "tooling");
-  assert.equal(protectedGroup("web/.gitattributes", false), "tooling");
-  assert.equal(protectedGroup("docs/gitattributes.md", false), null);
+  assert.equal(protectedGroup(".gitattributes"), "tooling");
+  assert.equal(protectedGroup(".gitmodules"), "tooling");
+  assert.equal(protectedGroup("web/.gitattributes"), "tooling");
+  assert.equal(protectedGroup("docs/gitattributes.md"), null);
 });
 
 test("facts: the counts of the files read are required", () => {

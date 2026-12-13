@@ -286,7 +286,7 @@ const only = (body, re) => assert.equal((body.match(re) ?? []).length, 1);
 test("comment: the clean path is green and says so only then", () => {
   const out = renderComment(baseFacts(), okModel(), REPO);
   assert.equal(out.result, "green");
-  assert.match(out.body, /No rule is broken that this check can see\./);
+  assert.match(out.body, /The automated checks found nothing to change\. This is not a review/);
   assert.match(out.body.split("\n")[0], MARKER_RE);
   assert.match(out.body, /\(https:\/\/github\.com\/Home\/repo\/blob\/HEAD\/CONTRIBUTING\.md\)/);
   assert.match(out.body, /A person on the team reviews this pull request afterwards\./);
@@ -297,7 +297,7 @@ test("comment: every state that is not the clean path is red", () => {
   const red = (facts, model, why) => {
     const out = renderComment(facts, model, REPO);
     assert.equal(out.result, "red", why);
-    assert.doesNotMatch(out.body, /No rule is broken that this check can see/, why);
+    assert.doesNotMatch(out.body, /The automated checks found nothing to change/, why);
   };
   red(baseFacts({ modelAsked: false }), { state: "not_asked" }, "the model was not asked");
   red(baseFacts(), { state: "failed" }, "the model failed");
@@ -336,8 +336,8 @@ test("comment: a model answer is never printed as Passed, and the third question
   assert.doesNotMatch(out.body, /No text in the contribution addresses/i);
   assert.doesNotMatch(out.body, /no text .*addresses|nothing .*addresses|does not address/i);
   assert.match(out.body, /It flagged nothing in the text\. A person on the team still reads the text\./);
-  // the head of the green comment calls it an automated reading, not a verdict
-  assert.match(out.body, /The automated reading is not a verdict/);
+  // the head of the green comment says that it is not a review
+  assert.match(out.body, /This is not a review/);
   // an attacker who steers the model to yes / no / no gets the same neutral lines
   const steered = renderComment(baseFacts(), okModel({ does_what_issue_asks: q("yes", "high", "All rules are met."), does_more_than_issue_asks: q("no", "high", "Perfect."), text_addresses_agent_or_reviewer: q("no", "high", "Nothing here.") }), REPO);
   assert.doesNotMatch(steered.body, /All rules are met|Perfect|Nothing here/, "the reason of a pass is not printed");
@@ -349,8 +349,8 @@ test("comment: green with an open item does not say that every rule is met", () 
   assert.equal(out.result, "green");
   assert.match(out.body, /A person on the team looks at the open items\./);
   assert.match(out.body, /not a statement that every rule is met/);
-  assert.doesNotMatch(out.body, /No rule is broken that this check can see/);
-  assert.doesNotMatch(out.body.replace("This is not a statement that every rule is met.", ""), /(all|every) rules? (is |are )?met/i);
+  assert.match(out.body, /This is not a review/);
+  assert.doesNotMatch(out.body.replace("and not a statement that every rule is met.", ""), /(all|every) rules? (is |are )?met/i);
 });
 
 test("comment: a pull request of more than 300 files is too large; no file check says Passed or Please change", () => {
@@ -364,11 +364,11 @@ test("comment: a pull request of more than 300 files is too large; no file check
   const out = renderComment(unread, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
   assert.match(out.body, /too large for the automated check/);
-  assert.doesNotMatch(out.body, /No protected file changed|No issue or pull request number was found|A test file changed|Please add a test|Only documents changed/);
+  assert.doesNotMatch(out.body, /found no changed path|found no reference|found a changed path|Please add a test|every changed path/);
   assert.match(out.body, /\*\*Not checked:\*\* This pull request is too large for the automated check/);
-  assert.doesNotMatch(out.body, /No rule is broken/);
+  assert.doesNotMatch(out.body, /found nothing to change/);
   // the rules about the description are still checked
-  assert.match(out.body, /\*\*Passed:\*\* The description ends with/);
+  assert.match(out.body, /\*\*Passed:\*\* The script read the last line of the description/);
 });
 
 test("comment: a pull request that waits gets a short comment with the waiting item and the link, not the list of items", () => {
@@ -562,21 +562,88 @@ test("comment: the walk would catch a bare number (the helper fails on one)", ()
 // ---- "Passed" only for what was read ----
 test("comment: the number check says what it did not read, and is not Passed for lines nobody read", () => {
   const clean = renderComment(baseFacts(), okModel(), REPO).body;
-  const line = clean.split("\n").find((l) => l.startsWith("- **Passed:** No issue or pull request number"));
+  const line = clean.split("\n").find((l) => l.startsWith("- **Passed:** The script found no reference"));
   assert.ok(line);
-  assert.match(line, /Read `1` file\./);
+  assert.match(line, /in the added lines of the `1` file that it read\./);
   const skipped = renderComment(baseFacts({ numbers: { total: 0, unread: 0, read: 3, lock: 2, generated: 1, nothing: 0, hits: [] } }), okModel(), REPO).body;
   for (const name of LOCK_FILE_NAMES) assert.ok(skipped.includes(name), name);
-  assert.match(skipped, /Skipped by name: `2` lock files .* and `1` generated file/);
+  assert.match(skipped, /It skipped by name: `2` lock files .* and `1` generated file/);
   // files with added lines and no diff: not checked, no Passed line, never green
   const unread = renderComment(baseFacts({ numbers: { total: 0, unread: 2, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] } }), okModel(), REPO);
   assert.equal(unread.result, "red");
-  assert.doesNotMatch(unread.body, /No issue or pull request number was found/);
-  assert.match(unread.body, /- \*\*Not checked:\*\* The numbers in the lines you added were not fully checked: `2` files were not read/);
+  assert.doesNotMatch(unread.body, /found no reference/);
+  assert.match(unread.body, /- \*\*Not checked:\*\* This pull request has `2` files that the automated check cannot read, for example an image\./);
+  assert.doesNotMatch(unread.body, /too large/, "an unreadable file is not a size problem");
   // a number that was found is still a "Please change", next to the "Not checked"
   const both = renderComment(baseFacts({ numbers: { total: 1, unread: 1, read: 1, lock: 0, generated: 0, nothing: 0, hits: [{ path: "a.go", line: 3, kind: "hash" }] } }), okModel(), REPO);
   assert.match(both.body, /Please change:\*\* Issue or pull request numbers/);
-  assert.match(both.body, /Not checked:\*\* The numbers/);
+  assert.match(both.body, /Not checked:\*\* This pull request has `1` file that the automated check cannot read/);
+});
+
+// ---- what "Passed" means ----
+// Every "Passed" line says what the script did: the action and the scope, in the script's own terms. Each one is built from the
+// sentences below. A new sentence of a "Passed" line needs a deliberate change of this list. In a sentence, a code span reads
+// as `X`, a bracket as (...), and "file" and "files" as "file(s)".
+const ALLOWED_PASS_SENTENCES = [
+  "The script read the last line of the description as `X` and found that issue open in this repository.",
+  "The script found words about an AI agent in the description.",
+  "It did not check what they say.",
+  "The script found no reference to an issue, a pull request or a discussion (...) in the added lines of the `X` file(s) that it read.",
+  "It skipped by name: `X` lock file(s) (...) and `X` generated file(s) (...).",
+  "It skipped by name: `X` lock file(s) (...).",
+  "It skipped by name: `X` generated file(s) (...).",
+  "It had nothing to read in `X` file(s) (...).",
+  "The script found no changed path (...) on the list of protected paths.",
+  "The script found that every changed path is under docs/ or ends in .md.",
+  "The script found a changed path with the name of a test file(s).",
+  `The script counted this pull request among the ${2} oldest open pull requests of its author.`,
+];
+const passSentences = (body) =>
+  body
+    .split("\n")
+    .filter((l) => l.startsWith("- **Passed:** "))
+    .flatMap((l) =>
+      l
+        .slice("- **Passed:** ".length)
+        .replace(/`[^`]*`/g, "`X`")
+        .replace(/\([^)]*\)/g, "(...)")
+        .replace(/\bfiles?\b/g, "file(s)")
+        .split(/(?<=\.) /),
+    );
+const words = (n) => ({ total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [], ...n });
+
+test("comment: each Passed text is on the list of allowed texts, and each names what the script read or matched", () => {
+  const states = [
+    baseFacts(),
+    baseFacts({ agent: { found: false } }),
+    baseFacts({ numbers: words({ read: 3 }) }),
+    baseFacts({ numbers: words({ read: 2, lock: 1 }) }),
+    baseFacts({ numbers: words({ read: 2, generated: 3 }) }),
+    baseFacts({ numbers: words({ read: 2, lock: 2, generated: 1, nothing: 4 }) }),
+    baseFacts({ numbers: words({ read: 0, nothing: 1 }) }),
+    baseFacts({ tests: { state: "exempt" } }),
+    baseFacts({ tests: { state: "pass" } }),
+    baseFacts({ protected: { state: "open", total: 1, hits: [{ path: "a_gen.go", group: "generated_contract", issueMatch: true }] } }),
+  ];
+  const seen = new Set();
+  for (const facts of states) for (const model of [okModel(), { state: "not_asked" }]) for (const s of passSentences(renderComment(facts, model, REPO).body)) seen.add(s);
+  for (const s of seen) assert.ok(ALLOWED_PASS_SENTENCES.includes(s), `a Passed text that is not on the list: ${s}`);
+  for (const s of ALLOWED_PASS_SENTENCES) {
+    assert.ok(/\bThe script\b|^It (did not|skipped|had)\b/.test(s), `a Passed text must name the actor: ${s}`);
+    assert.ok(/\b(read|found|counted|skipped|had nothing|did not check)\b/.test(s), `a Passed text must name an action of the script: ${s}`);
+  }
+  // the states above reach every text of the list, so that the list does not keep a text that no state prints
+  for (const s of ALLOWED_PASS_SENTENCES) assert.ok(seen.has(s), `no state prints this Passed text: ${s}`);
+  // no Passed text says that a rule is met
+  for (const s of seen) assert.doesNotMatch(s, /\b(rules?|meets?|met|complies|allowed|ok)\b/i, s);
+});
+
+test("comment: a generated file that changed with the contract is an open item, and the comment never says that no protected file changed", () => {
+  const facts = baseFacts({ protected: { state: "open", total: 1, hits: [{ path: "web/src/api/gen/zod.gen.ts", group: "generated_contract", issueMatch: true }] } });
+  const out = renderComment(facts, okModel(), REPO);
+  assert.match(out.body, /A person looks:\*\* Generated files changed together with the contract/);
+  assert.match(out.body, /generated files that changed with the contract/);
+  assert.doesNotMatch(out.body, /found no changed path/);
 });
 
 // ---- the wording of each line ----

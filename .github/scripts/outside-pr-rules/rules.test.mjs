@@ -127,6 +127,28 @@ test("numbers: found in added lines with the right line number", () => {
   assert.deepEqual(r.hits.map((h) => [h.line, h.kind]), [[11, "hash"], [13, "gh"], [14, "url"]]);
 });
 
+// Each form of reference that GitHub links in text. A new form that GitHub links must be added here and to NUMBER_PATTERNS.
+// The numbers are invented.
+const GITHUB_REFERENCE_FORMS = [
+  ["a hash-sign number", "See #123 for why", "hash"],
+  ["a GH- number", "See GH-123 for why", "gh"],
+  ["a number after owner/repo", "See owner/repo#123 for why", "repo"],
+  ["a number after a repository name with dots and hyphens", "(see o.w-n/homeganizr_x#124)", "repo"],
+  ["the URL of an issue", "https://github.com/owner/repo/issues/123", "url"],
+  ["the URL of a pull request", "https://github.com/owner/repo/pull/123", "url"],
+  ["the URL of a discussion", "https://github.com/owner/repo/discussions/123", "url"],
+];
+test("numbers: each form of reference that GitHub links in text is found in an added line", () => {
+  for (const [name, line, kind] of GITHUB_REFERENCE_FORMS) {
+    const r = findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]);
+    assert.deepEqual(r.hits.map((h) => h.kind), [kind], name);
+  }
+  // not a reference
+  for (const line of ["A page#2 anchor", "a &#64; entity", "a-#3 thing", "owner/repo without a number", "path/#12"]) {
+    assert.equal(findNumbers([{ filename: "docs/guide.md", status: "added", changes: 1, patch: patch(`+${line}`) }]).total, 0, line);
+  }
+});
+
 test("numbers: not found in clean lines, removed lines, context, locks and generated files", () => {
   const clean = [
     { filename: "a.go", patch: patch("+no number here", "-// old #123", " // context #123") },
@@ -158,7 +180,7 @@ const API_FILE_SHAPES = [
   ["modified text", { filename: "web/a.ts", status: "modified", additions: 1, deletions: 1, changes: 2, sha: "a".repeat(40), patch: patch("+x", "-y") }, "read"],
   ["removed", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40), patch: patch("-x") }, "nothing"],
   ["removed, no patch", { filename: "web/old.ts", status: "removed", additions: 0, deletions: 4, changes: 4, sha: "a".repeat(40) }, "nothing"],
-  ["renamed with no change", { filename: "web/b.ts", previous_filename: "web/a.ts", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40) }, "nothing"],
+  ["renamed with no change", { filename: "web/b.ts", previous_filename: "web/a.ts", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40), previous_sha: "a".repeat(40) }, "nothing"],
   ["renamed with a change", { filename: "web/b.ts", previous_filename: "web/a.ts", status: "renamed", additions: 1, deletions: 0, changes: 1, sha: "a".repeat(40), patch: patch("+x") }, "read"],
   ["binary added", { filename: "docs/notes.md", status: "added", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) }, "not_read"],
   ["binary modified", { filename: "web/logo.png", status: "modified", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40) }, "not_read"],
@@ -170,6 +192,11 @@ const API_FILE_SHAPES = [
   ["generated file", { filename: "web/src/api/gen/zod.gen.ts", status: "modified", additions: 9, deletions: 0, changes: 9, sha: "a".repeat(40), patch: patch("+x") }, "generated"],
   ["unknown shape", { filename: "web/x.ts" }, "not_read"],
   ["no file name", { status: "added", patch: patch("+x") }, "not_read"],
+  // a rename without a patch is "nothing" only when the blob id of the old path (read at the base commit) equals the new one
+  ["renamed and changed into a binary file", { filename: "docs/notes.md", previous_filename: "docs/x.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40), previous_sha: "a".repeat(40) }, "not_read"],
+  ["renamed, the old blob was not read", { filename: "docs/notes.md", previous_filename: "docs/x.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40), previous_sha: null }, "not_read"],
+  ["renamed, no old blob field", { filename: "docs/notes.md", previous_filename: "docs/x.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40) }, "not_read"],
+  ["renamed, the old blob is not an id", { filename: "docs/notes.md", previous_filename: "docs/x.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "a".repeat(40), previous_sha: "x" }, "not_read"],
 ];
 
 test("numbers: each file ends in exactly one kind, and the default is not read", () => {
@@ -186,8 +213,26 @@ test("numbers: each file ends in exactly one kind, and the default is not read",
   const mixed = findNumbers([{ filename: "a.md", status: "added", changes: 1, patch: patch("+see #123") }, API_FILE_SHAPES[6][1]]);
   assert.deepEqual([mixed.total, mixed.unread, mixed.read], [1, 1, 1]);
   // the size check agrees: a file nobody can read makes the size unknown
-  assert.equal(checkSize([API_FILE_SHAPES[6][1]], 1).tooLarge, true);
+  assert.equal(checkSize([API_FILE_SHAPES[6][1]], 1).tooLarge, false, "a file nobody can read is counted as not read, it is not a size problem");
   assert.equal(checkSize([API_FILE_SHAPES[11][1], API_FILE_SHAPES[4][1], API_FILE_SHAPES[2][1]], 3).tooLarge, false);
+});
+
+test("numbers: a text file renamed and changed into a binary file is not read: no Passed line, red, no model", () => {
+  // the shape of the files API: status renamed, no counts, no patch, a new blob id. gather.mjs read the blob id of the old path.
+  const renamed = (previous_sha) => ({ filename: "docs/notes.md", previous_filename: "docs/x.md", status: "renamed", additions: 0, deletions: 0, changes: 0, sha: "b".repeat(40), previous_sha });
+  for (const previous of ["a".repeat(40), null]) {
+    const { facts } = analyze(goodInput({ files: [...goodInput().files, renamed(previous)], pr: { ...goodInput().pr, changed_files: 3 } }), NONCE);
+    assert.equal(facts.numbers.unread, 1);
+    assert.equal(facts.numbers.nothing, 0);
+    assert.equal(facts.modelAsked, false);
+    const out = renderComment(facts, { state: "not_asked" }, REPO);
+    assert.equal(out.result, "red");
+    assert.doesNotMatch(out.body, /found no reference|nothing to read/);
+    assert.match(out.body, /Not checked:\*\* This pull request has `1` file that the automated check cannot read/);
+  }
+  // the same rename with the same blob id is proven to be unchanged
+  const same = { ...renamed("b".repeat(40)) };
+  assert.equal(classifyFile(same), "nothing");
 });
 
 test("numbers: a binary file hides nothing: no Passed line, red, and the text says a file was not read", () => {
@@ -196,18 +241,20 @@ test("numbers: a binary file hides nothing: no Passed line, red, and the text sa
   assert.equal(facts.numbers.unread, 1);
   const out = renderComment(facts, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
-  assert.doesNotMatch(out.body, /No issue or pull request number was found/);
-  assert.match(out.body, /Not checked:\*\* The numbers in the lines you added were not fully checked/);
+  assert.doesNotMatch(out.body, /found no reference/);
+  assert.match(out.body, /Not checked:\*\* This pull request has `1` file that the automated check cannot read, for example an image/);
+  assert.doesNotMatch(out.body, /too large/);
+  assert.equal(facts.modelAsked, false);
 });
 
 test("numbers: the pass text says how many files were read and which kinds were skipped", () => {
   const files = [API_FILE_SHAPES[0][1], API_FILE_SHAPES[1][1], API_FILE_SHAPES[12][1], API_FILE_SHAPES[13][1], API_FILE_SHAPES[2][1]];
   const { facts } = analyze(goodInput({ files, pr: { ...goodInput().pr, changed_files: 5 } }), NONCE);
   assert.deepEqual([facts.numbers.read, facts.numbers.lock, facts.numbers.generated, facts.numbers.nothing], [2, 1, 1, 1]);
-  const line = renderComment(facts, { state: "not_asked" }, REPO).body.split("\n").find((l) => l.includes("No issue or pull request number was found"));
-  assert.match(line, /Read `2` files\./);
-  assert.match(line, /Skipped by name: `1` lock file \(.*yarn\.lock.*\) and `1` generated file/);
-  assert.match(line, /Nothing to read in `1` file/);
+  const line = renderComment(facts, { state: "not_asked" }, REPO).body.split("\n").find((l) => l.includes("The script found no reference"));
+  assert.match(line, /in the added lines of the `2` files that it read\./);
+  assert.match(line, /It skipped by name: `1` lock file \(.*yarn\.lock.*\) and `1` generated file/);
+  assert.match(line, /It had nothing to read in `1` file/);
 });
 
 test("numbers: the old counting by additions is gone: a file without a patch and with added lines is not read", () => {
@@ -217,10 +264,11 @@ test("numbers: the old counting by additions is gone: a file without a patch and
   // the pull request itself: no "Passed" for the numbers, and never green
   const { facts } = analyze(goodInput({ files: [...goodInput().files, { filename: "web/big.ts", status: "added", additions: 9, deletions: 0, changes: 9 }], pr: { ...goodInput().pr, changed_files: 3 } }), NONCE);
   assert.equal(facts.numbers.unread, 1);
-  assert.equal(facts.size.tooLarge, true);
+  assert.equal(facts.size.tooLarge, false);
+  assert.equal(facts.modelAsked, false, "the model is not asked when a file cannot be read");
   const out = renderComment(facts, { state: "not_asked" }, REPO);
   assert.equal(out.result, "red");
-  assert.doesNotMatch(out.body, /No issue or pull request number was found/);
+  assert.doesNotMatch(out.body, /found no reference/);
 });
 
 test("numbers: a hex colour in a style declaration is not a number, in any kind of style file", () => {
@@ -318,6 +366,12 @@ test("protected paths", () => {
     [".npmrc", "deps"],
     ["web/.npmrc", "deps"],
     ["CLAUDE.md", "agent"],
+    ["web/CLAUDE.md", "agent"],
+    ["web/AGENTS.md", "agent"],
+    ["backend/internal/GEMINI.md", "agent"],
+    ["docs/agents.md", "agent"],
+    ["web/.claude/agents/a.md", "agent"],
+    ["backend/.codex/config.toml", "agent"],
     ["compose.yaml", "tooling"],
     ["ops/postgres/roles.sql", "tooling"],
     ["backend/Dockerfile.dev", "tooling"],
@@ -329,11 +383,13 @@ test("protected paths", () => {
     assert.equal(r.hits[0].group, group, path);
   }
   // names that only look like them are not protected
-  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml", "web/AGENTS.md", "backend/claude.md", "docs/agents.md", "web/.claude/agents/a.md", "web/.mcp.json", "web/GEMINI.md", "web/.tool-versions", "web/mise/config.toml", "backend/mise-tasks/x", "docs/.codex/x"]) {
+  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml", "web/.mcp.json", "web/.tool-versions", "web/mise/config.toml", "backend/mise-tasks/x", "web/src/claude.ts", "docs/claude-notes.md", "web/src/.claudex/a"]) {
     assert.equal(checkProtected(f(name), "").state, "pass", name);
   }
-  // generated files are allowed when the contract changed in the same pull request
-  assert.equal(checkProtected(f("backend/x_gen.go", "api/openapi.yaml"), "").state, "pass");
+  // a generated file that changed with the contract is never "pass": it is an open item for a person
+  const withContract = checkProtected(f("backend/x_gen.go", "api/openapi.yaml"), "");
+  assert.equal(withContract.state, "open");
+  assert.deepEqual(withContract.hits.map((h) => [h.path, h.group]), [["backend/x_gen.go", "generated_contract"]]);
   // a renamed file counts under its old name too
   assert.equal(checkProtected([{ filename: "docs/x.md", previous_filename: ".github/workflows/ci.yml" }], "").state, "fail");
 });
@@ -397,8 +453,9 @@ test("size limit: lines, files and characters of diff", () => {
   assert.equal(checkSize([big(1, { additions: MAX_CHANGED_LINES - 1, deletions: 2 })], 1).tooLarge, true);
   assert.equal(checkSize([big(1, { patch: "x".repeat(MAX_DIFF_CHARS) })], 1).tooLarge, false);
   assert.equal(checkSize([big(1, { patch: "x".repeat(MAX_DIFF_CHARS + 1) })], 1).tooLarge, true);
-  assert.equal(checkSize([big(1, { patch: undefined })], 1).tooLarge, true, "a diff that GitHub left out cannot be read");
-  assert.equal(checkSize([{ filename: "i.png", status: "added", additions: 0, deletions: 0, changes: 0 }], 1).tooLarge, true, "a binary file cannot be read");
+  // a file that cannot be read is counted by findNumbers (not_read), it is not a size problem
+  assert.equal(checkSize([big(1, { patch: undefined })], 1).tooLarge, false);
+  assert.equal(checkSize([{ filename: "i.png", status: "added", additions: 0, deletions: 0, changes: 0 }], 1).tooLarge, false);
   assert.equal(checkSize([], 301).tooLarge, true, "more files than the check lists");
   assert.equal(checkSize([], 301).unread, true, "the files were not read");
   assert.equal(checkSize([], MAX_LISTED_FILES).unread, false);

@@ -85,16 +85,19 @@ export const EMPTY_BLOB_SHA = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 //   read      the diff is there and the lines are read
 //   lock      skipped by name: a lock file
 //   generated skipped by name: a generated file
-//   nothing   there is nothing to read: the file is removed, a pure rename, or a new empty file
+//   nothing   there is nothing to read: the file is removed, renamed with proven same content, or a new empty file
 //   not_read  everything else: a binary file, a diff GitHub left out, a mode change, a shape this code does not know
 // The decision never depends on the `additions` count alone. The default is not_read.
+// A renamed file without a patch is `nothing` only when the content is proven the same: f.previous_sha is the blob id that
+// gather.mjs read for the old path at the base commit of the pull request, and it must equal f.sha, the blob id of the new
+// file. A rename that also changed the file into a binary file has a new blob id and is not_read.
 export function classifyFile(f) {
   if (!f || typeof f !== "object" || typeof f.filename !== "string") return "not_read";
   if (isLockFile(f.filename)) return "lock";
   if (isGeneratedFile(f.filename)) return "generated";
   if (f.status === "removed") return "nothing";
   if (typeof f.patch === "string" && f.patch.length > 0) return "read";
-  if (f.status === "renamed" && f.changes === 0) return "nothing";
+  if (f.status === "renamed" && f.changes === 0 && isSha(f.sha) && isSha(f.previous_sha) && f.previous_sha === f.sha) return "nothing";
   if (f.status === "added" && f.changes === 0 && f.sha === EMPTY_BLOB_SHA) return "nothing";
   return "not_read";
 }
@@ -152,11 +155,15 @@ export function checkAgentStatement(body) {
 }
 
 // ---- Check 3: issue and pull request numbers in added lines ----
+// The forms that GitHub links in text: `#123`, `GH-123`, `owner/repo#123`, and the URL of an issue, a pull request or a
+// discussion. The `repo` pattern starts at a slash and reads one run of name characters, so it is linear in the line.
 const NUMBER_PATTERNS = [
   ["hash", /(^|[^\w&/#-])#\d{1,7}\b/],
+  ["repo", /\/[\w.-]+#\d{1,7}\b/],
   ["gh", /\bGH-\d+\b/i],
-  ["url", /\/(?:issues|pull)\/\d+\b/i],
+  ["url", /\/(?:issues|pull|discussions)\/\d+\b/i],
 ];
+export const NUMBER_KINDS = NUMBER_PATTERNS.map(([kind]) => kind);
 // A hex colour is `#` and exactly 3, 4, 6 or 8 hex digits, so `#000` is a colour and `#12` is not. It is skipped only where a
 // colour can stand: the value of a style declaration (`--bg: #000;`, `outline: 1px solid #222;`) in a style file, or a quoted
 // value of a property or an attribute (`color: "#000"`, `fill="#fff"`). A comment or a sentence keeps the strict check.
@@ -260,16 +267,19 @@ export function findNumbers(files) {
 }
 
 // ---- Check 4: protected paths ----
-// Files that steer the tools and the agents of the team. AGENTS.md, CLAUDE.md, GEMINI.md, .mcp.json, .claude/, .codex/,
-// .tool-versions, .gitmodules, mise/config.toml and mise-tasks/ are protected at the root only; the mise configuration files,
-// .gitattributes (it can fold a file in the review screen), .npmrc, the lock files and the generated files in any directory.
+// Files that steer the tools and the agents of the team. .mcp.json, .tool-versions, .gitmodules, mise/config.toml and
+// mise-tasks/ are protected at the root only. AGENTS.md, CLAUDE.md, GEMINI.md and the .claude/ and .codex/ directories are
+// protected in any directory (a nested instruction file steers the agents that work in that directory), and so are the mise
+// configuration files, .gitattributes (it can fold a file in the review screen), .npmrc, the lock files and the generated files.
 const MISE_FILE_RE = /^\.?mise(\.[\w-]+)*\.toml$/;
-const ROOT_AGENT_FILES = ["agents.md", "claude.md", "gemini.md", ".mcp.json"];
-export function protectedGroup(path, openapiChanged) {
+const AGENT_FILE_NAMES = ["agents.md", "claude.md", "gemini.md"];
+// A generated file is always protected. When the contract changed in the same pull request, checkProtected makes it an open
+// item for a person (group "generated_contract"), because nothing here can tell a regenerated file from a hand edit.
+export function protectedGroup(path) {
   const p = path.toLowerCase();
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (p.startsWith(".github/")) return "workflow";
-  if (p.startsWith(".claude/") || p.startsWith(".codex/") || ROOT_AGENT_FILES.includes(p)) return "agent";
+  if (/(^|\/)\.(claude|codex)\//.test(p) || AGENT_FILE_NAMES.includes(base) || p === ".mcp.json") return "agent";
   if (p.startsWith(".githooks/") || p.includes("/scripts/") || p.startsWith("scripts/") || p.endsWith(".sh")) return "script";
   if (p.startsWith("mise-tasks/") || p.startsWith(".mise-tasks/")) return "script";
   // Every file that the number check skips by name is protected (a test checks this).
@@ -277,7 +287,7 @@ export function protectedGroup(path, openapiChanged) {
   if (MISE_FILE_RE.test(base) || /(^|\/)\.mise\//.test(p) || /(^|\/)\.config\/mise\//.test(p)) return "tooling";
   if (p === ".tool-versions" || p === "mise/config.toml" || p === ".gitmodules" || base === ".gitattributes") return "tooling";
   if (p === "compose.yaml" || p.startsWith("ops/") || /^dockerfile/.test(base)) return "tooling";
-  if (isGeneratedFile(p) && !openapiChanged) return "generated";
+  if (isGeneratedFile(p)) return "generated";
   return null;
 }
 const GROUP_KEYWORDS = {
@@ -287,6 +297,7 @@ const GROUP_KEYWORDS = {
   script: /\bscripts?\b/i,
   tooling: /\b(mise|tooling|docker|compose|tool versions?)\b/i,
   generated: /\b(generate\w*|openapi)\b/i,
+  generated_contract: /^/, // always an open item: a person makes sure that the files match the contract
 };
 // files: [{ filename, previous_filename }]; issueText: title and body of the linked issue (hostile text, only matched).
 // A keyword match never turns the item green: it turns a failure into an open item for a person.
@@ -299,7 +310,8 @@ export function checkProtected(files, issueText) {
   for (const path of names) {
     if (seen.has(path)) continue;
     seen.add(path);
-    const group = protectedGroup(path, openapiChanged);
+    let group = protectedGroup(path);
+    if (group === "generated" && openapiChanged) group = "generated_contract";
     if (group) hits.push({ path, group, issueMatch: GROUP_KEYWORDS[group].test(text) });
   }
   const state = hits.length === 0 ? "pass" : hits.every((h) => h.issueMatch) ? "open" : "fail";
@@ -330,15 +342,13 @@ export function checkSize(files, changedFiles) {
   const counted = files.filter((f) => isCountedFile(f.filename));
   let lines = 0;
   let chars = 0;
-  let unreadable = false;
   for (const f of counted) {
     lines += (f.additions ?? 0) + (f.deletions ?? 0);
     if (typeof f.patch === "string") chars += f.patch.length;
-    if (classifyFile(f) === "not_read") unreadable = true; // nobody can read it: the size is not known
   }
   const listedAll = changedFiles <= MAX_LISTED_FILES;
   const count = listedAll ? counted.length : changedFiles;
-  const tooLarge = !listedAll || unreadable || lines > MAX_CHANGED_LINES || count > MAX_CHANGED_FILES || chars > MAX_DIFF_CHARS;
+  const tooLarge = !listedAll || lines > MAX_CHANGED_LINES || count > MAX_CHANGED_FILES || chars > MAX_DIFF_CHARS;
   // unread: the list of files is not complete, so no check of the files can say anything about them.
   return { lines, files: count, chars, tooLarge, unread: !listedAll };
 }
@@ -356,8 +366,8 @@ export function countRealRuns(listing) {
 // ---- Facts: what the last job trusts. Only fixed-shape values; paths are shown after escaping. ----
 const STOPS = ["not_fork", "not_open", "wrong_base"];
 const FIX_CODES = ["ok", "missing", "not_last", "multiple", "other_repo", "no_issue", "closed", "pull_request"];
-const GROUPS = ["workflow", "agent", "deps", "script", "tooling", "generated"];
-const KINDS = ["hash", "gh", "url"];
+const GROUPS = ["workflow", "agent", "deps", "script", "tooling", "generated", "generated_contract"];
+const KINDS = NUMBER_KINDS;
 const isInt = (n, max = 1e9) => Number.isInteger(n) && n >= 0 && n <= max;
 const isHits = (list, kinds) =>
   Array.isArray(list) && list.length <= MAX_HITS_STORED && list.every((h) => typeof h?.path === "string" && h.path.length <= 1000 && kinds(h));

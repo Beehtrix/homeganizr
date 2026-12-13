@@ -13,6 +13,7 @@ import {
   MAX_COMMITS_READ,
   MAX_LISTED_FILES,
   WORKFLOW_FILE,
+  isSha,
   countRealRuns,
   isFork,
   isLogin,
@@ -23,6 +24,33 @@ import {
 } from "./rules.mjs";
 
 const MAX_OPEN_PULLS_READ = 1000;
+const BLOB_READS_AT_ONCE = 10;
+
+// The blob id of `path` in the base repository at the base commit of the pull request, or null when it cannot be read or the
+// answer has an unexpected shape. Only the base repository is read, never the fork.
+async function baseBlobSha(api, base, baseSha, path) {
+  if (!isSha(baseSha) || typeof path !== "string" || path === "") return null;
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const answer = await api.get(`${base}/contents/${encoded}?ref=${baseSha}`);
+    if (!answer || Array.isArray(answer) || answer.type !== "file" || !isSha(answer.sha)) return null;
+    return answer.sha;
+  } catch {
+    return null;
+  }
+}
+
+// Returns copies of the files. `previous_sha` is set only here, never taken from the API answer: the blob id of the old path
+// of each renamed file that has no patch, so that classifyFile can tell a rename of the same content from a rename that also
+// changed the content (for example into a binary file). At most MAX_LISTED_FILES files exist, so at most that many reads.
+export async function withPreviousBlobs(api, base, baseSha, files) {
+  const out = files.map((f) => ({ ...f, previous_sha: null }));
+  const need = out.filter((f) => f && f.status === "renamed" && f.changes === 0 && !(typeof f.patch === "string" && f.patch.length > 0) && typeof f.previous_filename === "string");
+  for (let i = 0; i < need.length; i += BLOB_READS_AT_ONCE) {
+    await Promise.all(need.slice(i, i + BLOB_READS_AT_ONCE).map(async (f) => (f.previous_sha = await baseBlobSha(api, base, baseSha, f.previous_filename))));
+  }
+  return out;
+}
 
 export async function readPullRequest(api, repo, number, mode) {
   const base = `/repos/${repo}`;
@@ -38,15 +66,16 @@ export async function readPullRequest(api, repo, number, mode) {
   if (!isLogin(author)) throw new Error("author login has an unexpected shape");
 
   const headSha = pr.head.sha;
-  const files = pr.changed_files <= MAX_LISTED_FILES ? await api.paginate(`${base}/pulls/${number}/files`, { maxPages: 3 }) : [];
+  const listed = pr.changed_files <= MAX_LISTED_FILES ? await api.paginate(`${base}/pulls/${number}/files`, { maxPages: 3 }) : [];
   // "Passed" is only for what was read: a list that is shorter than the API says it should be is an error ("could not check").
-  if (pr.changed_files <= MAX_LISTED_FILES && files.length < pr.changed_files) throw new Error("the list of changed files is not complete");
+  if (pr.changed_files <= MAX_LISTED_FILES && listed.length < pr.changed_files) throw new Error("the list of changed files is not complete");
+  const files = await withPreviousBlobs(api, base, pr.base?.sha, listed.slice(0, MAX_LISTED_FILES));
   const commits = await api.paginate(`${base}/pulls/${number}/commits`, { maxPages: 1 }).then((c) => c.slice(0, MAX_COMMITS_READ));
 
   const parsed = parseFixesLine(pr.body);
   let issue = null;
   if (parsed.ok) {
-    const raw = await api.get(`${base}/issues/${parsed.number}`);
+    const raw = await api.get(`${base}/issues/${parsed.number}`, { redirectIsNotFound: true });
     // An answer for another repository (the issue was transferred) is not an issue of this repository.
     const sameRepo = typeof raw?.repository_url === "string" && raw.repository_url.toLowerCase().endsWith(`/repos/${repo.toLowerCase()}`);
     if (raw && sameRepo) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
