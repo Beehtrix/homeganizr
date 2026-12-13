@@ -39,6 +39,7 @@ var migrations = []string{
 	"00014_household_time_zone.sql",
 	"00015_task_completions.sql",
 	"00016_password_resets.sql",
+	"00017_sweep_without_waiting.sql",
 }
 
 // cfg is the run configuration for the database at url, granting the
@@ -86,6 +87,17 @@ func TestUpDownUp(t *testing.T) {
 		return n == 1
 	}
 	assert.True(t, ownerKept(), "the owner's row is kept by a restrictive policy")
+	// sessionSweep says whether the session sweep's lock policy exists and
+	// whether public.sweep_expired_sessions passes over held rows.
+	sessionSweep := func() (lockPolicy, skipsLocked bool) {
+		require.NoError(t, db.QueryRowContext(t.Context(), `
+			SELECT EXISTS (SELECT 1 FROM pg_policy WHERE polname = 'sessions_sweep_lock' AND polrelid = 'public.sessions'::regclass),
+			       (SELECT prosrc LIKE '%SKIP LOCKED%' FROM pg_proc WHERE oid = 'public.sweep_expired_sessions()'::regprocedure)`).Scan(&lockPolicy, &skipsLocked))
+		return lockPolicy, skipsLocked
+	}
+	lockPolicy, skipsLocked := sessionSweep()
+	assert.True(t, lockPolicy, "00017 gives the owner its lock policy on sessions")
+	assert.True(t, skipsLocked, "00017's sweep passes over held sessions")
 
 	// Every migration reverts and applies again, one step at a time.
 	for i := len(migrations) - 1; i >= 0; i-- {
@@ -93,6 +105,11 @@ func TestUpDownUp(t *testing.T) {
 		assert.Equal(t, migrations[i], rec.One("migration rolled back").Str("migration_name"))
 		if migrations[i] == "00008_invites.sql" {
 			assert.False(t, ownerKept(), "00008's down drops its policy on members")
+		}
+		if migrations[i] == "00017_sweep_without_waiting.sql" {
+			lockPolicy, skipsLocked := sessionSweep()
+			assert.False(t, lockPolicy, "00017's down drops its lock policy")
+			assert.False(t, skipsLocked, "00017's down puts the previous sweep back")
 		}
 	}
 	// Nothing granted is left behind: not even the right to use schema
@@ -306,6 +323,7 @@ func TestTimeOfDayIsHeldToItsFormAndDroppedOnTheWayDown(t *testing.T) {
 	_, err = db.ExecContext(ctx, `UPDATE tasks SET time_of_day = '00:00', one_off_mode = 'deadline', one_off_date = '2026-12-09' WHERE id = $1`, task)
 	require.NoError(t, err, "midnight is a time")
 
+	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00016_password_resets.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00014_household_time_zone.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -334,6 +352,7 @@ func TestPauseAndDeleteAreHeldToTheirFormAndKeptOnTheWayDown(t *testing.T) {
 	testdb.AppURL(t, url)
 	run(t, url, migrate.Up)
 	// Down to 00011, the migration under test.
+	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
@@ -864,6 +883,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	url := testdb.New(t)
 	appURL := testdb.AppURL(t, url)
 	run(t, url, migrate.Up)
+	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00016_password_resets.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00014_household_time_zone.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -907,12 +927,13 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		'read', ARRAY['list_rooms'], now(), now() + interval '1 day')`, household, member)
 	require.NoError(t, err)
 
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4, "00013 to 00016")
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 5, "00013 to 00017")
+	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00016_password_resets.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1)
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1, "live rows alone permit downgrade")
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 5)
 	app, err := migrate.OpenDB(appURL, migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = app.Close() }()
@@ -955,6 +976,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		return rows
 	}
 	before := snapshot()
+	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00016_password_resets.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00014_household_time_zone.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -965,7 +987,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	assert.Equal(t, "55000", pgErr.Code)
 	assert.Equal(t, "soft-delete rollback would lose retained data", pgErr.Message)
 	assert.Equal(t, before, snapshot(), "audit, identity metadata and replacements survive the refused rollback")
-	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 3, "00014 to 00016 are applied again; 00013 remained applied")
+	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4, "00014 to 00017 are applied again; 00013 remained applied")
 	var forced bool
 	require.NoError(t, admin.QueryRowContext(ctx, `
 		SELECT bool_and(relforcerowsecurity) FROM pg_class
@@ -978,6 +1000,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	_, err = admin.ExecContext(ctx, `DELETE FROM households WHERE id = $1`, household)
 	require.NoError(t, err)
 	assert.JSONEq(t, `[null, null, null, null, null]`, snapshot())
+	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00016_password_resets.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1)
@@ -987,5 +1010,5 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		SELECT has_table_privilege('public.invites', 'DELETE')
 		   AND to_regprocedure('public.claim_invite(uuid,uuid,bytea)') IS NULL`).Scan(&oldClaimPath))
 	assert.True(t, oldClaimPath)
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 5)
 }

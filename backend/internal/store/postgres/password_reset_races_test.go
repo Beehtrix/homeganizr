@@ -289,55 +289,97 @@ func TestALinkRacingTheRemovalOfItsMember(t *testing.T) {
 	})
 }
 
-// The session sweep deletes expired sessions in the order they end (the
-// plan a large table gets); a reset ends a member's sessions in the order
-// they were stored. With two expired sessions of a member stored in the
-// other order, a reset waiting for the first one, held by a request, and a
-// sweep that took the second and waits for the first too, both finish once
-// the request lets go: the reset never waits for a session while holding
-// another, so the two do not deadlock, and every session of the member ends.
+// A reset ends a member's sessions all at once or not at all, and waits for
+// a session held elsewhere holding none; the session sweep passes over any
+// session that another transaction holds and never waits. The member has two
+// expired sessions. Whichever of the two gets in first, neither waits for
+// the other while holding a session the other needs, so neither is
+// cancelled as a deadlock's victim, and every session of the member ends.
 func TestAResetAndTheSessionSweepDoNotDeadlock(t *testing.T) {
-	d := newTenancyDB(t)
-	ctx := t.Context()
-	a, member := d.household(t, "a@example.com")
-	link := resetHash("a")
-	_, err := d.issueResetFor(t, a, member, link)
-	require.NoError(t, err)
-	first, second := sessionHash("stored first"), sessionHash("stored second")
-	for _, s := range []struct {
-		hash     []byte
-		endedMin int
-	}{{first, 1}, {second, 2}} {
-		_, err := d.superuser.Exec(ctx, `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
-			VALUES ($1, $2, $3, now() - make_interval(mins => $4))`, s.hash, member, a, s.endedMin)
+	setUp := func(t *testing.T) (d tenancyDB, a, member uuid.UUID, link, first, second []byte) {
+		t.Helper()
+		d = newTenancyDB(t)
+		a, member = d.household(t, "a@example.com")
+		link = resetHash("a")
+		_, err := d.issueResetFor(t, a, member, link)
 		require.NoError(t, err)
+		first, second = sessionHash("stored first"), sessionHash("stored second")
+		for _, s := range []struct {
+			hash     []byte
+			endedMin int
+		}{{first, 1}, {second, 2}} {
+			_, err := d.superuser.Exec(t.Context(), `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
+				VALUES ($1, $2, $3, now() - make_interval(mins => $4))`, s.hash, member, a, s.endedMin)
+			require.NoError(t, err)
+		}
+		return d, a, member, link, first, second
+	}
+	// sweep runs the session sweep as the application role. A sweep that
+	// waits for a lock fails within lock_timeout.
+	sweep := func(t *testing.T, d tenancyDB) (int64, error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var n int64
+		err := pgx.BeginFunc(ctx, d.app, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '1s'`); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT sweep_expired_sessions()`).Scan(&n)
+		})
+		return n, err
 	}
 
-	commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
-		return pgx.BeginFunc(ctx, d.superuser, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE`, first); err != nil {
-				return err
-			}
-			return fn(ctx)
-		})
-	}, func(context.Context) error { return nil })
-	reset := inBackground(func() error { return d.redeem(t, a, member, link, "$argon2id$new") })
-	waitsForALock(t, d, 1, "the reset waits for the session held")
-	swept := inBackground(func() error {
-		return pgx.BeginFunc(ctx, d.app, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off`); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, `SELECT sweep_expired_sessions()`)
+	// A request holds the first session. The reset visits the member's
+	// sessions in the order they are stored, so it waits for the first,
+	// holding none. The sweep meanwhile deletes the second and returns,
+	// passing over the first, and the reset ends the first once the request
+	// lets go. A sweep that waited, as the old one did, fails here.
+	t.Run("the reset first", func(t *testing.T) {
+		d, a, member, link, first, second := setUp(t)
+		commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
+			return pgx.BeginFunc(ctx, d.superuser, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `SELECT 1 FROM sessions WHERE token_hash = $1 FOR UPDATE`, first); err != nil {
+					return err
+				}
+				return fn(ctx)
+			})
+		}, func(context.Context) error { return nil })
+		reset := inBackground(func() error { return d.redeem(t, a, member, link, "$argon2id$new") })
+		waitsForALock(t, d, 1, "the reset waits for the session held")
+
+		swept, err := sweep(t, d)
+		require.NoError(t, err, "the sweep does not wait for the session held, and is not cancelled")
+		assert.Equal(t, int64(1), swept, "the sweep deleted the session no one held")
+		assert.Zero(t, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions WHERE token_hash = $1`, second))
+
+		require.NoError(t, commit())
+		require.NoError(t, finished(t, reset), "the reset is not cancelled")
+		assert.Zero(t, d.sessionsOf(t, member), "the reset ended the session the sweep passed over")
+		assert.Zero(t, d.resetRows(t), "the link was used")
+	})
+
+	// The sweep holds both sessions, deleting them; the reset waits for it
+	// and, once the sweep commits, finds no session left to end. This covers
+	// the other order; it passes with the old, waiting sweep too.
+	t.Run("the sweep first", func(t *testing.T) {
+		d, a, member, link, _, _ := setUp(t)
+		var swept int64
+		commit := heldTx(t, func(ctx context.Context, fn func(ctx context.Context) error) error {
+			return NewIdentityTransactor(d.app).Do(ctx, fn)
+		}, func(ctx context.Context) error {
+			var err error
+			swept, err = NewSessionRepository().DeleteExpired(ctx)
 			return err
 		})
+		assert.Equal(t, int64(2), swept)
+		reset := inBackground(func() error { return d.redeem(t, a, member, link, "$argon2id$new") })
+		waitsForALock(t, d, 1, "the reset waits for the sessions the sweep is deleting")
+		require.NoError(t, commit(), "the sweep is not cancelled")
+		require.NoError(t, finished(t, reset), "the reset is not cancelled")
+		assert.Zero(t, d.sessionsOf(t, member))
+		assert.Zero(t, d.resetRows(t), "the link was used")
 	})
-	waitsForALock(t, d, 2, "the sweep took the second session and waits for the first")
-	require.NoError(t, commit())
-	require.NoError(t, finished(t, reset), "the reset is not cancelled")
-	require.NoError(t, finished(t, swept), "the sweep is not cancelled")
-	assert.Zero(t, d.sessionsOf(t, member))
-	assert.Zero(t, d.resetRows(t), "the link was used")
 }
 
 // A session that has ended by the database's clock, but that a request

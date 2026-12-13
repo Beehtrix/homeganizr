@@ -76,10 +76,11 @@ type SessionRepository interface {
 	// transaction's household (household transaction), and reports whether
 	// there was one: a device signs out.
 	End(ctx context.Context, tokenHash []byte) (bool, error)
-	// DeleteExpired deletes every session that has ended by the database's
+	// DeleteExpired deletes the sessions that have ended by the database's
 	// clock (identity transaction), without seeing any, and says how many.
-	// It takes no time: nothing the caller passes can make it delete a live
-	// session.
+	// It passes over, without waiting, any that another transaction holds;
+	// a later call deletes those still there. It takes no time: nothing the
+	// caller passes can make it delete a live session.
 	DeleteExpired(ctx context.Context) (int64, error)
 }
 

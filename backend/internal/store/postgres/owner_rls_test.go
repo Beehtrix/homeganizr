@@ -113,7 +113,7 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 			left: func(t *testing.T, d tenancyDB) int {
 				return count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`)
 			},
-			policies: []string{"sessions_sweep_read ON sessions", "sessions_sweep_delete ON sessions"},
+			policies: []string{"sessions_sweep_read ON sessions", "sessions_sweep_lock ON sessions", "sessions_sweep_delete ON sessions"},
 		},
 		{
 			name: "expired pending confirmations",
@@ -201,6 +201,59 @@ func TestEveryOwnerSweepNeedsItsOwnerPolicies(t *testing.T) {
 			assert.Equal(t, before, s.left(t, d), "and no row is touched")
 		})
 	}
+}
+
+// The session sweep's lock policy is needed on its own, and it is the
+// owner's alone: without it, the read and delete policies still in place,
+// the sweep takes nothing; and the application role still cannot lock
+// another household's sessions, expired or not.
+func TestTheSessionSweepLockPolicyIsNeededAndTheOwnersAlone(t *testing.T) {
+	seed := func(t *testing.T, d tenancyDB) (a, b uuid.UUID) {
+		t.Helper()
+		a, _ = d.household(t, "a@example.com")
+		b, memberB := d.household(t, "b@example.com")
+		d.session(t, b, memberB, "live b")
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO sessions (token_hash, member_id, household_id, expires_at)
+			VALUES (sha256('ended b'::bytea), $1, $2, now() - interval '1 second')`, memberB, b)
+		require.NoError(t, err)
+		return a, b
+	}
+
+	t.Run("without only the lock policy the sweep takes nothing", func(t *testing.T) {
+		d := newTenancyDB(t)
+		seed(t, d)
+		_, err := d.owner.Exec(t.Context(), `DROP POLICY sessions_sweep_lock ON sessions`)
+		require.NoError(t, err)
+		var n int64
+		require.NoError(t, d.app.QueryRow(t.Context(), `SELECT public.sweep_expired_sessions()`).Scan(&n))
+		assert.Zero(t, n, "the owner sees the expired session but cannot lock it")
+		assert.Equal(t, 2, count(t, t.Context(), d.superuser, `SELECT count(*) FROM sessions`), "and no row is touched")
+	})
+
+	t.Run("the application role cannot lock another household's sessions", func(t *testing.T) {
+		d := newTenancyDB(t)
+		a, _ := seed(t, d)
+		var roles []string
+		require.NoError(t, d.superuser.QueryRow(t.Context(), `SELECT array_agg(r.rolname ORDER BY r.rolname)
+			FROM pg_policy pol JOIN pg_roles r ON r.oid = ANY (pol.polroles)
+			WHERE pol.polname = 'sessions_sweep_lock' AND pol.polrelid = 'sessions'::regclass`).Scan(&roles))
+		var owner string
+		require.NoError(t, d.owner.QueryRow(t.Context(), `SELECT current_user`).Scan(&owner))
+		// This catalog check is what catches the policy opened to every role: the lock counts below would stay 0.
+		assert.Equal(t, []string{owner}, roles, "the lock policy names the owner and no other role")
+
+		const lockAll = `SELECT count(*) FROM (SELECT 1 FROM sessions FOR UPDATE) AS locked`
+		const lockExpired = `SELECT count(*) FROM (SELECT 1 FROM sessions WHERE expires_at <= now() FOR UPDATE) AS locked`
+		d.asApp(t, t.Context(), func(tx pgx.Tx) {
+			assert.Zero(t, count(t, t.Context(), tx, lockAll), "nothing presented: no session to lock")
+			assert.Zero(t, count(t, t.Context(), tx, lockExpired), "not even an expired one")
+		})
+		for _, sql := range []string{lockAll, lockExpired} {
+			n, err := call[int64](t, d, a, sql)
+			require.NoError(t, err)
+			assert.Zero(t, n, "household a locks none of b's sessions: %s", sql)
+		}
+	})
 }
 
 // definerCoverage says, for every SECURITY DEFINER function of the schema,
