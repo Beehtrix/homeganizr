@@ -175,6 +175,10 @@ run = "cd backend && gotestsum --format pkgname -- ./..."
 description = "Run the web unit tests"
 run = "npm --prefix web test"
 
+[tasks."test:scripts"]
+description = "Run the unit tests of the CI scripts (.github/scripts, node:test, no dependency)"
+run = "node --test '.github/scripts/**/*.test.mjs'"
+
 [tasks.fmt]
 description = "Format web sources and configuration with Prettier"
 run = "npm --prefix web run prettier -- --write"

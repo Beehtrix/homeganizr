@@ -1,0 +1,109 @@
+// Job 1 of outside-pr-rules. Reads one pull request through the GitHub API only (it never checks out, builds or runs the
+// pull request), runs the deterministic checks, and writes facts.json (and prompt.txt when the model is to be asked).
+// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, EVENT_NAME, PR_NUMBER, INPUT_DRY_RUN, INPUT_ASK_MODEL, OUT_DIR,
+// GITHUB_OUTPUT (optional), GITHUB_STEP_SUMMARY (optional).
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { analyze } from "./analyze.mjs";
+import { makeApi } from "./github.mjs";
+import {
+  MAX_COMMITS_READ,
+  MAX_LISTED_FILES,
+  WORKFLOW_FILE,
+  countRealRuns,
+  isFork,
+  isLogin,
+  isRepo,
+  parseFixesLine,
+  parsePullNumber,
+  resolveRunMode,
+} from "./rules.mjs";
+
+export async function readPullRequest(api, repo, number, mode) {
+  const base = `/repos/${repo}`;
+  const pr = await api.get(`${base}/pulls/${number}`);
+  if (!pr) throw new Error("the pull request does not exist");
+  // The fork check is made here too, from the API answer, not only in the workflow condition.
+  if (pr.state !== "open" || pr.base?.repo?.full_name?.toLowerCase() !== repo.toLowerCase() || !isFork(pr, repo)) return { pr, stop: true };
+  const author = pr.user?.login;
+  if (!isLogin(author)) throw new Error("author login has an unexpected shape");
+
+  const headSha = pr.head.sha;
+  const files = pr.changed_files <= MAX_LISTED_FILES ? await api.paginate(`${base}/pulls/${number}/files`, { maxPages: 3 }) : [];
+  const commits = await api.paginate(`${base}/pulls/${number}/commits`, { maxPages: 1 }).then((c) => c.slice(0, MAX_COMMITS_READ));
+
+  const parsed = parseFixesLine(pr.body);
+  let issue = null;
+  if (parsed.ok) {
+    const raw = await api.get(`${base}/issues/${parsed.number}`);
+    if (raw) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
+  }
+
+  const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: 10 });
+  const openPulls = allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
+
+  const since = encodeURIComponent(`>=${new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")}`);
+  const runsPath = `${base}/actions/workflows/${WORKFLOW_FILE}/runs?created=${since}&per_page=100`;
+  const [authorRuns, repoRuns] = await Promise.all([
+    api.get(`${runsPath}&actor=${encodeURIComponent(author)}`),
+    api.get(runsPath),
+  ]);
+
+  // The head must not have moved while we read: else the pieces would come from two different commits.
+  const again = await api.get(`${base}/pulls/${number}`);
+  if (again?.head?.sha !== headSha) throw new Error("the head commit changed while the pull request was read");
+
+  return {
+    pr,
+    stop: false,
+    input: {
+      repo,
+      mode,
+      pr,
+      files,
+      commits,
+      issue,
+      openPulls,
+      runs: { author: countRealRuns(authorRuns), repo: countRealRuns(repoRuns) },
+    },
+  };
+}
+
+async function main() {
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!isRepo(repo)) throw new Error("GITHUB_REPOSITORY has an unexpected shape");
+  const number = parsePullNumber(process.env.PR_NUMBER);
+  const mode = resolveRunMode(process.env.EVENT_NAME, process.env.INPUT_DRY_RUN, process.env.INPUT_ASK_MODEL);
+  const outDir = process.env.OUT_DIR;
+  if (!outDir) throw new Error("OUT_DIR is not set");
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const api = makeApi(process.env.GITHUB_TOKEN);
+  const read = await readPullRequest(api, repo, number, mode);
+  let facts;
+  let prompt = null;
+  if (read.stop) {
+    facts = { version: 1, stop: read.pr.state === "open" ? "not_fork" : "not_open", number };
+  } else {
+    ({ facts, prompt } = analyze(read.input, crypto.randomBytes(16).toString("hex")));
+  }
+  fs.writeFileSync(path.join(outDir, "facts.json"), JSON.stringify(facts));
+  if (prompt) fs.writeFileSync(path.join(outDir, "prompt.txt"), prompt);
+
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `call_model=${prompt ? "true" : "false"}\n`);
+  if (facts.stop) {
+    console.error(`This is not a check for this pull request: ${facts.stop}.`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`facts written; model asked: ${facts.modelAsked}; dry run: ${facts.dryRun}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(`could not check: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

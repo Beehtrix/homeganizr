@@ -1,0 +1,246 @@
+name: outside-pr-rules
+# Checks each pull request from a fork against the contribution rules (CONTRIBUTING.md) and posts one comment.
+#
+# THIS WORKFLOW RUNS WITH A SECRET ON TEXT FROM OUTSIDERS. Read this before you change it.
+#  * Trigger: pull_request_target. The workflow file and every script come from the default branch. GitHub does not hold
+#    these runs for the owner's approval, so every push from any fork starts a run: the limits in rules.mjs bound the cost.
+#  * No job checks out, builds, installs or runs the pull request. It is read through the GitHub API only. Every checkout is
+#    the base branch (github.sha) with persist-credentials false.
+#  * Three jobs, each with the least permission:
+#      gather                       reads the pull request, runs the deterministic checks. No secret.
+#      model                        asks Claude Haiku, with no tools and no GitHub token. The only job with the Claude token.
+#      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it.
+#                                   Has the write token, no Claude token. THIS JOB NAME IS THE CHECK THAT A CONTRIBUTOR READS.
+#  * The model answer is hostile input to the last job. The last job reads the facts only from the gather job's artifact; the
+#    model job never uploads an artifact with that name.
+#  * Never put a ${{ }} text value from the event in a run: script. Pass it through env and validate it in the script.
+#  * One path ends green. Every other state, an unknown one included, ends red ("could not check"). Red, not neutral: a job
+#    cannot end neutral without the checks: write permission, which this workflow does not have.
+#  * Do not name any job `ci`: that is the name of the required check of ci.yml.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the pull request to check (a pull request from a fork)
+        required: true
+        type: number
+      dry_run:
+        description: Write the comment to the run summary and post nothing
+        required: true
+        type: boolean
+        default: true
+      ask_model_anyway:
+        description: Ask the model even when a check fails or the pull request waits. Always a dry run.
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  # One group per pull request: a newer push cancels the older run.
+  group: outside-pr-rules-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  gather:
+    name: outside-pr-rules (gather)
+    # Pull request events: only pull requests from a fork. Manual runs: only from main. The script checks the fork again
+    # from the API answer.
+    if: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+    outputs:
+      call_model: ${{ steps.gather.outputs.call_model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+        with:
+          version: 2026.12.3 # the version that setup-tools uses
+          install_args: node
+          cache: false
+      - name: Read the pull request and run the deterministic checks
+        id: gather
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ASK_MODEL: ${{ inputs.ask_model_anyway }}
+          OUT_DIR: ${{ runner.temp }}/outside-pr-rules/gather
+        run: node .github/scripts/outside-pr-rules/gather.mjs
+      # The facts: read by the last job, written by this job only.
+      - name: Keep the facts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: facts
+          path: ${{ runner.temp }}/outside-pr-rules/gather/facts.json
+          if-no-files-found: ignore
+          retention-days: 1
+      # The prompt: read by the model job. It holds the untrusted text, and no verdict.
+      - name: Keep the prompt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prompt
+          path: ${{ runner.temp }}/outside-pr-rules/gather/prompt.txt
+          if-no-files-found: ignore
+          retention-days: 1
+
+  model:
+    name: outside-pr-rules (model)
+    needs: gather
+    if: ${{ needs.gather.result == 'success' && needs.gather.outputs.call_model == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No GITHUB_TOKEN reaches the step that calls the model: it is not in the job env, and the step starts from an empty env.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download the prompt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: prompt
+          path: ${{ runner.temp }}/outside-pr-rules/in
+      # A person bumps the version and the hash together, from that version's manifest.json (see the Claude Code setup page).
+      - name: Install Claude Code, pinned and checked
+        env:
+          CLAUDE_VERSION: 2.1.346
+          CLAUDE_SHA256: b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/claude-bin"
+          mkdir -p "$dir"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --max-time 180 \
+            --output "$dir/claude" \
+            "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude"
+          echo "${CLAUDE_SHA256}  ${dir}/claude" | sha256sum --check --strict -
+          chmod 0755 "$dir/claude"
+      - name: Ask Haiku
+        env:
+          # The only place of the Claude token in this workflow.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          rules="$GITHUB_WORKSPACE/.github/scripts/outside-pr-rules"
+          out="$RUNNER_TEMP/outside-pr-rules/out"
+          mkdir -p "$out"
+          work="$(mktemp -d)"
+          home="$(mktemp -d)"
+          cd "$work" # empty: no CLAUDE.md, .claude/ or .mcp.json can be found
+          # env -i: the command sees only what is listed here, so no other variable of the runner reaches it.
+          # --tools "" and --disallowedTools "*": no tool at all. --strict-mcp-config with no --mcp-config: no MCP server.
+          # --restricted: ignores user, project and local settings. The prompt arrives on stdin, never on the command line.
+          env -i PATH="$PATH" HOME="$home" TMPDIR="$work" \
+            CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
+            DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+            timeout 180 "$RUNNER_TEMP/claude-bin/claude" -p \
+              --model claude-haiku-5-5 \
+              --tools "" \
+              --disallowedTools "*" \
+              --strict-mcp-config \
+              --restricted \
+              --disable-slash-commands \
+              --no-session-persistence \
+              --system-prompt "$(cat "$rules/system.txt")" \
+              --output-format json \
+              --json-schema "$(cat "$rules/verdict.schema.json")" \
+              --max-budget-usd 0.50 \
+              < "$RUNNER_TEMP/outside-pr-rules/in/prompt.txt" > "$out/model-output.json"
+      - name: Check the size of the answer
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/outside-pr-rules/out/model-output.json"
+          size="$(wc -c < "$file")"
+          if [ "$size" -gt 65536 ]; then
+            echo "The model output is $size bytes: more than the limit."
+            exit 1
+          fi
+      # Only the raw model output leaves this job, under the name `verdict`. This job never uploads `facts`.
+      - name: Keep the model output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verdict
+          path: ${{ runner.temp }}/outside-pr-rules/out/model-output.json
+          if-no-files-found: error
+          retention-days: 1
+
+  outside-pr-rules:
+    # THE CHECK A CONTRIBUTOR READS. Keep the name.
+    name: outside-pr-rules
+    needs: [gather, model]
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+        with:
+          version: 2026.12.3
+          install_args: node
+          cache: false
+      # A missing artifact is allowed: the script turns it into "could not check".
+      - name: Download the facts
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: facts
+          path: ${{ runner.temp }}/outside-pr-rules/facts
+      - name: Download the model output
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verdict
+          path: ${{ runner.temp }}/outside-pr-rules/verdict
+      - name: Validate and write the comment
+        id: render
+        env:
+          FACTS_DIR: ${{ runner.temp }}/outside-pr-rules/facts
+          MODEL_DIR: ${{ runner.temp }}/outside-pr-rules/verdict
+          GATHER_RESULT: ${{ needs.gather.result }}
+          MODEL_RESULT: ${{ needs.model.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ASK_MODEL: ${{ inputs.ask_model_anyway }}
+          OUT_DIR: ${{ runner.temp }}/outside-pr-rules/render
+        run: node .github/scripts/outside-pr-rules/render.mjs
+      - name: Post the comment
+        id: post
+        if: ${{ steps.render.outputs.post == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          OUT_DIR: ${{ runner.temp }}/outside-pr-rules/render
+        run: node .github/scripts/outside-pr-rules/post.mjs
+      # Starts from red. Green only when render said green and the post step did what render asked.
+      - name: Result
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ steps.render.outputs.result }}
+          POST: ${{ steps.render.outputs.post }}
+          RENDER_OUTCOME: ${{ steps.render.outcome }}
+          POST_OUTCOME: ${{ steps.post.outcome }}
+        run: node .github/scripts/outside-pr-rules/finish.mjs
