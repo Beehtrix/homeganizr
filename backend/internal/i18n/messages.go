@@ -195,6 +195,7 @@ const (
 	ErrorTooManyRequests           MessageID = "error.too_many_requests.wait"
 	ErrorInvalidNameBlank          MessageID = "error.invalid_name.blank"
 	ErrorInvalidNameCharacters     MessageID = "error.invalid_name.characters"
+	ErrorInvalidNameTooLong        MessageID = "error.invalid_name.too_long"
 	ErrorInvalidEmailShape         MessageID = "error.invalid_email.shape"
 	ErrorInvalidRoomNameBlank      MessageID = "error.invalid_name.room_blank"
 	ErrorInvalidRoomNameCharacters MessageID = "error.invalid_name.room_characters"

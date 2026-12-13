@@ -711,6 +711,9 @@ other = "Ça fait beaucoup d'un coup. Attends un instant, puis réessaie."
 [error.invalid_name.blank]
 other = "Ton nom doit contenir au moins un caractère visible."
 
+[error.invalid_name.too_long]
+other = "Ton nom ne peut pas dépasser 80 caractères."
+
 [error.invalid_name.room_blank]
 other = "Le nom d'une pièce ne peut pas être composé uniquement d'espaces."
 

@@ -236,6 +236,10 @@ func TestHouseholdSignupValidation(t *testing.T) {
 		{"blank name", householdBody(t, "   ", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a name of zero-width spaces", householdBody(t, "\u200b\u200b", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a name of invisible characters", householdBody(t, " \u2060\ufeff\u3164\u2800 ", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
+		{"a name of 81 characters", householdBody(t, strings.Repeat("n", 81), "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
+		{"an email of 255 characters", householdBody(t, "Bea", strings.Repeat("a", 243)+"@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_email"},
+		{"a name of 201 characters", householdBody(t, strings.Repeat("n", 201), "bea@example.com", testPassword, "Europe/Paris"), http.StatusBadRequest, "invalid_request"},
+		{"an email of 601 characters", householdBody(t, "Bea", strings.Repeat("a", 589)+"@example.com", testPassword, "Europe/Paris"), http.StatusBadRequest, "invalid_request"},
 		{"not an email", householdBody(t, "Bea", "bea", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_email"},
 		{"a NUL in the name", householdBody(t, "A\x00da", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
 		{"a bell in the name", householdBody(t, "Bea\a", "bea@example.com", testPassword, "Europe/Paris"), http.StatusUnprocessableEntity, "invalid_name"},
@@ -261,6 +265,40 @@ func TestHouseholdSignupValidation(t *testing.T) {
 
 	// Ten characters are enough, counted as characters and not bytes.
 	s.completeSignup(t, "Bea", "bea@example.com", "éééééééééé", "America/New_York", "en")
+}
+
+// A person's name is refused for the reason that is true, on both paths that
+// take one: create household and invite.
+func TestPersonNameRefusalsTellTheReason(t *testing.T) {
+	s := newInviteAppStack(t, appConfig(testHTTPConfig()))
+	created := s.completeSignup(t, "Ada", "owner@example.com", testPassword, "Europe/Paris", "en")
+	owner := membersAPI{s, sessionCookie(created)}
+
+	for _, tt := range []struct {
+		label string
+		name  string
+		id    i18n.MessageID
+	}{
+		{"blank", "   ", i18n.ErrorInvalidNameBlank},
+		{"invisible characters only", "\u200b\u200b", i18n.ErrorInvalidNameBlank},
+		{"a control character", "Be\na", i18n.ErrorInvalidNameCharacters},
+		{"81 characters", strings.Repeat("n", 81), i18n.ErrorInvalidNameTooLong},
+		{"81 characters between spaces", "  " + strings.Repeat("n", 81) + "  ", i18n.ErrorInvalidNameTooLong},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			want := i18n.Render(i18n.English, tt.id, nil)
+
+			signup := s.call(t, http.MethodPost, requestConfirmationPath,
+				householdBody(t, tt.name, "new@example.com", testPassword, "Europe/Paris"))
+			e := requireRefusal(t, signup, http.StatusUnprocessableEntity, "invalid_name")
+			assert.Equal(t, want, e.Message)
+
+			invite := owner.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, tt.name, "new@example.com"))
+			e = requireRefusal(t, invite, http.StatusUnprocessableEntity, "invalid_name")
+			assert.Equal(t, want, e.Message)
+		})
+	}
+	assert.Empty(t, owner.invites(t))
 }
 
 func TestSignupAndInvitesRequireAVisibleNameBase(t *testing.T) {
