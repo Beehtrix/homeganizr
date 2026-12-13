@@ -327,7 +327,8 @@
       "help": "¿Es tu primera vez? Pide a alguien de tu hogar que te añada desde la pantalla Casa. Te enviará un enlace para crear tu contraseña.",
       "startPrompt": "¿Quieres crear tu propio hogar?",
       "startLink": "Crear un hogar nuevo",
-      "forgot": "¿Olvidaste tu contraseña?"
+      "forgot": "¿Olvidaste tu contraseña?",
+      "pausedWayOut": "O <reset>recibe por correo un enlace para elegir una contraseña nueva</reset>: inicia sesión sin esperar."
     },
     "create": {
       "kicker": "Nueva partida",

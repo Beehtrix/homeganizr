@@ -57,7 +57,7 @@ test("too many tries: the server's note is shown", async () => {
   renderApp("/signin");
   await screen.findByLabelText("Email");
   await fillIn(user);
-  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(await screen.findByText(message, { exact: false })).toBeInTheDocument();
 });
 
 test("an email the server cannot take (control characters): its note, and focus on the email", async () => {
@@ -159,7 +159,7 @@ test("a refusal and a missing field are announced as alerts, not as polite statu
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   expect(within(screen.getByRole("alert")).getByText("Enter your email and your password.")).toBeInTheDocument();
   await fillIn(user);
-  expect(await within(screen.getByRole("alert")).findByText(message)).toBeInTheDocument();
+  expect(await within(screen.getByRole("alert")).findByText(message, { exact: false })).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
 
@@ -213,4 +213,76 @@ test("while the request is pending the key keeps keyboard focus, says it is unav
   await user.click(key);
   release();
   await waitFor(() => expect(server.bodies["POST /api/v1/session"]).toHaveLength(1));
+});
+
+describe("a paused sign-in offers the way out by email", () => {
+  const paused = "Too many tries. Wait a little and try again.";
+  const wayOut = "Or get a link by email to choose a new password: it signs you in without waiting.";
+  // Judges like the server: the answer is the same for any email, there is no notion of membership here.
+  const pausedAnswer = () => json(429, { code: "too_many_attempts", message: paused }, { "Retry-After": "300" });
+
+  test("the note carries a link to the forgotten-password screen, with the typed email", async () => {
+    const user = userEvent.setup();
+    server = mockSession(null, { "POST /api/v1/session": pausedAnswer });
+    const { location } = renderApp("/signin");
+    await screen.findByLabelText("Email");
+    await fillIn(user);
+    const note = await screen.findByRole("alert");
+    await waitFor(() => expect(note).toHaveTextContent(`${paused} ${wayOut}`));
+    const link = within(note).getByRole("link", { name: "get a link by email to choose a new password" });
+    expect(link).toHaveAttribute("href", "/forgot-password");
+    await user.click(link);
+    expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument();
+    expect(location()).toBe("/forgot-password");
+    expect(window.location.href).not.toContain("sam");
+    expect(screen.getByLabelText("Email")).toHaveValue("sam@example.com");
+  });
+
+  test("the screen does not look at the email to decide whether to show the link", async () => {
+    const user = userEvent.setup();
+    server = mockSession(null, { "POST /api/v1/session": pausedAnswer });
+    renderApp("/signin");
+    await screen.findByLabelText("Email");
+    const texts: string[] = [];
+    for (const email of ["sam@example.com", "nobody-here@example.org"]) {
+      await user.clear(screen.getByLabelText("Email"));
+      await fillIn(user, email, "x");
+      const note = await screen.findByRole("alert");
+      await waitFor(() =>
+        expect(
+          within(note).getByRole("link", { name: "get a link by email to choose a new password" }),
+        ).toBeInTheDocument(),
+      );
+      texts.push(note.textContent ?? "");
+      await user.clear(screen.getByLabelText("Password"));
+    }
+    expect(texts[0]).toBe(texts[1]);
+  });
+
+  test("the link can be reached and used with the keyboard", async () => {
+    const user = userEvent.setup();
+    server = mockSession(null, { "POST /api/v1/session": pausedAnswer });
+    renderApp("/signin");
+    await screen.findByLabelText("Email");
+    await fillIn(user);
+    const link = await screen.findByRole("link", { name: "get a link by email to choose a new password" });
+    await user.tab({ shift: true });
+    expect(link).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("sam@example.com");
+  });
+
+  test("another refusal shows no such link", async () => {
+    const user = userEvent.setup();
+    const message = "That email and password don't go together. Check them and try again.";
+    server = mockSession(null, { "POST /api/v1/session": () => json(401, { code: "invalid_credentials", message }) });
+    renderApp("/signin");
+    await screen.findByLabelText("Email");
+    await fillIn(user);
+    const note = await screen.findByRole("alert");
+    await waitFor(() => expect(note).toHaveTextContent(message));
+    expect(within(note).queryByRole("link")).not.toBeInTheDocument();
+    expect(note).not.toHaveTextContent("choose a new password");
+  });
 });

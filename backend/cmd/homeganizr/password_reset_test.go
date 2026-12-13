@@ -466,6 +466,37 @@ func TestAResetLeavesTheSignInPauseAlone(t *testing.T) {
 	assert.Equal(t, http.StatusOK, s.signInFrom(t, stranger, "ada@example.com", newPassword))
 }
 
+// Wrong tries for an email, from many addresses, pause that email everywhere.
+// The member, from an address that made no wrong try, still gets out by a
+// reset: the link asks for no sign-in, and choosing the password signs the
+// member in while a plain sign-in for that email stays paused.
+func TestAResetSignsTheMemberInWhileTheEmailIsPaused(t *testing.T) {
+	cfg := proxiedConfig()
+	cfg.SignIn.EmailLimit = 8
+	s := newAppStack(t, cfg)
+	s.createHousehold(t, "ada@example.com", "en")
+
+	for i := range 8 {
+		addr := fmt.Sprintf("203.0.113.%d", 10+i/2) // two tries per address: below both other limits
+		require.Equal(t, http.StatusUnauthorized, s.signInFrom(t, addr, "ada@example.com", "guess"), "try %d", i+1)
+	}
+	rec := s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", testPassword), "X-Forwarded-For", home)
+	requireRefusal(t, rec, http.StatusTooManyRequests, "too_many_attempts")
+	require.Equal(t, "email", s.logs.One("sign-in tries paused").Str("limit"), "the pause of the email, not of the address")
+
+	s.askedReset(t, "ada@example.com", "X-Forwarded-For", home)
+	link := resetToken(t, s.mailbox.receive(t))
+	rec = s.resetPassword(t, link, newPassword, "X-Forwarded-For", home)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	cookie := sessionCookie(rec)
+	require.NotNil(t, cookie)
+	assert.Equal(t, "ada@example.com", decodeMe(t, rec).Member.Email)
+	assert.Equal(t, http.StatusOK, s.call(t, http.MethodGet, "/api/v1/me", "", "Cookie", cookieHeader(cookie)).Code, "the new session works")
+
+	requireRefusal(t, s.call(t, http.MethodPost, "/api/v1/session", signInBody(t, "ada@example.com", newPassword), "X-Forwarded-For", home),
+		http.StatusTooManyRequests, "too_many_attempts")
+}
+
 // A full delivery queue gets the same 503 whatever the email, and the
 // refused request is not counted against its recipient.
 func TestAFullDeliveryQueueRefusesEveryResetRequest(t *testing.T) {
