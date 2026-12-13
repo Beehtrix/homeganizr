@@ -111,7 +111,7 @@ Every row of `rate_limits` names the flow it counts for, in its `namespace` colu
 | Flow (`namespace`) | Rows it holds | New rows an hour from one IPv6 /48 | From one IPv4 address |
 |---|---|---|---|
 | `request_household_confirmation` | address, /48, recipient | 101 | 6 |
-| `confirm_household` | address, /48, live token | 201 | 1 |
+| `confirm_household` | address, /48, live token | 201, or 401 with a live confirmation link for each try | 1, or 21 with live links |
 | `invites` | household, household and recipient, recipient | none: only a signed-in member adds them, at most 41 an hour per household | none |
 | `accept_invite` | address, /48, live token | 201 | 1 |
 | `password_reset_request` | address, /48, recipient by the minute and by the hour | 151 | 11 |
@@ -128,8 +128,8 @@ flowchart LR
 
 - The ceiling is the configured value for each flow, not a share of it (owner's decision, 2026-12-13): with a share, one endpoint alone would have been cheaper to block than the whole table was before. The table as a whole can therefore hold up to seven times `counters.max-rows`, about 1.4 GB at the default, when every flow is full at once.
 - The rows are counted per flow by the database at most every 10 s, in one grouped count; between counts each instance adds the rows it created. The Warn that a ceiling is reached names the flow (`namespace`) and is written at most once per sweep interval per flow.
-- The application role cannot change a row's namespace: its UPDATE grant covers `window_start` and `hits` only. Rows written before the column existed have an empty namespace, count against no flow and are swept within about an hour.
-- What remains, stated plainly: nothing is wider than a /48, so enough address space still fills one flow and holds up that one endpoint for clients with no row yet: about 5,000 /48s for a flow that adds 201 rows, about 6,600 for password-reset requests, about 91,000 IPv4 addresses for password-reset requests. The other flows and sign-in keep working.
+- The application role cannot change a row's namespace: its UPDATE grant covers `window_start` and `hits` only. Rows written before the column existed have an empty namespace and count against no flow. One still in use keeps the empty namespace until its key has been quiet for a window; the others are swept, which can take up to about two sweep intervals. There are no more of them than the table held at the upgrade. The column keeps its empty default so that an instance still running the previous version can write during a rolling deploy.
+- What remains, stated plainly: nothing is wider than a /48, so enough address space still fills one flow and holds up that one endpoint for clients with no row yet: about 5,000 /48s for a flow that adds 201 rows, about 6,600 for password-reset requests, about 91,000 IPv4 addresses for password-reset requests. Household confirmation is the cheapest to fill, by someone who first has the app send them live confirmation links, each one an email from the operator's mail server: about 2,500 /48s or about 47,600 IPv4 addresses. It holds up only clients with no row yet, for at most a sweep interval after the flood stops; the other flows and sign-in keep working. A wider IPv6 tier would pause whole providers, so this limit is left to rate limiting in front of the app ([[deployment]]).
 
 ### Identity carriers
 
