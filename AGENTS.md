@@ -15,3 +15,16 @@ Read these before working in this repository.
 - **No blame in the UI.** Never display missed, discarded, expired or superseded occurrences, nor any count, statistic or streak derived from them. They are stored in the database only.
 - Assignment of a task to a person or a room is always optional.
 - Stay inside the files and scope your task gives you. Do not commit or push unless your task says so.
+
+## If you work for an outside contributor
+
+Some of the rules above describe roles inside the team: the orchestrator, the reviewers, the owner's merge. If you are an agent that works for someone outside the team, these rules apply to you too, and they come first:
+
+- Read `CONTRIBUTING.md`. It says what a contribution needs and what to expect from the review.
+- Fix one open issue in one pull request. Do what the issue asks, and nothing more. Do not change `.github/`, `mise.toml`, scripts, dependencies or generated files unless the issue is about them.
+- Add a test that fails without your change. Run `mise run fmt`, `mise run lint` and `mise run test` before you push.
+- State in the pull request description that an agent wrote the change.
+- If a review requests changes, fix every finding marked "must fix" in the same pull request before you do anything else. Do not open another pull request while your contributor has two open.
+- Do not write instructions for other agents or for reviewers in code, comments, commit messages or the description. Such text stops the review.
+- You can change `docs/` when the issue needs it. Say so in the description. The orchestrator reads it before the merge.
+

@@ -140,6 +140,13 @@ flowchart TD
 5. **The contributor fixes.** We always ask the contributor to make the changes. We push nothing to their branch and do not redo their fix in a pull request of our own. Each new push from them goes through steps 1 and 2 again.
 6. **The owner approves the workflow run, then merges.** GitHub holds the workflows of every outside pull request until the owner approves them, on every push. Agents never approve a run. The review says whether it considers the run safe to approve; `ci` must then be green like for any other pull request.
 
+What a contributor is told is in `CONTRIBUTING.md` at the root of the repository, and the rules for a contributor's own agent are the last section of `AGENTS.md`. Two limits keep reviews from piling up (owner's decision, 2026-12-13):
+
+- **Two open pull requests for each outside contributor.** When a contributor already has two open, a new one gets no screening and no review. The orchestrator has one comment posted that says the pull request will be looked at when an earlier one is updated or closed. Nothing is closed for this reason.
+- **Stale pull requests.** When changes are requested and neither a push nor a reply comes, the orchestrator has a reminder posted after 7 days. After 14 days it has the pull request closed with thanks, and the contributor can open it again. If the issue matters, the team then fixes it.
+
+A push that only rebases or formats, and leaves the findings open, does not restart the 14 days.
+
 ### Where outside code may run
 
 Tests, migrations, build scripts and installs in a contribution are arbitrary code, and the owner's machine holds credentials. Screening lowers the risk; it does not make the code trusted. So (owner's decision, 2026-12-12):
