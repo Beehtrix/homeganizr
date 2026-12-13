@@ -1,7 +1,15 @@
-.hint { color: var(--text-dim); }
-.sect { min-width: 0; }
-.sect + .sect { margin-top: var(--space-6); }
-.sect h2:focus { outline: none; }
+.hint {
+  color: var(--text-dim);
+}
+.sect {
+  min-width: 0;
+}
+.sect + .sect {
+  margin-top: var(--space-6);
+}
+.sect h2:focus {
+  outline: none;
+}
 
 /* A plain line: information, never an alarm (the same look as the notes on Now). */
 .note {
@@ -15,20 +23,69 @@
 }
 
 /* The Find field is the first thing in the filter panel and spans it. */
-.find { display: grid; gap: 8px; min-width: 0; grid-column: 1 / -1; }
-.search { position: relative; max-width: 520px; }
-.search input { padding-left: 40px; }
-.searchIcon { position: absolute; left: 13px; bottom: 14px; width: 16px; height: 16px; fill: var(--text-faint); pointer-events: none; }
+.find {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.search {
+  position: relative;
+  max-width: 520px;
+}
+.search input {
+  padding-left: 40px;
+}
+.searchIcon {
+  position: absolute;
+  left: 13px;
+  bottom: 14px;
+  width: 16px;
+  height: 16px;
+  fill: var(--text-faint);
+  pointer-events: none;
+}
 
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: var(--space-4); }
-.toolbar > h2 { margin: 0; }
-.sort { display: flex; align-items: center; gap: 12px; }
-.sortLabel { flex: none; }
-.pausedHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px var(--space-3); margin-bottom: var(--space-4); padding-bottom: 8px; border-bottom: 2px solid var(--border-line); }
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: var(--space-4);
+}
+.toolbar > h2 {
+  margin: 0;
+}
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sortLabel {
+  flex: none;
+}
+.pausedHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px var(--space-3);
+  margin-bottom: var(--space-4);
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--border-line);
+}
 
-.table { min-width: 0; }
-.head { display: none; }
-.list { display: grid; gap: 10px; }
+.table {
+  min-width: 0;
+}
+.head {
+  display: none;
+}
+.list {
+  display: grid;
+  gap: 10px;
+}
 
 .row {
   display: grid;
@@ -40,8 +97,13 @@
   border-radius: var(--radius-md);
   background: var(--surface-card);
 }
-.paused { border-style: dashed; background: transparent; }
-.paused .title { color: var(--text-dim); }
+.paused {
+  border-style: dashed;
+  background: transparent;
+}
+.paused .title {
+  color: var(--text-dim);
+}
 .title {
   grid-area: title;
   align-self: center;
@@ -54,11 +116,33 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.title:hover { text-decoration: underline; text-decoration-color: var(--state-lit); text-underline-offset: 4px; text-decoration-thickness: 2px; }
-.sched { grid-area: sched; font-size: var(--fs-small); color: var(--text-dim); overflow-wrap: anywhere; }
-.next { grid-area: next; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-top: 6px; font-weight: 700; }
-.nextLabel { min-width: 40px; }
-.soon { color: var(--state-lit); }
+.title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--state-lit);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+.sched {
+  grid-area: sched;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.next {
+  grid-area: next;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  margin-top: 6px;
+  font-weight: 700;
+}
+.nextLabel {
+  min-width: 40px;
+}
+.soon {
+  color: var(--state-lit);
+}
 .tag {
   display: inline-flex;
   align-items: center;
@@ -74,28 +158,75 @@
   white-space: nowrap;
   color: var(--label-accent);
 }
-.chips { grid-area: chips; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.chips:empty { display: none; }
-.edit { grid-area: edit; align-self: start; margin: 0 var(--depth-sm) var(--depth-sm) 0; }
+.chips {
+  grid-area: chips;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.chips:empty {
+  display: none;
+}
+.edit {
+  grid-area: edit;
+  align-self: start;
+  margin: 0 var(--depth-sm) var(--depth-sm) 0;
+}
 
 @media (min-width: 1000px) {
-  .table { border: 2px solid var(--border-line); border-radius: var(--radius-md); background: var(--surface-card); }
-  .list { gap: 0; }
-  .head, .row {
+  .table {
+    border: 2px solid var(--border-line);
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+  }
+  .list {
+    gap: 0;
+  }
+  .head,
+  .row {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.5fr) 150px minmax(0, 1.1fr) 84px;
     grid-template-areas: "title sched next chips edit";
     gap: 0 20px;
     align-items: center;
   }
-  .head { padding: 12px 18px 10px; border-bottom: 2px solid var(--border-line); }
-  .row { padding: 14px 18px; border: 0; border-radius: 0; background: none; }
-  .row + .row { border-top: 2px solid var(--border-line); }
-  .paused { border-style: solid; }
-  .next { margin-top: 0; }
+  .head {
+    padding: 12px 18px 10px;
+    border-bottom: 2px solid var(--border-line);
+  }
+  .row {
+    padding: 14px 18px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .row + .row {
+    border-top: 2px solid var(--border-line);
+  }
+  .paused {
+    border-style: solid;
+  }
+  .next {
+    margin-top: 0;
+  }
   /* The column head says what it is; the word stays for a reader. */
-  .nextLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .chips { margin-top: 0; }
-  .chips:empty { display: block; }
-  .edit { justify-self: end; align-self: center; }
+  .nextLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .chips {
+    margin-top: 0;
+  }
+  .chips:empty {
+    display: block;
+  }
+  .edit {
+    justify-self: end;
+    align-self: center;
+  }
 }

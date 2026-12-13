@@ -7,13 +7,23 @@ const computer = { width: 1280, height: 800 };
 /** The rooms as the screen lists them, top to bottom, read from the handles' names. */
 const listed = (page: Page) =>
   page.locator("[data-room-id]").evaluateAll((rows) =>
-    rows.map((row) => row.querySelector("[data-room-key=handle]")?.getAttribute("aria-label")?.replace(/^Move /, "") ?? row.querySelector("input")?.value ?? ""),
+    rows.map(
+      (row) =>
+        row
+          .querySelector("[data-room-key=handle]")
+          ?.getAttribute("aria-label")
+          ?.replace(/^Move /, "") ??
+        row.querySelector("input")?.value ??
+        "",
+    ),
   );
 const order = (page: Page, names: string[]) => expect.poll(() => listed(page)).toEqual(names);
 
 /** What the server holds, which is what a reload would show: wait for it before reloading, or the reload drops a request on its way. */
 const savedOrder = (request: APIRequestContext) =>
-  expect.poll(async () => ((await (await request.get("/api/v1/rooms")).json()) as { name: string }[]).map((room) => room.name));
+  expect.poll(async () =>
+    ((await (await request.get("/api/v1/rooms")).json()) as { name: string }[]).map((room) => room.name),
+  );
 
 const addField = (page: Page) => page.getByLabel("Add a room");
 const addKey = (page: Page) => page.getByRole("button", { name: "Add", exact: true });
@@ -107,31 +117,34 @@ for (const viewport of [phone, computer]) {
       await expect(addField(page)).toBeFocused();
     });
 
-    signedIn("moves a room from its handle with the arrows, Home and End, says where it went, and keeps the order on reload", async ({ page, context }) => {
-      await seed(context.request, ["A", "B", "C", "D"]);
-      await open(page, "/house", "House");
-      await order(page, ["A", "B", "C", "D"]);
+    signedIn(
+      "moves a room from its handle with the arrows, Home and End, says where it went, and keeps the order on reload",
+      async ({ page, context }) => {
+        await seed(context.request, ["A", "B", "C", "D"]);
+        await open(page, "/house", "House");
+        await order(page, ["A", "B", "C", "D"]);
 
-      await handle(page, "C").focus();
-      await page.keyboard.press("ArrowUp");
-      await order(page, ["A", "C", "B", "D"]);
-      await expect(handle(page, "C")).toBeFocused();
-      await expect(page.getByRole("status").filter({ hasText: "C, position 2 of 4" })).toBeAttached();
-      await page.keyboard.press("Home");
-      await order(page, ["C", "A", "B", "D"]);
-      await expect(page.getByRole("status").filter({ hasText: "C, position 1 of 4" })).toBeAttached();
-      await page.keyboard.press("End");
-      await order(page, ["A", "B", "D", "C"]);
-      await expect(page.getByRole("status").filter({ hasText: "C, position 4 of 4" })).toBeAttached();
-      await page.keyboard.press("ArrowDown");
-      await order(page, ["A", "B", "D", "C"]);
-      await expect(handle(page, "C")).toBeFocused();
+        await handle(page, "C").focus();
+        await page.keyboard.press("ArrowUp");
+        await order(page, ["A", "C", "B", "D"]);
+        await expect(handle(page, "C")).toBeFocused();
+        await expect(page.getByRole("status").filter({ hasText: "C, position 2 of 4" })).toBeAttached();
+        await page.keyboard.press("Home");
+        await order(page, ["C", "A", "B", "D"]);
+        await expect(page.getByRole("status").filter({ hasText: "C, position 1 of 4" })).toBeAttached();
+        await page.keyboard.press("End");
+        await order(page, ["A", "B", "D", "C"]);
+        await expect(page.getByRole("status").filter({ hasText: "C, position 4 of 4" })).toBeAttached();
+        await page.keyboard.press("ArrowDown");
+        await order(page, ["A", "B", "D", "C"]);
+        await expect(handle(page, "C")).toBeFocused();
 
-      await savedOrder(context.request).toEqual(["A", "B", "D", "C"]);
-      await page.reload();
-      await expect(handle(page, "A")).toBeVisible();
-      await order(page, ["A", "B", "D", "C"]);
-    });
+        await savedOrder(context.request).toEqual(["A", "B", "D", "C"]);
+        await page.reload();
+        await expect(handle(page, "A")).toBeVisible();
+        await order(page, ["A", "B", "D", "C"]);
+      },
+    );
 
     signedIn("moves a room by dragging its handle with the pointer", async ({ page, context }) => {
       await seed(context.request, ["A", "B", "C", "D"]);
@@ -156,112 +169,123 @@ for (const viewport of [phone, computer]) {
       await order(page, ["B", "C", "A", "D"]);
     });
 
-    signedIn("refuses names that are empty, too long or taken, with a note, and cuts nothing while typing", async ({ page, context }) => {
-      await seed(context.request, ["Écurie", "Kitchen"]);
-      await open(page, "/house", "House");
-      await order(page, ["Écurie", "Kitchen"]);
+    signedIn(
+      "refuses names that are empty, too long or taken, with a note, and cuts nothing while typing",
+      async ({ page, context }) => {
+        await seed(context.request, ["Écurie", "Kitchen"]);
+        await open(page, "/house", "House");
+        await order(page, ["Écurie", "Kitchen"]);
 
-      // A name over 40 characters is not cut while it is typed; the note comes when it is sent.
-      const long = "x".repeat(45);
-      await addField(page).pressSequentially(long);
-      await expect(addField(page)).toHaveValue(long);
-      await expect(fieldNote(page)).toHaveCount(0);
-      await addKey(page).click();
-      await expect(fieldNote(page)).toContainText("at least one visible character, up to 40");
-      await expect(addField(page)).toHaveValue(long);
-      await expect(addField(page)).toHaveAttribute("aria-invalid", "true");
-      // typing again takes the note away
-      await addField(page).fill("");
-      await expect(fieldNote(page)).toHaveCount(0);
+        // A name over 40 characters is not cut while it is typed; the note comes when it is sent.
+        const long = "x".repeat(45);
+        await addField(page).pressSequentially(long);
+        await expect(addField(page)).toHaveValue(long);
+        await expect(fieldNote(page)).toHaveCount(0);
+        await addKey(page).click();
+        await expect(fieldNote(page)).toContainText("at least one visible character, up to 40");
+        await expect(addField(page)).toHaveValue(long);
+        await expect(addField(page)).toHaveAttribute("aria-invalid", "true");
+        // typing again takes the note away
+        await addField(page).fill("");
+        await expect(fieldNote(page)).toHaveCount(0);
 
-      await addKey(page).click();
-      await expect(fieldNote(page)).toContainText("at least one visible character");
-      await addField(page).fill("   ");
-      await addKey(page).click();
-      await expect(fieldNote(page)).toContainText("at least one visible character");
+        await addKey(page).click();
+        await expect(fieldNote(page)).toContainText("at least one visible character");
+        await addField(page).fill("   ");
+        await addKey(page).click();
+        await expect(fieldNote(page)).toContainText("at least one visible character");
 
-      // Taken, ignoring case and accents, and with spaces folded.
-      for (const taken of ["écurie", "ÉCURIE", "kitchen", "Kitchen "]) {
-        await addField(page).fill(taken);
+        // Taken, ignoring case and accents, and with spaces folded.
+        for (const taken of ["écurie", "ÉCURIE", "kitchen", "Kitchen "]) {
+          await addField(page).fill(taken);
+          await addKey(page).click();
+          await expect(fieldNote(page)).toContainText("There is already a room with that name");
+          await expect(addField(page)).toHaveValue(taken);
+        }
+        await order(page, ["Écurie", "Kitchen"]);
+
+        // The same rules in a rename; a room's own name in another case is allowed.
+        await renameKey(page, "Kitchen").click();
+        await page.getByLabel("Room name").fill("écurie");
+        await page.keyboard.press("Enter");
+        await expect(rowNote(page)).toContainText("There is already a room with that name");
+        await page.getByLabel("Room name").fill("");
+        await page.keyboard.press("Enter");
+        await expect(rowNote(page)).toContainText("at least one visible character");
+        await page.getByLabel("Room name").fill("kitchen");
+        await page.keyboard.press("Enter");
+        await order(page, ["Écurie", "kitchen"]);
+
+        // two spaces inside a name are one space: "Living  room" is "Living room", so it is taken.
+        await addRoom(page, "Living  room");
+        await addField(page).fill("living room");
         await addKey(page).click();
         await expect(fieldNote(page)).toContainText("There is already a room with that name");
-        await expect(addField(page)).toHaveValue(taken);
-      }
-      await order(page, ["Écurie", "Kitchen"]);
+      },
+    );
 
-      // The same rules in a rename; a room's own name in another case is allowed.
-      await renameKey(page, "Kitchen").click();
-      await page.getByLabel("Room name").fill("écurie");
-      await page.keyboard.press("Enter");
-      await expect(rowNote(page)).toContainText("There is already a room with that name");
-      await page.getByLabel("Room name").fill("");
-      await page.keyboard.press("Enter");
-      await expect(rowNote(page)).toContainText("at least one visible character");
-      await page.getByLabel("Room name").fill("kitchen");
-      await page.keyboard.press("Enter");
-      await order(page, ["Écurie", "kitchen"]);
+    signedIn(
+      "tells the same member's other window about every change without a reload",
+      async ({ page, context, browser, member, baseURL }) => {
+        await seed(context.request, ["Kitchen", "Garage"]);
+        await open(page, "/house", "House");
+        await order(page, ["Kitchen", "Garage"]);
 
-      // two spaces inside a name are one space: "Living  room" is "Living room", so it is taken.
-      await addRoom(page, "Living  room");
-      await addField(page).fill("living room");
-      await addKey(page).click();
-      await expect(fieldNote(page)).toContainText("There is already a room with that name");
-    });
+        const otherContext = await newBrowserContext(browser, { viewport, baseURL });
+        try {
+          const other = await otherContext.newPage();
+          await open(other, "/signin", "Welcome home");
+          await fillSignIn(other, member.email, member.password);
+          await submitSignIn(other).click();
+          await expect(other).toHaveURL(/\/now$/);
+          await open(other, "/house", "House");
+          await order(other, ["Kitchen", "Garage"]);
 
-    signedIn("tells the same member's other window about every change without a reload", async ({ page, context, browser, member, baseURL }) => {
-      await seed(context.request, ["Kitchen", "Garage"]);
-      await open(page, "/house", "House");
-      await order(page, ["Kitchen", "Garage"]);
+          // added, renamed, moved and removed in one window appear in the other
+          await addRoom(page, "Cellar");
+          await order(other, ["Kitchen", "Garage", "Cellar"]);
+          await renameKey(page, "Kitchen").click();
+          await page.keyboard.type("Big kitchen");
+          await page.keyboard.press("Enter");
+          await order(other, ["Big kitchen", "Garage", "Cellar"]);
+          await handle(page, "Cellar").focus();
+          await page.keyboard.press("Home");
+          await order(other, ["Cellar", "Big kitchen", "Garage"]);
+          await removeKey(page, "Garage").click();
+          await page.getByRole("button", { name: "Remove room", exact: true }).click();
+          await order(other, ["Cellar", "Big kitchen"]);
 
-      const otherContext = await newBrowserContext(browser, { viewport, baseURL });
-      try {
-        const other = await otherContext.newPage();
-        await open(other, "/signin", "Welcome home");
-        await fillSignIn(other, member.email, member.password);
-        await submitSignIn(other).click();
-        await expect(other).toHaveURL(/\/now$/);
-        await open(other, "/house", "House");
-        await order(other, ["Kitchen", "Garage"]);
+          // a name being typed in a rename form survives the list changing under it
+          await renameKey(other, "Big kitchen").click();
+          await other.keyboard.type("Kitchen again");
+          await addRoom(page, "Attic");
+          await order(other, ["Cellar", "Kitchen again", "Attic"]);
+          await expect(other.getByLabel("Room name")).toHaveValue("Kitchen again");
+          await expect(other.getByLabel("Room name")).toBeFocused();
 
-        // added, renamed, moved and removed in one window appear in the other
-        await addRoom(page, "Cellar");
-        await order(other, ["Kitchen", "Garage", "Cellar"]);
-        await renameKey(page, "Kitchen").click();
-        await page.keyboard.type("Big kitchen");
-        await page.keyboard.press("Enter");
-        await order(other, ["Big kitchen", "Garage", "Cellar"]);
-        await handle(page, "Cellar").focus();
-        await page.keyboard.press("Home");
-        await order(other, ["Cellar", "Big kitchen", "Garage"]);
-        await removeKey(page, "Garage").click();
-        await page.getByRole("button", { name: "Remove room", exact: true }).click();
-        await order(other, ["Cellar", "Big kitchen"]);
-
-        // a name being typed in a rename form survives the list changing under it
-        await renameKey(other, "Big kitchen").click();
-        await other.keyboard.type("Kitchen again");
-        await addRoom(page, "Attic");
-        await order(other, ["Cellar", "Kitchen again", "Attic"]);
-        await expect(other.getByLabel("Room name")).toHaveValue("Kitchen again");
-        await expect(other.getByLabel("Room name")).toBeFocused();
-
-        // and when the room itself is removed elsewhere the form goes away without a fuss
-        await removeKey(page, "Big kitchen").click();
-        await page.getByRole("button", { name: "Remove room", exact: true }).click();
-        await order(other, ["Cellar", "Attic"]);
-        await expect(other.getByLabel("Room name")).toHaveCount(0);
-        await expect(rowNote(other)).toHaveCount(0);
-      } finally {
-        await otherContext.close();
-      }
-    });
+          // and when the room itself is removed elsewhere the form goes away without a fuss
+          await removeKey(page, "Big kitchen").click();
+          await page.getByRole("button", { name: "Remove room", exact: true }).click();
+          await order(other, ["Cellar", "Attic"]);
+          await expect(other.getByLabel("Room name")).toHaveCount(0);
+          await expect(rowNote(other)).toHaveCount(0);
+        } finally {
+          await otherContext.close();
+        }
+      },
+    );
   });
 }
 
 test.describe("rooms of two households", () => {
   test.use({ viewport: computer });
 
-  test("a second household never sees, renames, removes or reorders the first one's rooms", async ({ page, context, browser, baseURL }) => {
+  test("a second household never sees, renames, removes or reorders the first one's rooms", async ({
+    page,
+    context,
+    browser,
+    baseURL,
+  }) => {
     await createMember(context.request, { name: "Ann" });
     await seed(context.request, ["Secret room"]);
     const list = await context.request.get("/api/v1/rooms");
@@ -305,4 +329,3 @@ test.describe("rooms of two households", () => {
     expect((await request.post("/api/v1/rooms", { data: { name: "x" } })).status()).toBe(401);
   });
 });
-

@@ -6,15 +6,46 @@
   box-shadow: var(--depth-lg) var(--depth-lg) 0 0 var(--action-slab);
   margin: 0 var(--depth-lg) var(--depth-lg) 0;
 }
-.label { margin-bottom: 10px; }
-.sentence { font-size: 1.1875rem; font-weight: 700; line-height: 1.35; }
-.note { margin-top: 8px; font-size: var(--fs-small); color: var(--text-dim); }
-.dim { color: var(--text-dim); }
+.label {
+  margin-bottom: 10px;
+}
+.sentence {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.note {
+  margin-top: 8px;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
+.dim {
+  color: var(--text-dim);
+}
 /* A message from the server about the schedule: told plainly, not as an alarm. */
-.problem { color: var(--text-strong); font-weight: 700; line-height: 1.35; }
-.preview { margin-top: 16px; padding-top: 14px; border-top: 2px dashed var(--border-line); }
-.list { display: grid; gap: 8px; margin-top: 10px; padding: 0; list-style: none; }
-.item { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.problem {
+  color: var(--text-strong);
+  font-weight: 700;
+  line-height: 1.35;
+}
+.preview {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 2px dashed var(--border-line);
+}
+.list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
 .weekday {
   flex: none;
   min-width: 46px;
@@ -34,10 +65,27 @@
   background: var(--state-lit);
   color: var(--text-on-lit);
 }
-.today { margin-left: 10px; font-size: var(--fs-small); font-weight: 700; color: var(--state-soft); }
-.today::before { content: "· "; }
-.more { margin-top: 8px; font-size: var(--fs-small); color: var(--text-dim); }
-.extra { margin-top: 16px; padding-top: 14px; border-top: 2px dashed var(--border-line); }
+.today {
+  margin-left: 10px;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--state-soft);
+}
+.today::before {
+  content: "· ";
+}
+.more {
+  margin-top: 8px;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
+.extra {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 2px dashed var(--border-line);
+}
 @media (min-width: 1000px) {
-  .sentence { font-size: 1.375rem; }
+  .sentence {
+    font-size: 1.375rem;
+  }
 }

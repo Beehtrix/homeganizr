@@ -22,16 +22,20 @@ export type DialogSurfaceProps = {
 };
 
 /** The look of the dialog without the behaviour; the /components page shows it inline. */
-export function DialogSurface({ barLabel, title, titleId, children, actions, specimen, panelRef, panelProps }: DialogSurfaceProps) {
+export function DialogSurface({
+  barLabel,
+  title,
+  titleId,
+  children,
+  actions,
+  specimen,
+  panelRef,
+  panelProps,
+}: DialogSurfaceProps) {
   const { t } = useTranslation();
   const specimenProps = specimen ? { role: "group", "aria-label": t("dialog.specimenLabel", { name: barLabel }) } : {};
   return (
-    <div
-      ref={panelRef}
-      className={styles.dialog}
-      {...specimenProps}
-      {...panelProps}
-    >
+    <div ref={panelRef} className={styles.dialog} {...specimenProps} {...panelProps}>
       <div className={styles.bar}>
         <span>{barLabel}</span>
         <span aria-hidden="true">■ ■</span>
@@ -79,7 +83,8 @@ export function Dialog({ open, onClose, ...surface }: DialogProps) {
     const scroll = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const first = panel.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+    const first =
+      panel.current?.querySelector<HTMLElement>("[data-autofocus]") ??
       panel.current?.querySelector<HTMLElement>(FOCUSABLE) ??
       panel.current;
     first?.focus();

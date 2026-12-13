@@ -5,7 +5,11 @@ import { ServerMessage } from "../../api/serverMessage";
 import { pathWithFilter, searchOf } from "../../filters/filter";
 import { Button, ButtonLink } from "../../components/Button/Button";
 import { Chip } from "../../components/Chip/Chip";
-import { SchedulePlainHint, SchedulePlainResult, SchedulePlainWaiting } from "../../components/SchedulePlain/SchedulePlain";
+import {
+  SchedulePlainHint,
+  SchedulePlainResult,
+  SchedulePlainWaiting,
+} from "../../components/SchedulePlain/SchedulePlain";
 import { OptionCards } from "../../components/OptionCards/OptionCards";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl";
 import { Select } from "../../components/Select/Select";
@@ -51,7 +55,21 @@ import { EditorNote } from "./EditorNote";
 import { LifePanel } from "./LifePanel";
 import styles from "./EditorScreen.module.css";
 
-type Field = "title" | "notes" | "date" | "time" | "every" | AfterStart | "end" | "weekdays" | "day" | "from" | "rule" | "person" | "room" | "save";
+type Field =
+  | "title"
+  | "notes"
+  | "date"
+  | "time"
+  | "every"
+  | AfterStart
+  | "end"
+  | "weekdays"
+  | "day"
+  | "from"
+  | "rule"
+  | "person"
+  | "room"
+  | "save";
 type Problems = Partial<Record<Field, string>>;
 
 export type EditorFormProps = {
@@ -78,7 +96,18 @@ export type EditorFormProps = {
  * The editor of a task, one-off or repeating (after completion or on the calendar): what, when, what if the day passes, who and where. Its fields belong to the form until it is saved. One press, one
  * request: Enter twice, or Enter then a click, sends one save.
  */
-export function EditorForm({ taskId, initial, members, rooms, today, from, returnsHere, onDeleting, completions, current }: EditorFormProps) {
+export function EditorForm({
+  taskId,
+  initial,
+  members,
+  rooms,
+  today,
+  from,
+  returnsHere,
+  onDeleting,
+  completions,
+  current,
+}: EditorFormProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const save = useSaveTask(taskId);
@@ -125,15 +154,33 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
       }
     }
     if ("firstDue" in patch || "endDate" in patch) (["firstDue", "end"] as const).forEach((field) => gone.add(field));
-    if ("afterStart" in patch || "lastDone" in patch) (["firstDue", "lastDone", "end"] as const).forEach((field) => gone.add(field));
+    if ("afterStart" in patch || "lastDone" in patch)
+      (["firstDue", "lastDone", "end"] as const).forEach((field) => gone.add(field));
     // A calendar rule is read as a whole by the server: a note on the rule or its dates goes when any part of them changes.
-    if ("calEvery" in patch || "calUnit" in patch || "pattern" in patch || "weekdays" in patch || "day" in patch || "ordinal" in patch || "weekday" in patch)
+    if (
+      "calEvery" in patch ||
+      "calUnit" in patch ||
+      "pattern" in patch ||
+      "weekdays" in patch ||
+      "day" in patch ||
+      "ordinal" in patch ||
+      "weekday" in patch
+    )
       (["every", "weekdays", "day", "rule", "end"] as const).forEach((field) => gone.add(field));
-    if ("calFrom" in patch || "endDate" in patch) (["from", "end", "rule"] as const).forEach((field) => gone.add(field));
-    if ("kind" in patch) (["date", "every", "firstDue", "lastDone", "end", "weekdays", "day", "from", "rule"] as const).forEach((field) => gone.add(field));
+    if ("calFrom" in patch || "endDate" in patch)
+      (["from", "end", "rule"] as const).forEach((field) => gone.add(field));
+    if ("kind" in patch)
+      (["date", "every", "firstDue", "lastDone", "end", "weekdays", "day", "from", "rule"] as const).forEach((field) =>
+        gone.add(field),
+      );
     if ("assigneeId" in patch) gone.add("person");
     if ("roomId" in patch) gone.add("room");
-    if (gone.size > 0) setProblems((was) => (Object.keys(was).some((field) => gone.has(field as Field)) ? Object.fromEntries(Object.entries(was).filter(([field]) => !gone.has(field as Field))) : was));
+    if (gone.size > 0)
+      setProblems((was) =>
+        Object.keys(was).some((field) => gone.has(field as Field))
+          ? Object.fromEntries(Object.entries(was).filter(([field]) => !gone.has(field as Field)))
+          : was,
+      );
   };
   // The answer belongs to this editor: once the member has left it, the answer moves nobody and fills nothing.
   const mounted = useRef(true);
@@ -153,10 +200,16 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
   const schedule = missingTime ? null : scheduleOf(draft, today);
   const preview = useSchedulePreview(schedule, taskId, policyOf(draft), timeOf(draft), today);
   const usesLastDone = draft.kind === "afterCompletion" && draft.afterStart === "lastDone";
-  const seedRefusal = usesLastDone && preview.error instanceof ServerMessage && preview.error.code === "invalid_schedule" ? preview.error : undefined;
+  const seedRefusal =
+    usesLastDone && preview.error instanceof ServerMessage && preview.error.code === "invalid_schedule"
+      ? preview.error
+      : undefined;
   // A day that is today or later is noted as soon as it is picked, as the interval is, not only on saving.
   const lastDoneLate = usesLastDone && isDay(draft.lastDone) && today !== undefined && draft.lastDone >= today;
-  const lastDoneProblem = problems.lastDone ?? (lastDoneLate ? t("screens.editor.noteLastDone") : undefined) ?? (seedRefusal?.field === "afterCompletion.lastDone" ? seedRefusal.message : undefined);
+  const lastDoneProblem =
+    problems.lastDone ??
+    (lastDoneLate ? t("screens.editor.noteLastDone") : undefined) ??
+    (seedRefusal?.field === "afterCompletion.lastDone" ? seedRefusal.message : undefined);
   const endProblem = problems.end ?? (seedRefusal?.field === "afterCompletion.end" ? seedRefusal.message : undefined);
 
   const focus = (field: Exclude<Field, "save">) => {
@@ -198,15 +251,15 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
                 ? t("screens.editor.noteFirstDue")
                 : field === "lastDone"
                   ? t("screens.editor.noteLastDone")
-                : field === "end"
-                  ? t("screens.editor.noteEnd")
-                  : field === "weekdays"
-                    ? t("screens.editor.noteWeekdays")
-                    : field === "day"
-                      ? t("screens.editor.noteDay", { min: 1, max: 31 })
-                      : field === "from"
-                        ? t("screens.editor.noteFrom")
-                        : t("screens.editor.noteDate"),
+                  : field === "end"
+                    ? t("screens.editor.noteEnd")
+                    : field === "weekdays"
+                      ? t("screens.editor.noteWeekdays")
+                      : field === "day"
+                        ? t("screens.editor.noteDay", { min: 1, max: 31 })
+                        : field === "from"
+                          ? t("screens.editor.noteFrom")
+                          : t("screens.editor.noteDate"),
         });
         return focus(field);
       }
@@ -224,20 +277,29 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
         // returns there instead: that is where such a task shows.
         const later = returnsHere ? undefined : saved.shows_on_now_from;
         // Back on Now it keeps the filter it was opened through.
-        void navigate(later ? pathWithFilter("/now", searchOf(from)) : from, { state: later ? { saved: { date: later } } : null });
+        void navigate(later ? pathWithFilter("/now", searchOf(from)) : from, {
+          state: later ? { saved: { date: later } } : null,
+        });
       } catch (error) {
         if (!mounted.current) return;
         const refusal = refusalOf(error);
         const field: Field =
-          refusal === "invalid_title" ? "title"
-          : refusal === "invalid_notes" ? "notes"
-          : refusal === "invalid_time_of_day" ? "time"
-          : refusal === "invalid_schedule" ? refusedFieldOf(draft, today, error instanceof ServerMessage ? error.field : undefined)
-          : refusal === "member_not_found" ? "person"
-          : refusal === "room_not_found" ? "room"
-          : "save";
+          refusal === "invalid_title"
+            ? "title"
+            : refusal === "invalid_notes"
+              ? "notes"
+              : refusal === "invalid_time_of_day"
+                ? "time"
+                : refusal === "invalid_schedule"
+                  ? refusedFieldOf(draft, today, error instanceof ServerMessage ? error.field : undefined)
+                  : refusal === "member_not_found"
+                    ? "person"
+                    : refusal === "room_not_found"
+                      ? "room"
+                      : "save";
         // The server's words when it gave them, for the refusals it makes on purpose; ours for anything else.
-        const text = refusal !== "failed" && error instanceof ServerMessage ? error.message : t("screens.editor.noteFailed");
+        const text =
+          refusal !== "failed" && error instanceof ServerMessage ? error.message : t("screens.editor.noteFailed");
         setProblems({ [field]: text });
         if (field !== "save") focus(field);
       } finally {
@@ -268,7 +330,10 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
     save: `${ids.save}-note`,
   };
   /** What a field says about its note: marked invalid, and described by it, while there is one. */
-  const aboutNote = (field: Field, problem = problems[field]) => ({ "aria-invalid": problem ? true : undefined, "aria-describedby": problem ? noteIds[field] : undefined });
+  const aboutNote = (field: Field, problem = problems[field]) => ({
+    "aria-invalid": problem ? true : undefined,
+    "aria-describedby": problem ? noteIds[field] : undefined,
+  });
   const about = {
     title: aboutNote("title"),
     notes: aboutNote("notes"),
@@ -341,7 +406,10 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
     { value: "autoDiscard", title: t("screens.editor.policyAuto"), text: t("screens.editor.policyAutoText") },
     { value: "staysUntilHandled", title: t("screens.editor.policyStays"), text: t("screens.editor.policyStaysText") },
   ];
-  const personOptions = [{ value: "", label: t("chip.nobody") }, ...members.map((member) => ({ value: member.id, label: member.name }))];
+  const personOptions = [
+    { value: "", label: t("chip.nobody") },
+    ...members.map((member) => ({ value: member.id, label: member.name })),
+  ];
 
   const whatId = useId();
   const whenId = useId();
@@ -366,36 +434,36 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
   );
 
   const ending = (
-      <div className={styles.sub}>
-        <div className={styles.field}>
-          <div className={styles.rule}>
-            <Toggle
-              label={t("screens.editor.endsOnDate")}
-              checked={draft.hasEnd}
-              aria-disabled={saving || undefined}
-              onChange={(event) => {
-                // Switched off, the date is not part of the schedule any more: what was said about it goes.
-                if (!event.target.checked && !savingNow.current) setProblems((was) => ({ ...was, end: undefined }));
-                change({ hasEnd: event.target.checked });
-              }}
+    <div className={styles.sub}>
+      <div className={styles.field}>
+        <div className={styles.rule}>
+          <Toggle
+            label={t("screens.editor.endsOnDate")}
+            checked={draft.hasEnd}
+            aria-disabled={saving || undefined}
+            onChange={(event) => {
+              // Switched off, the date is not part of the schedule any more: what was said about it goes.
+              if (!event.target.checked && !savingNow.current) setProblems((was) => ({ ...was, end: undefined }));
+              change({ hasEnd: event.target.checked });
+            }}
+          />
+          {draft.hasEnd ? (
+            <TextInput
+              id={ids.end}
+              type="date"
+              look="date"
+              hideLabel
+              label={t("screens.editor.endDate")}
+              value={draft.endDate}
+              {...busy}
+              {...about.end}
+              onChange={(event) => change({ endDate: event.target.value })}
             />
-            {draft.hasEnd ? (
-              <TextInput
-                id={ids.end}
-                type="date"
-                look="date"
-                hideLabel
-                label={t("screens.editor.endDate")}
-                value={draft.endDate}
-                {...busy}
-                {...about.end}
-                onChange={(event) => change({ endDate: event.target.value })}
-              />
-            ) : null}
-          </div>
-          <EditorNote id={noteIds.end} text={endProblem} />
+          ) : null}
         </div>
+        <EditorNote id={noteIds.end} text={endProblem} />
       </div>
+    </div>
   );
 
   const facts = (
@@ -418,7 +486,12 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
   );
 
   return (
-    <form className={taskId && !policyShown(draft) ? `${styles.editor} ${styles.withoutPolicy}` : styles.editor} ref={form} onSubmit={submit} noValidate>
+    <form
+      className={taskId && !policyShown(draft) ? `${styles.editor} ${styles.withoutPolicy}` : styles.editor}
+      ref={form}
+      onSubmit={submit}
+      noValidate
+    >
       <Panel id={whatId} title={t("screens.editor.whatPanel")}>
         <div className={styles.fields}>
           <div className={styles.field}>
@@ -517,7 +590,11 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
                 <div className={styles.field}>
                   {draft.pattern === "interval" ? (
                     <div className={styles.rule} role="group" aria-label={t("screens.editor.ruleLegend")}>
-                      <span>{draft.calUnit === "weeks" ? t("screens.editor.everyCalendarWeeks", { count: calCount }) : t("screens.editor.everyCalendar", { count: calCount })}</span>
+                      <span>
+                        {draft.calUnit === "weeks"
+                          ? t("screens.editor.everyCalendarWeeks", { count: calCount })
+                          : t("screens.editor.everyCalendar", { count: calCount })}
+                      </span>
                       {everyInput(t("screens.editor.everyLabel"))}
                       <Select
                         aria-label={t("screens.editor.unitLabel")}
@@ -543,7 +620,11 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
                         busy={saving}
                         describedBy={problems.weekdays ? noteIds.weekdays : undefined}
                         value={draft.weekdays}
-                        options={weekdays.map((day, index) => ({ value: day, label: format.weekdayKey(index), accessibleName: format.weekdayAt(index) }))}
+                        options={weekdays.map((day, index) => ({
+                          value: day,
+                          label: format.weekdayKey(index),
+                          accessibleName: format.weekdayAt(index),
+                        }))}
                         onChange={(chosen) => change({ weekdays: chosen as Weekday[] })}
                       />
                       <EditorNote id={noteIds.weekdays} text={problems.weekdays} />
@@ -732,7 +813,9 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
                   />
                 ) : null}
               </div>
-              <p id={`${ids.time}-hint`} className={styles.policyHint}>{t("screens.editor.timeHint")}</p>
+              <p id={`${ids.time}-hint`} className={styles.policyHint}>
+                {t("screens.editor.timeHint")}
+              </p>
               <EditorNote id={noteIds.time} text={problems.time} />
             </div>
           ) : null}
@@ -801,28 +884,51 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
       </Panel>
 
       {taskId ? <EditorHistory completions={completions ?? []} members={members} /> : null}
-      {taskId && current ? <LifePanel taskId={taskId} title={current.title} paused={current.paused} repeats={current.repeats} from={from} onDeleting={onDeleting} /> : null}
+      {taskId && current ? (
+        <LifePanel
+          taskId={taskId}
+          title={current.title}
+          paused={current.paused}
+          repeats={current.repeats}
+          from={from}
+          onDeleting={onDeleting}
+        />
+      ) : null}
 
       <aside className={styles.side}>
         <div>
           {schedule ? (
-            <SchedulePlainResult preview={preview} today={today} fieldRefusal={seedRefusal?.field === "afterCompletion.lastDone" || seedRefusal?.field === "afterCompletion.end"}>
+            <SchedulePlainResult
+              preview={preview}
+              today={today}
+              fieldRefusal={
+                seedRefusal?.field === "afterCompletion.lastDone" || seedRefusal?.field === "afterCompletion.end"
+              }
+            >
               {facts}
             </SchedulePlainResult>
           ) : missing === "weekdays" ? (
-            <SchedulePlainWaiting sentence={t("screens.editor.noteWeekdays")} dates={t("screens.editor.pickWeekdayDates")}>
+            <SchedulePlainWaiting
+              sentence={t("screens.editor.noteWeekdays")}
+              dates={t("screens.editor.pickWeekdayDates")}
+            >
               {facts}
             </SchedulePlainWaiting>
           ) : (
             <SchedulePlainHint
               echo={lastDoneLate}
               hint={
-                missingTime ? t("screens.editor.noteTime")
-                : lastDoneLate ? t("screens.editor.noteLastDone")
-                : missing === "lastDone" ? t("screens.editor.pickLastDone")
-                : draft.kind === "oneOff" ? t("screens.editor.pickDay")
-                : missing === "end" ? t("screens.editor.noteEnd")
-                : t("screens.editor.pickRule")
+                missingTime
+                  ? t("screens.editor.noteTime")
+                  : lastDoneLate
+                    ? t("screens.editor.noteLastDone")
+                    : missing === "lastDone"
+                      ? t("screens.editor.pickLastDone")
+                      : draft.kind === "oneOff"
+                        ? t("screens.editor.pickDay")
+                        : missing === "end"
+                          ? t("screens.editor.noteEnd")
+                          : t("screens.editor.pickRule")
               }
             >
               {facts}
@@ -831,7 +937,13 @@ export function EditorForm({ taskId, initial, members, rooms, today, from, retur
         </div>
         <EditorNote id={noteIds.save} text={problems.save} />
         <div className={styles.actions}>
-          <Button type="submit" variant="primary" size="lg" className={styles.saveKey} aria-disabled={saving || undefined}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            className={styles.saveKey}
+            aria-disabled={saving || undefined}
+          >
             {taskId ? t("screens.editor.saveKey") : t("screens.editor.addKey")}
           </Button>
           <ButtonLink to={from} variant="quiet" size="lg">

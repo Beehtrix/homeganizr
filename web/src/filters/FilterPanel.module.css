@@ -1,9 +1,25 @@
 /* On the phone the keys sit plainly above the list; from 1000px they are a panel, as in the mockup. */
-.filters legend { margin-bottom: 0; font-size: var(--fs-pixel); line-height: 1.3; } /* the mockup: the keys start right under the label (its legend is 15.6px tall, with no margin) */
-.filters { display: grid; gap: 14px; margin-bottom: var(--space-6); min-width: 0; }
+.filters legend {
+  margin-bottom: 0;
+  font-size: var(--fs-pixel);
+  line-height: 1.3;
+} /* the mockup: the keys start right under the label (its legend is 15.6px tall, with no margin) */
+.filters {
+  display: grid;
+  gap: 14px;
+  margin-bottom: var(--space-6);
+  min-width: 0;
+}
 
 /* A name on a key: one line, cut with an ellipsis (the whole name is its title and its accessible name). */
-.name { display: block; min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name {
+  display: block;
+  min-width: 0;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 @media (min-width: 1000px) {
   .filters {
@@ -15,5 +31,8 @@
     border-radius: var(--radius-md);
     background: var(--surface-card);
   }
-  .stacked { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+  .stacked {
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 0;
+  }
 }

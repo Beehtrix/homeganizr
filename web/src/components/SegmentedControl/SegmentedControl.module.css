@@ -1,12 +1,24 @@
-.group { min-width: 0; }
-.legend { display: block; margin-bottom: 10px; }
+.group {
+  min-width: 0;
+}
+.legend {
+  display: block;
+  margin-bottom: 10px;
+}
 .seg {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 8px;
   padding: 0 var(--depth) var(--depth) 0; /* room for the slabs */
 }
-.opt { position: relative; display: block; min-width: 0; max-width: 100%; cursor: pointer; -webkit-tap-highlight-color: var(--mask-fade); }
+.opt {
+  position: relative;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: var(--mask-fade);
+}
 .opt input {
   position: absolute;
   inset: 0;
@@ -33,18 +45,26 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
-  box-shadow: inset 0 2px 0 var(--key-bevel), var(--depth) var(--depth) 0 0 var(--key-slab);
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    var(--depth) var(--depth) 0 0 var(--key-slab);
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out;
 }
 @media (hover: hover) {
   .opt input:hover:not(:checked):not(:disabled):not([aria-disabled="true"]):not(:active) + .key {
     transform: translate(-1px, -1px);
-    box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
+    box-shadow:
+      inset 0 2px 0 var(--key-bevel),
+      calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
   }
 }
 .opt[data-preview="hover"] .key {
   transform: translate(-1px, -1px);
-  box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    calc(var(--depth) + 1px) calc(var(--depth) + 1px) 0 0 var(--key-slab);
 }
 .opt input:active:not(:disabled):not([aria-disabled="true"]) + .key,
 .opt[data-preview="pressed"] .key {
@@ -60,9 +80,14 @@
   box-shadow: 0 0 14px var(--state-glow);
 }
 .opt input:focus-visible + .key,
-.opt[data-preview="focus"] .key { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.opt[data-preview="focus"] .key {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
 /* disabled, or busy while a request about it is awaited (aria-disabled, still focusable; the choice stays lit) */
-.opt input[aria-disabled="true"] { cursor: not-allowed; }
+.opt input[aria-disabled="true"] {
+  cursor: not-allowed;
+}
 .opt input:disabled + .key,
 .opt input[aria-disabled="true"]:not(:checked) + .key {
   transform: translate(var(--depth), var(--depth));
@@ -73,14 +98,38 @@
   cursor: not-allowed;
 }
 /* The small keys can be resized by a screen that is short of room (the variables are set on an ancestor). */
-.sm { column-gap: var(--seg-sm-gap, 8px); }
-.sm .key { min-height: var(--seg-sm-height, 34px); padding: 0 var(--seg-sm-pad, 11px); font-size: 0.875rem; }
-.fill .opt { flex: 1 1 0; }
-.days .key { width: 40px; padding: 0; font-family: var(--font-display); font-weight: 400; font-size: 0.8125rem; }
+.sm {
+  column-gap: var(--seg-sm-gap, 8px);
+}
+.sm .key {
+  min-height: var(--seg-sm-height, 34px);
+  padding: 0 var(--seg-sm-pad, 11px);
+  font-size: 0.875rem;
+}
+.fill .opt {
+  flex: 1 1 0;
+}
+.days .key {
+  width: 40px;
+  padding: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 0.8125rem;
+}
 
-.examples .opt { flex: 1 1 140px; max-width: 220px; }
-.examples .opt input { z-index: 1; }
-.examples .key { flex-direction: column; gap: 3px; min-height: 58px; padding: 8px 18px; }
+.examples .opt {
+  flex: 1 1 140px;
+  max-width: 220px;
+}
+.examples .opt input {
+  z-index: 1;
+}
+.examples .key {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 58px;
+  padding: 8px 18px;
+}
 .example {
   font-family: var(--font-pixel);
   font-size: 0.75rem;
@@ -88,14 +137,41 @@
   letter-spacing: 0.06em;
   color: var(--text-dim);
 }
-.opt input:checked + .key .example { color: var(--state-soft); }
+.opt input:checked + .key .example {
+  color: var(--state-soft);
+}
 .opt input:disabled + .key .example,
-.opt input[aria-disabled="true"]:not(:checked) + .key .example { color: var(--text-off); }
+.opt input[aria-disabled="true"]:not(:checked) + .key .example {
+  color: var(--text-off);
+}
 
 /* Filter keys: one line that scrolls sideways at every width; an edge with more keys behind it fades. */
-.scroll { overflow-x: auto; margin: -6px -16px; padding: 6px 16px; scroll-padding-inline: 32px; scrollbar-width: none; }
-.scroll::-webkit-scrollbar { display: none; }
-.scroll .seg { flex-wrap: nowrap; width: max-content; }
-.scroll[data-more="end"] { mask-image: linear-gradient(to right, var(--mask-keep) calc(100% - 32px), var(--mask-fade)); }
-.scroll[data-more="start"] { mask-image: linear-gradient(to left, var(--mask-keep) calc(100% - 32px), var(--mask-fade)); }
-.scroll[data-more="both"] { mask-image: linear-gradient(to right, var(--mask-fade), var(--mask-keep) 32px, var(--mask-keep) calc(100% - 32px), var(--mask-fade)); }
+.scroll {
+  overflow-x: auto;
+  margin: -6px -16px;
+  padding: 6px 16px;
+  scroll-padding-inline: 32px;
+  scrollbar-width: none;
+}
+.scroll::-webkit-scrollbar {
+  display: none;
+}
+.scroll .seg {
+  flex-wrap: nowrap;
+  width: max-content;
+}
+.scroll[data-more="end"] {
+  mask-image: linear-gradient(to right, var(--mask-keep) calc(100% - 32px), var(--mask-fade));
+}
+.scroll[data-more="start"] {
+  mask-image: linear-gradient(to left, var(--mask-keep) calc(100% - 32px), var(--mask-fade));
+}
+.scroll[data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    var(--mask-fade),
+    var(--mask-keep) 32px,
+    var(--mask-keep) calc(100% - 32px),
+    var(--mask-fade)
+  );
+}

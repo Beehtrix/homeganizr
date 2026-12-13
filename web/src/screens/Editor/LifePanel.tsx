@@ -61,7 +61,12 @@ export function LifePanel({ taskId, title, paused, repeats, from, onDeleting }: 
       await (next ? life.pause() : life.resume());
     } catch (error) {
       // The server's own words for what it refused (a task that has ended, the household's limit); ours for anything else.
-      if (mounted.current) setNote(error instanceof ServerMessage && refusalOf(error) !== "failed" ? error.message : t("screens.editor.noteFailed"));
+      if (mounted.current)
+        setNote(
+          error instanceof ServerMessage && refusalOf(error) !== "failed"
+            ? error.message
+            : t("screens.editor.noteFailed"),
+        );
     } finally {
       switching.current = false;
       if (mounted.current) setWanted(null);
@@ -140,9 +145,17 @@ export function LifePanel({ taskId, title, paused, repeats, from, onDeleting }: 
       >
         <p>
           {repeats && !paused ? (
-            <Trans i18nKey="screens.editor.deleteText" values={{ name: title }} components={{ b: <b className={styles.strong} /> }} />
+            <Trans
+              i18nKey="screens.editor.deleteText"
+              values={{ name: title }}
+              components={{ b: <b className={styles.strong} /> }}
+            />
           ) : (
-            <Trans i18nKey="screens.editor.deleteTextOneOff" values={{ name: title }} components={{ b: <b className={styles.strong} /> }} />
+            <Trans
+              i18nKey="screens.editor.deleteTextOneOff"
+              values={{ name: title }}
+              components={{ b: <b className={styles.strong} /> }}
+            />
           )}
         </p>
         <div role="status" aria-live="polite">

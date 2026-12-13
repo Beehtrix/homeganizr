@@ -38,7 +38,8 @@ function leaveMs() {
   const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-leave"));
   return value > 0 ? value : 260;
 }
-const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () =>
+  typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`);
 
@@ -118,7 +119,9 @@ export function useUndoWindow<E extends WindowEntry, G extends string>(
     const pending = Object.entries(rows);
     const names = new Set<string>([...groups, ...Object.keys(lists ?? {}), ...pending.map(([, row]) => row.group)]);
     for (const group of names as Set<G>) {
-      const list: Item<E>[] = (lists?.[group] ?? []).filter((entry) => !(keyOf(entry) in rows)).map((entry) => ({ entry }));
+      const list: Item<E>[] = (lists?.[group] ?? [])
+        .filter((entry) => !(keyOf(entry) in rows))
+        .map((entry) => ({ entry }));
       const mine = pending
         .filter(([, row]) => row.group === group)
         .map(([id, row]) => ({ id, item: { entry: row.entry, pending: row }, order: row.order }));
@@ -159,7 +162,6 @@ export function useUndoWindow<E extends WindowEntry, G extends string>(
     forgetAll();
   }, [epoch, forgetAll]);
 
-
   const drop = useCallback(
     (id: string) => {
       const track = tracks.current.get(id);
@@ -181,7 +183,10 @@ export function useUndoWindow<E extends WindowEntry, G extends string>(
     const refusal = refusalOf(error);
     if (refusal === "cannot_undo") return { kind: "tooLate" };
     // A limit, or a server that is busy for a moment: its own translated words.
-    if ((refusal === "too_many_requests" || refusal === "too_many_tasks" || refusal === "unavailable") && error instanceof ServerMessage) {
+    if (
+      (refusal === "too_many_requests" || refusal === "too_many_tasks" || refusal === "unavailable") &&
+      error instanceof ServerMessage
+    ) {
       return { kind: "message", text: error.message };
     }
     if (refusal === "occurrence_not_open" || refusal === "occurrence_not_found") return null; // what is true is shown, and Now is read again

@@ -4,7 +4,11 @@ import { act } from "react";
 import { i18n, refetchOnLanguageChange, setLanguage } from "../../i18n";
 import { SchedulePlain, SchedulePlainWaiting, type Schedule } from "./SchedulePlain";
 
-const schedule: Schedule = { kind: "calendar", from: "2026-12-05", rule: { pattern: "weekdays", every: 1, weekdays: ["monday", "thursday"] } };
+const schedule: Schedule = {
+  kind: "calendar",
+  from: "2026-12-05",
+  rule: { pattern: "weekdays", every: 1, weekdays: ["monday", "thursday"] },
+};
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -32,7 +36,11 @@ const sentRequest = (call: number) => fetchSpy.mock.calls[call][0] as Request;
 
 test("shows the sentence, the note and the next dates, formatted", async () => {
   fetchSpy.mockResolvedValue(
-    json(200, { sentence: "Monday and Thursday, every week.", note: "Fixed to the calendar.", nextDates: ["2026-12-07", "2026-12-10"] }),
+    json(200, {
+      sentence: "Monday and Thursday, every week.",
+      note: "Fixed to the calendar.",
+      nextDates: ["2026-12-07", "2026-12-10"],
+    }),
   );
   show();
   expect(screen.getByText("Working out the schedule…")).toBeInTheDocument();
@@ -55,7 +63,9 @@ test("leaves out the note and the dates when there are none", async () => {
 });
 
 test("shows the server's message when it refuses the schedule", async () => {
-  fetchSpy.mockResolvedValue(json(422, { code: "invalid_schedule", message: "The end date is before the start date." }));
+  fetchSpy.mockResolvedValue(
+    json(422, { code: "invalid_schedule", message: "The end date is before the start date." }),
+  );
   show();
   expect(await screen.findByText("The end date is before the start date.")).toBeInTheDocument();
 });
@@ -70,7 +80,10 @@ test("shows a plain sentence of ours when the server cannot be reached", async (
 test("asks again in the new language when the language changes", async () => {
   fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
     const french = (input as Request).headers.get("Accept-Language") === "fr";
-    return json(200, { sentence: french ? "Lundi et jeudi, chaque semaine." : "Monday and Thursday, every week.", nextDates: ["2026-12-07"] });
+    return json(200, {
+      sentence: french ? "Lundi et jeudi, chaque semaine." : "Monday and Thursday, every week.",
+      nextDates: ["2026-12-07"],
+    });
   });
   show();
   expect(await screen.findByText("Monday and Thursday, every week.")).toBeInTheDocument();
@@ -82,7 +95,8 @@ test("asks again in the new language when the language changes", async () => {
   await waitFor(() => expect(screen.getByText("Lundi et jeudi, chaque semaine.")).toBeInTheDocument());
   expect(screen.getByText("lundi 7 décembre 2026")).toBeInTheDocument();
   const languages = Array.from({ length: fetchSpy.mock.calls.length }, (_, index) =>
-    sentRequest(index).headers.get("Accept-Language"));
+    sentRequest(index).headers.get("Accept-Language"),
+  );
   expect(languages[0]).toBe("en");
   expect(languages.slice(1)).toContain("fr");
   expect(languages.slice(1).every((language) => language === "fr")).toBe(true);
@@ -109,7 +123,8 @@ test("a failed refetch takes the previous sentence, note and dates off the scree
 test("the language is part of the question: no old-language text stays, even when nothing ever goes stale", async () => {
   let resolveFrench: (r: Response) => void = () => {};
   fetchSpy.mockImplementation((input: RequestInfo | URL) => {
-    if ((input as Request).headers.get("Accept-Language") === "fr") return new Promise<Response>((resolve) => (resolveFrench = resolve));
+    if ((input as Request).headers.get("Accept-Language") === "fr")
+      return new Promise<Response>((resolve) => (resolveFrench = resolve));
     return Promise.resolve(json(200, { sentence: "Every week.", nextDates: [] }));
   });
   // No refetchOnLanguageChange here, and nothing is ever stale: only the key can ask again.
@@ -137,7 +152,9 @@ describe("a schedule that repeats after completion", () => {
     fetchSpy.mockResolvedValue(json(200, { sentence: "Every month after it is done.", nextDates: dates(3) }));
     show(new QueryClient(), repeating);
     expect(await screen.findByText("Every month after it is done.")).toBeInTheDocument();
-    expect(screen.getByText("If each one is done on its day. Done early or late, the rest move with it.")).toBeInTheDocument();
+    expect(
+      screen.getByText("If each one is done on its day. Done early or late, the rest move with it."),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Then it ends.")).not.toBeInTheDocument();
   });
 

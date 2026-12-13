@@ -28,7 +28,17 @@ export type TimeZonePickerProps = Omit<SelectProps, "children" | "block" | "id" 
 };
 
 /** The time zone picker: a label over a select of full zone names. The create-household screen and House share it. */
-export function TimeZonePicker({ id, pickerId, label, value, onChange, zones, alternate, children, ...select }: TimeZonePickerProps) {
+export function TimeZonePicker({
+  id,
+  pickerId,
+  label,
+  value,
+  onChange,
+  zones,
+  alternate,
+  children,
+  ...select
+}: TimeZonePickerProps) {
   return (
     <div id={pickerId} className={styles.picker}>
       <label className={styles.pickerLabel} htmlFor={id}>

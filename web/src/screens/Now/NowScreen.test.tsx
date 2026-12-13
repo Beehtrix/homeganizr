@@ -47,13 +47,25 @@ const gutters = entry(3, "Clean the gutters", { date: "2026-11-29", room: garage
 const boiler = entry(4, "Book the boiler service", { date: "2026-12-11", assignee: alex });
 const plants = entry(5, "Water the plants");
 
-const sample: Now = { today: "2026-12-02", due_today: [wiring], still_open: [filter, gutters], any_time: [boiler, plants] };
+const sample: Now = {
+  today: "2026-12-02",
+  due_today: [wiring],
+  still_open: [filter, gutters],
+  any_time: [boiler, plants],
+};
 
 type Handlers = NonNullable<Parameters<typeof mockSession>[1]>;
 type State = { now: Now };
-async function open(now: Now = sample, extra: Handlers | ((state: State) => Handlers) = {}, path: string | { pathname: string; state: unknown } = "/now") {
+async function open(
+  now: Now = sample,
+  extra: Handlers | ((state: State) => Handlers) = {},
+  path: string | { pathname: string; state: unknown } = "/now",
+) {
   const state: State = { now: structuredClone(now) };
-  server = mockSession(sam, { "GET /api/v1/now": () => json(200, state.now), ...(typeof extra === "function" ? extra(state) : extra) });
+  server = mockSession(sam, {
+    "GET /api/v1/now": () => json(200, state.now),
+    ...(typeof extra === "function" ? extra(state) : extra),
+  });
   const view = renderApp(path);
   await screen.findByRole("heading", { level: 1, name: "Now" });
   await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
@@ -63,7 +75,10 @@ const row = (title: string) => screen.getByRole("link", { name: title }).closest
 const check = (title: string) => screen.getByRole("checkbox", { name: `Done: ${title}` });
 const discard = (title: string) => screen.getByRole("button", { name: `Discard: ${title}` });
 const section = (name: string) => screen.getByRole("region", { name });
-const titles = (name: string) => within(section(name)).getAllByRole("link").map((link) => link.textContent);
+const titles = (name: string) =>
+  within(section(name))
+    .getAllByRole("link")
+    .map((link) => link.textContent);
 
 test("it shows the household's day, the three sections, and the server's order", async () => {
   await open();
@@ -72,7 +87,11 @@ test("it shows the household's day, the three sections, and the server's order",
   expect(titles("Today")).toEqual(["Take the recycling out"]);
   expect(titles("Still open")).toEqual(["Change the AC filter", "Clean the gutters"]);
   expect(titles("Any time")).toEqual(["Book the boiler service", "Water the plants"]);
-  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Today", "Still open", "Any time"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+    "Today",
+    "Still open",
+    "Any time",
+  ]);
 });
 
 test("the eyebrow is the household's day from the answer, not the device's", async () => {
@@ -82,7 +101,11 @@ test("the eyebrow is the household's day from the answer, not the device's", asy
 
 test.each([
   { scenario: "at the device boundary", start: "2026-12-02T22:59:00Z", untilBoundaryRead: 61_000 },
-  { scenario: "on a headerless startup after the device boundary", start: "2026-12-02T23:01:00Z", untilBoundaryRead: 0 },
+  {
+    scenario: "on a headerless startup after the device boundary",
+    start: "2026-12-02T23:01:00Z",
+    untilBoundaryRead: 0,
+  },
 ])("a stale snapshot $scenario gets four follow-ups, then waits", async ({ start, untilBoundaryRead }) => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(start) });
   const { state } = await open(emptyNow("2026-12-02"));
@@ -122,7 +145,10 @@ test("a row has its check, its title linking to the task, its chips and a Discar
   await screen.findByRole("link", { name: "Take the recycling out" });
   const first = row("Take the recycling out");
   expect(within(first).getByRole("checkbox", { name: "Done: Take the recycling out" })).not.toBeChecked();
-  expect(within(first).getByRole("link", { name: "Take the recycling out" })).toHaveAttribute("href", `/tasks/${wiring.task_id}`);
+  expect(within(first).getByRole("link", { name: "Take the recycling out" })).toHaveAttribute(
+    "href",
+    `/tasks/${wiring.task_id}`,
+  );
   expect(within(first).getByText("Sam")).toBeVisible();
   expect(within(first).getByText("Kitchen")).toBeVisible();
   expect(within(first).getByRole("button", { name: "Discard: Take the recycling out" })).toBeVisible();
@@ -139,7 +165,11 @@ test("Today always shows, with a plain line when it holds nothing; the other two
 });
 
 test("a date in another year than the household's says its year", async () => {
-  await open({ ...emptyNow("2026-12-02"), still_open: [entry(8, "Old one", { date: "2025-12-30" })], any_time: [entry(9, "Next one", { date: "2027-01-01" })] });
+  await open({
+    ...emptyNow("2026-12-02"),
+    still_open: [entry(8, "Old one", { date: "2025-12-30" })],
+    any_time: [entry(9, "Next one", { date: "2027-01-01" })],
+  });
   await screen.findByRole("link", { name: "Next one" });
   expect(within(row("Next one")).getByText("By Fri 1 Jan 2027 · one-off")).toBeVisible();
   expect(within(row("Old one")).getByText("Since Tue 30 Dec 2025 · one-off")).toBeVisible();
@@ -337,7 +367,9 @@ describe("completing, discarding and undoing", () => {
   });
 
   test("a refusal of 404 is the same: Now is read again", async () => {
-    await open(sample, { [`POST /api/v1/occurrences/${filter.occurrence_id}/discard`]: () => refusal(404, "occurrence_not_found") });
+    await open(sample, {
+      [`POST /api/v1/occurrences/${filter.occurrence_id}/discard`]: () => refusal(404, "occurrence_not_found"),
+    });
     await screen.findByRole("link", { name: "Change the AC filter" });
     const reads = count("GET /api/v1/now");
     act(() => discard("Change the AC filter").click());
@@ -348,7 +380,10 @@ describe("completing, discarding and undoing", () => {
   });
 
   test("a request limit shows the server's own words as a plain note, and the row is read again", async () => {
-    await open(sample, { [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () => refusal(429, "too_many_requests", "Slow down for a moment.") });
+    await open(sample, {
+      [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () =>
+        refusal(429, "too_many_requests", "Slow down for a moment."),
+    });
     await screen.findByRole("link", { name: "Take the recycling out" });
     act(() => check("Take the recycling out").click());
     expect(await screen.findByText("Slow down for a moment.")).toBeVisible();
@@ -393,7 +428,12 @@ describe("completing, discarding and undoing", () => {
   });
 
   test("with reduced motion the countdown bar is hidden by the stylesheet and the row still leaves after 6 seconds, at once", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
     await open(sample, (s) => ({ [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: handled(s, wiring) }));
     await screen.findByRole("link", { name: "Take the recycling out" });
     act(() => check("Take the recycling out").click());
@@ -410,7 +450,9 @@ describe("completing, discarding and undoing", () => {
     await screen.findByRole("link", { name: "Change the AC filter" });
     act(() => discard("Change the AC filter").click());
     const announcer = () => document.querySelector("[role=status].sr-only")!;
-    await waitFor(() => expect(announcer()).toHaveTextContent("Change the AC filter discarded. Undo is available for a few seconds."));
+    await waitFor(() =>
+      expect(announcer()).toHaveTextContent("Change the AC filter discarded. Undo is available for a few seconds."),
+    );
     await advance(6500);
     await waitFor(() => expect(screen.queryByRole("link", { name: "Change the AC filter" })).toBeNull());
     expect(announcer()).toHaveTextContent("");
@@ -720,7 +762,8 @@ describe("completing, discarding and undoing", () => {
       const { client } = await open(sample, (s) => ({
         "GET /api/v1/me": () => json(200, who.me),
         "GET /api/v1/now": () => json(200, who.me === sam ? s.now : theirs),
-        [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () => refusal(429, "too_many_requests", "Slow down, Take the recycling out."),
+        [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () =>
+          refusal(429, "too_many_requests", "Slow down, Take the recycling out."),
         [`POST /api/v1/occurrences/${filter.occurrence_id}/discard`]: handled(s, filter),
       }));
       await screen.findByRole("link", { name: "Change the AC filter" });
@@ -741,7 +784,8 @@ describe("completing, discarding and undoing", () => {
       const { client } = await open(sample, (s) => ({
         "GET /api/v1/me": () => json(200, who.me),
         "GET /api/v1/now": () => json(200, who.me === sam ? s.now : theirs),
-        [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () => refusal(429, "too_many_requests", "Slow down for a moment."),
+        [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: () =>
+          refusal(429, "too_many_requests", "Slow down for a moment."),
       }));
       await screen.findByRole("link", { name: "Take the recycling out" });
       act(() => check("Take the recycling out").click());
@@ -780,7 +824,10 @@ describe("completing, discarding and undoing", () => {
 });
 
 test("keyboard: the check, the title and Discard are reached by Tab and the check works with Space", async () => {
-  const { user } = await open({ ...emptyNow(), due_today: [wiring] }, { [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: noContent });
+  const { user } = await open(
+    { ...emptyNow(), due_today: [wiring] },
+    { [`POST /api/v1/occurrences/${wiring.occurrence_id}/complete`]: noContent },
+  );
   await screen.findByRole("link", { name: "Take the recycling out" });
   const box = check("Take the recycling out");
   box.focus();
@@ -792,7 +839,10 @@ test("the editor is told where it was opened from", async () => {
   await open();
   await screen.findByRole("link", { name: "Take the recycling out" });
   // the title is a link into the editor of that task, and its router state names Now
-  expect(screen.getByRole("link", { name: "Take the recycling out" })).toHaveAttribute("href", `/tasks/${wiring.task_id}`);
+  expect(screen.getByRole("link", { name: "Take the recycling out" })).toHaveAttribute(
+    "href",
+    `/tasks/${wiring.task_id}`,
+  );
 });
 
 test("a saved task on a later day is told once, plainly, and not again after a reload of the location", async () => {
@@ -814,7 +864,9 @@ test("the next action takes the saved line away", async () => {
 test("a failed read says so, with a way to try again", async () => {
   const state: State = { now: sample };
   let fail = true;
-  server = mockSession(sam, { "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : json(200, state.now)) });
+  server = mockSession(sam, {
+    "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : json(200, state.now)),
+  });
   renderApp("/now");
   expect(await screen.findByText("Nothing.")).toBeVisible(); // the server's own words for a read it refused
   fail = false;
@@ -852,13 +904,17 @@ describe("a read the server refuses while the list is being brought up to date",
     expect(screen.getByRole("link", { name: "Take the recycling out" })).toBeVisible();
     refuse = false;
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText("The list is being brought up to date. Try again in a moment.")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("The list is being brought up to date. Try again in a moment.")).toBeNull(),
+    );
     expect(screen.getByRole("link", { name: "Take the recycling out" })).toBeVisible();
   });
 
-    test("a refused refresh with rows shown and no server words says ours, with Try again", async () => {
+  test("a refused refresh with rows shown and no server words says ours, with Try again", async () => {
     let refuse = false;
-    server = mockSession(sam, { "GET /api/v1/now": () => (refuse ? new Response("<html>Bad gateway</html>", { status: 502 }) : json(200, sample)) });
+    server = mockSession(sam, {
+      "GET /api/v1/now": () => (refuse ? new Response("<html>Bad gateway</html>", { status: 502 }) : json(200, sample)),
+    });
     renderApp("/now");
     await screen.findByRole("link", { name: "Take the recycling out" });
     const socket = await waitFor(() => {
@@ -897,7 +953,7 @@ describe("a read the server refuses while the list is being brought up to date",
     expect(await screen.findByText("La liste est en cours de mise à jour.")).toBeVisible();
   });
 
-test("Try again presses twice, one read", async () => {
+  test("Try again presses twice, one read", async () => {
     let refuse = true;
     const answer = held(() => json(200, sample));
     server = mockSession(sam, { "GET /api/v1/now": () => (refuse ? busy() : answer.handler()) });
@@ -922,7 +978,9 @@ test("a read that failed without the server's words says ours", async () => {
 test("Try again: two presses send one read", async () => {
   let fail = true;
   const answer = held(() => json(200, sample));
-  server = mockSession(sam, { "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : answer.handler()) });
+  server = mockSession(sam, {
+    "GET /api/v1/now": () => (fail ? json(404, { code: "not_found", message: "Nothing." }) : answer.handler()),
+  });
   const { client } = renderApp("/now");
   expect(await screen.findByText("Nothing.")).toBeVisible(); // the server's own words for a read it refused
   fail = false;
@@ -950,8 +1008,13 @@ test("a live signal reads Now again, and a room signal does too", async () => {
 });
 
 describe("tasks that repeat after completion", () => {
-  const every = (n: number, title: string, count: number, unit: "days" | "weeks" | "months" | "years", over: Partial<Parameters<typeof entry>[2]> = {}) =>
-    entry(n, title, { schedule: { kind: "afterCompletion", every: count, unit, firstDue: "2026-11-01" }, ...over });
+  const every = (
+    n: number,
+    title: string,
+    count: number,
+    unit: "days" | "weeks" | "months" | "years",
+    over: Partial<Parameters<typeof entry>[2]> = {},
+  ) => entry(n, title, { schedule: { kind: "afterCompletion", every: count, unit, firstDue: "2026-11-01" }, ...over });
   const monthly = every(10, "Change the AC filter monthly", 1, "months", { date: "2026-12-02" });
   const biweekly = every(11, "Vacuum the stairs", 2, "weeks", { date: "2026-12-02" });
   const kettle = every(12, "Descale the kettle", 1, "months", { date: "2026-11-28" });
@@ -973,7 +1036,13 @@ describe("tasks that repeat after completion", () => {
   test("every unit is said in the singular for 1 and the plural for more, and a date of another year says its year", async () => {
     await open_({
       today: "2026-12-02",
-      due_today: [every(20, "A", 1, "days"), every(21, "B", 3, "days"), every(22, "C", 1, "weeks"), every(23, "D", 1, "years"), every(24, "E", 5, "years")],
+      due_today: [
+        every(20, "A", 1, "days"),
+        every(21, "B", 3, "days"),
+        every(22, "C", 1, "weeks"),
+        every(23, "D", 1, "years"),
+        every(24, "E", 5, "years"),
+      ],
       still_open: [every(25, "Old", 1, "years", { date: "2025-12-30" })],
       any_time: [],
     });
@@ -1018,10 +1087,13 @@ describe("tasks that repeat after completion", () => {
     });
 
     test("it says nothing more when nothing follows, and for a one-off task", async () => {
-      await open_({ ...now, any_time: [plants] }, {
-        [completePath(monthly)]: () => json(200, {}),
-        [completePath(plants)]: () => noContent(),
-      });
+      await open_(
+        { ...now, any_time: [plants] },
+        {
+          [completePath(monthly)]: () => json(200, {}),
+          [completePath(plants)]: () => noContent(),
+        },
+      );
       act(() => check("Change the AC filter monthly").click());
       act(() => check("Water the plants").click());
       await within(row("Change the AC filter monthly")).findByText("Done");
@@ -1032,9 +1104,16 @@ describe("tasks that repeat after completion", () => {
 
     test("the reader is told the next date once, without hearing the action again", async () => {
       const done = held(() => json(200, { next_date: "2026-12-30" }));
-      await open_(now, { [completePath(monthly)]: done.handler, [discardPath(biweekly)]: () => json(200, { next_date: "2027-01-04" }) });
+      await open_(now, {
+        [completePath(monthly)]: done.handler,
+        [discardPath(biweekly)]: () => json(200, { next_date: "2027-01-04" }),
+      });
       act(() => check("Change the AC filter monthly").click());
-      await waitFor(() => expect(announcer()).toHaveTextContent("Change the AC filter monthly marked done. Undo is available for a few seconds."));
+      await waitFor(() =>
+        expect(announcer()).toHaveTextContent(
+          "Change the AC filter monthly marked done. Undo is available for a few seconds.",
+        ),
+      );
       done.release();
       await waitFor(() => expect(announcer()).toHaveTextContent(/^Next one on Wed 30 Dec\.$/));
       expect(announcer()).not.toHaveTextContent(/marked done/);
@@ -1043,12 +1122,19 @@ describe("tasks that repeat after completion", () => {
     test("an answer that comes before the action was spoken is spoken with it, in one go", async () => {
       await open_(now, { [discardPath(biweekly)]: () => json(200, { next_date: "2027-01-04" }) });
       act(() => discard("Vacuum the stairs").click());
-      await waitFor(() => expect(announcer()).toHaveTextContent("Vacuum the stairs discarded. Undo is available for a few seconds. Next one on Mon 4 Jan 2027."));
+      await waitFor(() =>
+        expect(announcer()).toHaveTextContent(
+          "Vacuum the stairs discarded. Undo is available for a few seconds. Next one on Mon 4 Jan 2027.",
+        ),
+      );
     });
 
     test("an answer for one row never takes away what was just said about another", async () => {
       const done = held(() => json(200, { next_date: "2026-12-30" }));
-      await open_(now, { [completePath(monthly)]: done.handler, [discardPath(biweekly)]: () => json(200, { next_date: "2027-01-04" }) });
+      await open_(now, {
+        [completePath(monthly)]: done.handler,
+        [discardPath(biweekly)]: () => json(200, { next_date: "2027-01-04" }),
+      });
       act(() => check("Change the AC filter monthly").click());
       await waitFor(() => expect(announcer()).toHaveTextContent("marked done"));
       act(() => {
@@ -1077,7 +1163,10 @@ describe("tasks that repeat after completion", () => {
     });
 
     test("Undo pressed after the six seconds, before the fold is drawn, sends nothing", async () => {
-      await open_(now, { [completePath(monthly)]: () => json(200, { next_date: "2026-12-30" }), [undoPath(monthly)]: () => noContent() });
+      await open_(now, {
+        [completePath(monthly)]: () => json(200, { next_date: "2026-12-30" }),
+        [undoPath(monthly)]: () => noContent(),
+      });
       act(() => check("Change the AC filter monthly").click());
       const undo = await screen.findByRole("button", { name: "Undo done: Change the AC filter monthly" });
       await within(row("Change the AC filter monthly")).findByText("Next one on Wed 30 Dec.");
@@ -1108,7 +1197,11 @@ describe("tasks that repeat after completion", () => {
       await waitFor(() => expect(count(undoPath(monthly))).toBe(1));
       expect(screen.queryByText(/Next one/)).toBeNull();
       expect(within(row("Change the AC filter monthly")).getByText("Every month after it's done")).toBeVisible();
-      expect(within(row("Change the AC filter monthly")).getByRole("button", { name: "Discard: Change the AC filter monthly" })).toBeVisible();
+      expect(
+        within(row("Change the AC filter monthly")).getByRole("button", {
+          name: "Discard: Change the AC filter monthly",
+        }),
+      ).toBeVisible();
       expect(state.now.due_today).toHaveLength(2);
     });
 
@@ -1126,7 +1219,10 @@ describe("tasks that repeat after completion", () => {
     });
 
     test("an undo that is too late says so, as for any task", async () => {
-      await open_(now, { [completePath(monthly)]: () => json(200, { next_date: "2026-12-30" }), [undoPath(monthly)]: () => refusal(409, "cannot_undo", "Too late.") });
+      await open_(now, {
+        [completePath(monthly)]: () => json(200, { next_date: "2026-12-30" }),
+        [undoPath(monthly)]: () => refusal(409, "cannot_undo", "Too late."),
+      });
       act(() => check("Change the AC filter monthly").click());
       const kept = row("Change the AC filter monthly");
       await within(kept).findByText("Next one on Wed 30 Dec.");
@@ -1150,17 +1246,28 @@ describe("tasks that repeat after completion", () => {
   });
 
   describe.each([
-    ["fr", "La prochaine, le dim. 20 déc.", "terminée. Tu peux annuler pendant quelques secondes. La prochaine, le dim. 20 déc."],
-    ["es", "La siguiente, el dom 20 dic", "hecha. Puedes deshacerlo durante unos segundos. La siguiente, el dom 20 dic"],
+    [
+      "fr",
+      "La prochaine, le dim. 20 déc.",
+      "terminée. Tu peux annuler pendant quelques secondes. La prochaine, le dim. 20 déc.",
+    ],
+    [
+      "es",
+      "La siguiente, el dom 20 dic",
+      "hecha. Puedes deshacerlo durante unos segundos. La siguiente, el dom 20 dic",
+    ],
   ] as const)("the next date in %s", (language, line, announced) => {
     beforeEach(() => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
     });
     test("is one sentence ending as the date does, in the row and in what the reader is told", async () => {
-      server = mockSession({ ...sam, member: { ...sam.member, language } }, {
-        "GET /api/v1/now": () => json(200, { ...now, due_today: [monthly] }),
-        [completePath(monthly)]: () => json(200, { next_date: "2026-12-20" }),
-      });
+      server = mockSession(
+        { ...sam, member: { ...sam.member, language } },
+        {
+          "GET /api/v1/now": () => json(200, { ...now, due_today: [monthly] }),
+          [completePath(monthly)]: () => json(200, { next_date: "2026-12-20" }),
+        },
+      );
       renderApp("/now");
       await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
       await screen.findByRole("link", { name: monthly.title });
@@ -1191,7 +1298,12 @@ describe("tasks that repeat on the calendar", () => {
   type Rule = Extract<NowEntry["schedule"], { kind: "calendar" }>["rule"];
   const onCalendar = (n: number, title: string, rule: Rule, over: Partial<NowEntry> = {}) =>
     entry(n, title, { schedule: { kind: "calendar", from: "2026-03-01", rule }, date: "2026-12-02", ...over });
-  const bulk = onCalendar(30, "Bulk trash", { pattern: "nthWeekday", every: 3, ordinal: "first", weekday: "wednesday" });
+  const bulk = onCalendar(30, "Bulk trash", {
+    pattern: "nthWeekday",
+    every: 3,
+    ordinal: "first",
+    weekday: "wednesday",
+  });
   const bills = onCalendar(31, "Pay the water bill", { pattern: "dayOfMonth", every: 6, day: 2 });
   const gym = onCalendar(32, "Gym bag", { pattern: "weekdays", every: 1, weekdays: ["thursday", "monday"] });
   const vacuum = onCalendar(33, "Vacuum the stairs", { pattern: "interval", every: 2, unit: "weeks" });
@@ -1226,7 +1338,9 @@ describe("tasks that repeat on the calendar", () => {
       ["Pay the water bill", "The 2nd, every 6\u00a0months"],
       ["Vacuum the stairs", "Every 2\u00a0weeks"],
     ] as const) {
-      expect(within(row(title)).getByText((_content, element) => element?.tagName === "P" && element.textContent === line)).toBeVisible();
+      expect(
+        within(row(title)).getByText((_content, element) => element?.tagName === "P" && element.textContent === line),
+      ).toBeVisible();
     }
   });
 
@@ -1244,7 +1358,10 @@ describe("tasks that repeat on the calendar", () => {
       still_open: [],
       any_time: [],
     });
-    const meta = (title: string) => within(row(title)).getByText(/every|Every/).textContent!.replace(/\u00a0/g, " ");
+    const meta = (title: string) =>
+      within(row(title))
+        .getByText(/every|Every/)
+        .textContent!.replace(/\u00a0/g, " ");
     expect(["A", "B", "C", "D", "E", "F"].map(meta)).toEqual([
       "The 1st, every month",
       "The 23rd, every month",
@@ -1256,11 +1373,26 @@ describe("tasks that repeat on the calendar", () => {
   });
 
   describe.each([
-    ["fr", "Le premier mercredi, tous les 3 mois", "Le 2, tous les 6 mois", "Lundi et jeudi, chaque semaine", "Depuis le sam. 28 nov. · chaque jour"],
-    ["es", "El primer miércoles, cada 3 meses", "El día 2, cada 6 meses", "Lunes y jueves, cada semana", "Desde el sáb 28 nov · cada día"],
+    [
+      "fr",
+      "Le premier mercredi, tous les 3 mois",
+      "Le 2, tous les 6 mois",
+      "Lundi et jeudi, chaque semaine",
+      "Depuis le sam. 28 nov. · chaque jour",
+    ],
+    [
+      "es",
+      "El primer miércoles, cada 3 meses",
+      "El día 2, cada 6 meses",
+      "Lunes y jueves, cada semana",
+      "Desde el sáb 28 nov · cada día",
+    ],
   ] as const)("in %s", (language, bulkLine, billsLine, gymLine, sinceLine) => {
     test("the line is a whole sentence of the language, and a task still open says since when", async () => {
-      server = mockSession({ ...sam, member: { ...sam.member, language } }, { "GET /api/v1/now": () => json(200, now) });
+      server = mockSession(
+        { ...sam, member: { ...sam.member, language } },
+        { "GET /api/v1/now": () => json(200, now) },
+      );
       renderApp("/now");
       await screen.findByRole("link", { name: "Bulk trash" });
       expect(within(row("Bulk trash")).getByText(bulkLine)).toBeVisible();

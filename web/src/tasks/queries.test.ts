@@ -1,6 +1,17 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { entry, emptyNow, id, kitchen, projection, upcoming, upcomingEntry } from "../test/tasks";
-import { applyTasksChanged, intentsOf, joinUpcoming, laidIn, nowQuery, occurrenceWrites, refusalOf, taskKeys, withIntents, type Now } from "./queries";
+import {
+  applyTasksChanged,
+  intentsOf,
+  joinUpcoming,
+  laidIn,
+  nowQuery,
+  occurrenceWrites,
+  refusalOf,
+  taskKeys,
+  withIntents,
+  type Now,
+} from "./queries";
 import { json, mockServer } from "../test/server";
 import { ServerMessage } from "../api/serverMessage";
 
@@ -23,7 +34,11 @@ test("the keys say what they are: a member's, and not tied to a language", () =>
 
 const ids = (list: { occurrence_id: string }[]) => list.map((item) => item.occurrence_id);
 const laid = (list: string[], extra: [string, string[]][]) =>
-  laidIn(list, (x) => x, extra.map(([id, order]) => ({ id, item: id, order })));
+  laidIn(
+    list,
+    (x) => x,
+    extra.map(([id, order]) => ({ id, item: id, order })),
+  );
 
 test("a row laid back goes after the nearest row that came before it, else before the nearest that came after", () => {
   expect(laid(["a", "c"], [["b", ["a", "b", "c"]]])).toEqual(["a", "b", "c"]);
@@ -36,8 +51,24 @@ test("a row laid back goes after the nearest row that came before it, else befor
 
 test("two rows laid back keep their order, whichever is laid first", () => {
   // A was discarded, then B (A still shown in its window): both orders were recorded with both rows.
-  expect(laid(["c"], [["a", ["a", "b", "c"]], ["b", ["a", "b", "c"]]])).toEqual(["a", "b", "c"]);
-  expect(laid(["c"], [["b", ["a", "b", "c"]], ["a", ["a", "b", "c"]]])).toEqual(["a", "b", "c"]);
+  expect(
+    laid(
+      ["c"],
+      [
+        ["a", ["a", "b", "c"]],
+        ["b", ["a", "b", "c"]],
+      ],
+    ),
+  ).toEqual(["a", "b", "c"]);
+  expect(
+    laid(
+      ["c"],
+      [
+        ["b", ["a", "b", "c"]],
+        ["a", ["a", "b", "c"]],
+      ],
+    ),
+  ).toEqual(["a", "b", "c"]);
 });
 
 test("a row already in the list is not doubled: it moves to where it was shown", () => {
@@ -51,14 +82,36 @@ test("with no intent, Now is the snapshot itself", () => {
 
 test("an intent counts while a write is on its way, and over a snapshot read before the last write settled", () => {
   const snapshot = now();
-  const intent = { entry: one, surface: "now" as const, group: "due_today", order: [one.occurrence_id], want: "gone" as const, after: null, answered: false };
+  const intent = {
+    entry: one,
+    surface: "now" as const,
+    group: "due_today",
+    order: [one.occurrence_id],
+    want: "gone" as const,
+    after: null,
+    answered: false,
+  };
   expect(ids(withIntents(snapshot, new Map([[one.occurrence_id, { ...intent, inFlight: 1 }]])).due_today)).toEqual([]);
   // settled when 3 reads had started: a snapshot with no number (set by hand) is older, and the intent counts
-  expect(ids(withIntents(snapshot, new Map([[one.occurrence_id, { ...intent, inFlight: 0, after: 3 }]])).due_today)).toEqual([]);
+  expect(
+    ids(withIntents(snapshot, new Map([[one.occurrence_id, { ...intent, inFlight: 0, after: 3 }]])).due_today),
+  ).toEqual([]);
   // an intent to bring an entry back lays it in its place when the snapshot lacks it
   const without: Now = { ...snapshot, still_open: [], any_time: [three] };
-  const back = { entry: two, surface: "now" as const, group: "any_time", order: [two.occurrence_id, three.occurrence_id], want: "open" as const, inFlight: 1, after: null, answered: true };
-  expect(ids(withIntents(without, new Map([[two.occurrence_id, back]])).any_time)).toEqual([two.occurrence_id, three.occurrence_id]);
+  const back = {
+    entry: two,
+    surface: "now" as const,
+    group: "any_time",
+    order: [two.occurrence_id, three.occurrence_id],
+    want: "open" as const,
+    inFlight: 1,
+    after: null,
+    answered: true,
+  };
+  expect(ids(withIntents(without, new Map([[two.occurrence_id, back]])).any_time)).toEqual([
+    two.occurrence_id,
+    three.occurrence_id,
+  ]);
 });
 
 test("a signal that tasks changed marks Now and every task entry out of date", async () => {
@@ -120,16 +173,32 @@ test("an intent is forgotten once a read that started after its last write has l
 
 test("Upcoming's entries are joined to their tasks in the browser, in the server's order, each snapshot once", () => {
   const wire = upcoming([
-    { date: "2026-12-03", entries: [upcomingEntry(1, "One", { time_of_day: "08:00", room: kitchen }), projection(2, "Two")] },
+    {
+      date: "2026-12-03",
+      entries: [upcomingEntry(1, "One", { time_of_day: "08:00", room: kitchen }), projection(2, "Two")],
+    },
     { date: "2026-12-10", entries: [projection(1, "One", { time_of_day: "08:00", room: kitchen })] },
   ]);
   expect(wire.tasks).toHaveLength(2); // each task once
   const view = joinUpcoming(wire);
-  expect(view.days.map((day) => [day.date, day.entries.map((one) => [one.title, one.actionable, one.time_of_day ?? null, one.room?.name ?? null])])).toEqual([
-    ["2026-12-03", [["One", true, "08:00", "Kitchen"], ["Two", false, null, null]]],
+  expect(
+    view.days.map((day) => [
+      day.date,
+      day.entries.map((one) => [one.title, one.actionable, one.time_of_day ?? null, one.room?.name ?? null]),
+    ]),
+  ).toEqual([
+    [
+      "2026-12-03",
+      [
+        ["One", true, "08:00", "Kitchen"],
+        ["Two", false, null, null],
+      ],
+    ],
     ["2026-12-10", [["One", false, "08:00", "Kitchen"]]],
   ]);
   expect(joinUpcoming(wire)).toBe(view);
   // an entry whose task is missing cannot be drawn, and a date left with nothing is not listed
-  expect(joinUpcoming({ ...wire, tasks: wire.tasks.filter((task) => task.title === "Two") }).days.map((day) => day.date)).toEqual(["2026-12-03"]);
+  expect(
+    joinUpcoming({ ...wire, tasks: wire.tasks.filter((task) => task.title === "Two") }).days.map((day) => day.date),
+  ).toEqual(["2026-12-03"]);
 });

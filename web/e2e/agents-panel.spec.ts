@@ -1,6 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Locator } from "@playwright/test";
-import { addMemberWindow, agentsPanel, callTool, expireToken, holdRequests, makeToken, press, rpc, scrubTokens, toolNames } from "./agents";
+import {
+  addMemberWindow,
+  agentsPanel,
+  callTool,
+  expireToken,
+  holdRequests,
+  makeToken,
+  press,
+  rpc,
+  scrubTokens,
+  toolNames,
+} from "./agents";
 import { createMember, expect, open, test, words } from "./support";
 import { calmTimeZone } from "./tasks";
 import { computer, observeLive, phone, settled, writes } from "./tasks";
@@ -21,7 +32,11 @@ for (const viewport of [phone, computer]) {
   test.describe(`agent access on House at ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test("the owner switches agent access and single tools; another member's open House follows live and only reads", async ({ page, context, browser }) => {
+    test("the owner switches agent access and single tools; another member's open House follows live and only reads", async ({
+      page,
+      context,
+      browser,
+    }) => {
       await createMember(context.request, { name: "Olive" });
       const ben = await addMemberWindow(context, browser, viewport);
       try {
@@ -58,7 +73,9 @@ for (const viewport of [phone, computer]) {
         await expect(mine.tool("delete_task")).toBeChecked();
         await press(mine.tool("delete_task"));
         await expect(mine.tool("delete_task")).not.toBeChecked();
-        await expect(his.limits).toContainText(words("en", "agents.limits.someOff").replace("{{tools}}", words("en", "agents.tools.delete_task")));
+        await expect(his.limits).toContainText(
+          words("en", "agents.limits.someOff").replace("{{tools}}", words("en", "agents.tools.delete_task")),
+        );
         await his.seeLimits.click();
         const row = his.limits.locator("li").filter({ hasText: words("en", "agents.tools.delete_task") });
         await expect(row.first()).toContainText(words("en", "agents.limits.offTag"));
@@ -88,7 +105,12 @@ for (const viewport of [phone, computer]) {
       }
     });
 
-    test("a member makes a token, sees it once, lists it, revokes it; nobody else sees it", async ({ page, context, browser, request }) => {
+    test("a member makes a token, sees it once, lists it, revokes it; nobody else sees it", async ({
+      page,
+      context,
+      browser,
+      request,
+    }) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       await createMember(context.request, { name: "Olive" });
       const ben = await addMemberWindow(context, browser, viewport);
@@ -107,7 +129,9 @@ for (const viewport of [phone, computer]) {
         await expect(bens.access("read")).toBeChecked();
         await expect(bens.days("days90")).toBeChecked();
         await bens.createKey.click();
-        await expect(bens.root.getByRole("status").filter({ hasText: words("en", "agents.form.noteNeedsName") })).toBeVisible();
+        await expect(
+          bens.root.getByRole("status").filter({ hasText: words("en", "agents.form.noteNeedsName") }),
+        ).toBeVisible();
         await expect(bens.nameField).toBeFocused();
 
         // Read-only: the tools that change something cannot be chosen.
@@ -131,7 +155,10 @@ for (const viewport of [phone, computer]) {
         await bens.copyKey.click();
         await expect(bens.root.getByText(words("en", "agents.once.copied"), { exact: true })).toBeVisible();
         // compared as a yes or no: a failed comparison must not print the token
-        expect((await ben.page.evaluate(() => navigator.clipboard.readText())) === secret, "Copy puts the token on the clipboard").toBe(true);
+        expect(
+          (await ben.page.evaluate(() => navigator.clipboard.readText())) === secret,
+          "Copy puts the token on the clipboard",
+        ).toBe(true);
         // The other window of the same member lists it, but is never given the secret.
         const there = agentsPanel(other);
         await expect(there.row("Kitchen assistant")).toBeVisible();
@@ -144,7 +171,9 @@ for (const viewport of [phone, computer]) {
         await expect(bens.nameField).toBeFocused();
         await ben.page.reload();
         await expect(bens.row("Kitchen assistant")).toBeVisible();
-        const values = await ben.page.locator("input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+        const values = await ben.page
+          .locator("input")
+          .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
         expect(values.includes(secret), "the token is not on the screen any more").toBe(false);
 
         // The list row: name, access, tools, how long it is good for, and that it was not used yet... then used.
@@ -201,7 +230,8 @@ test.describe("agent tokens: the cap", () => {
   test("the eleventh active token is refused plainly, and a revoked one makes room", async ({ page, context }) => {
     test.setTimeout(150_000);
     await createMember(context.request, { name: "Olive" });
-    for (let index = 0; index < 10; index++) await makeToken(context.request, { name: `Agent ${"ABCDEFGHIJ"[index]}`, access: "read" });
+    for (let index = 0; index < 10; index++)
+      await makeToken(context.request, { name: `Agent ${"ABCDEFGHIJ"[index]}`, access: "read" });
     await sleep(13_000); // the write limit (10 a minute, a burst of 5) has been used up making them
     await open(page, "/house", "House");
     const panel = agentsPanel(page);
@@ -218,7 +248,10 @@ test.describe("agent tokens: the cap", () => {
 
     // revoke one: the eleventh is accepted
     await panel.root.getByRole("button", { name: "Revoke Agent A", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: words("en", "agents.tokens.revokeConfirmKey"), exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: words("en", "agents.tokens.revokeConfirmKey"), exact: true })
+      .click();
     await expect(panel.row("Agent A")).toContainText(words("en", "agents.tokens.revoked"));
     await sleep(13_000);
     await panel.createKey.click();
@@ -227,7 +260,10 @@ test.describe("agent tokens: the cap", () => {
     await expect(panel.row("One too many")).toBeVisible();
   });
 
-  test("a token that has run out stays listed with a plain tag and no key, and does not count", async ({ page, context }) => {
+  test("a token that has run out stays listed with a plain tag and no key, and does not count", async ({
+    page,
+    context,
+  }) => {
     await createMember(context.request, { name: "Olive" });
     const old = await makeToken(context.request, { name: "Old helper", access: "read" });
     expireToken(old.token.id);
@@ -245,17 +281,25 @@ async function expectNothingClips(root: Locator, label: string) {
   const problems = await root.evaluate((panel) => {
     const out: string[] = [];
     const wide = innerWidth;
-    if (document.documentElement.scrollWidth > wide) out.push(`page scrolls sideways (${document.documentElement.scrollWidth} > ${wide})`);
+    if (document.documentElement.scrollWidth > wide)
+      out.push(`page scrolls sideways (${document.documentElement.scrollWidth} > ${wide})`);
     for (const node of [panel, ...panel.querySelectorAll<HTMLElement>("*")] as HTMLElement[]) {
       const box = node.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
       const own = (node.textContent ?? "").trim().slice(0, 30);
-      if (box.right > wide + 0.5 || box.left < -0.5) out.push(`outside the screen: <${node.tagName.toLowerCase()}> "${own}"`);
+      if (box.right > wide + 0.5 || box.left < -0.5)
+        out.push(`outside the screen: <${node.tagName.toLowerCase()}> "${own}"`);
       const style = getComputedStyle(node);
       const hides = style.overflowX === "hidden" || style.overflowX === "clip" || style.overflow === "hidden";
       // a one-pixel box is a visually hidden control (the input of a switch), not text
-      if (hides && node.tagName !== "INPUT" && node.clientWidth > 2 && node.scrollWidth > node.clientWidth + 1) out.push(`clipped: <${node.tagName.toLowerCase()}> "${own}" (${node.scrollWidth} > ${node.clientWidth})`);
-      if (node.clientWidth > 2 && node.scrollHeight > node.clientHeight + 1 && (style.overflowY === "hidden" || style.overflowY === "clip")) out.push(`clipped tall: <${node.tagName.toLowerCase()}> "${own}"`);
+      if (hides && node.tagName !== "INPUT" && node.clientWidth > 2 && node.scrollWidth > node.clientWidth + 1)
+        out.push(`clipped: <${node.tagName.toLowerCase()}> "${own}" (${node.scrollWidth} > ${node.clientWidth})`);
+      if (
+        node.clientWidth > 2 &&
+        node.scrollHeight > node.clientHeight + 1 &&
+        (style.overflowY === "hidden" || style.overflowY === "clip")
+      )
+        out.push(`clipped tall: <${node.tagName.toLowerCase()}> "${own}"`);
     }
     return out;
   });
@@ -294,7 +338,11 @@ for (const language of ["fr", "es"] as const) {
   });
 }
 
-test("a token cannot be read twice, and a member of another household never sees these tokens", async ({ context, browser, request }) => {
+test("a token cannot be read twice, and a member of another household never sees these tokens", async ({
+  context,
+  browser,
+  request,
+}) => {
   await createMember(context.request, { name: "Olive" });
   const mine = await makeToken(context.request, { name: "Private one" });
   const listed = (await (await context.request.get("/api/v1/agent-tokens")).json()) as Record<string, unknown>[];
@@ -333,7 +381,9 @@ for (const viewport of [phone, computer]) {
       const hold = await holdRequests(page, "**/api/v1/agent-settings", "PATCH");
       await press(one.tool("create_task"));
       await hold.caught;
-      const secondSent = second.waitForRequest((request) => request.method() === "PATCH" && request.url().endsWith("/api/v1/agent-settings"));
+      const secondSent = second.waitForRequest(
+        (request) => request.method() === "PATCH" && request.url().endsWith("/api/v1/agent-settings"),
+      );
       await press(two.tool("pause_task"));
       await secondSent;
       hold.release();
@@ -343,7 +393,13 @@ for (const viewport of [phone, computer]) {
         await expect(panel.tool("get_now")).toBeChecked();
       }
       await expect
-        .poll(async () => (((await (await context.request.get("/api/v1/agent-settings")).json()) as { disabled_tools: string[] }).disabled_tools.slice().sort()))
+        .poll(async () =>
+          (
+            (await (await context.request.get("/api/v1/agent-settings")).json()) as { disabled_tools: string[] }
+          ).disabled_tools
+            .slice()
+            .sort(),
+        )
         .toEqual(["create_task", "pause_task"]);
       // and switching one back on leaves the other off, in both windows
       await press(two.tool("create_task"));
@@ -364,11 +420,20 @@ for (const viewport of [phone, computer]) {
       await press(panel.tool("get_now"));
       await expect(panel.tool("get_now")).not.toBeChecked();
       await expect
-        .poll(async () => ((await (await context.request.get("/api/v1/agent-settings")).json()) as { enabled: boolean; disabled_tools: string[] }))
+        .poll(
+          async () =>
+            (await (await context.request.get("/api/v1/agent-settings")).json()) as {
+              enabled: boolean;
+              disabled_tools: string[];
+            },
+        )
         .toMatchObject({ enabled: false, disabled_tools: ["get_now"] });
     });
 
-    test("a double click on a tool switch, on Create token and on the revoke confirmation each sends one request", async ({ page, context }) => {
+    test("a double click on a tool switch, on Create token and on the revoke confirmation each sends one request", async ({
+      page,
+      context,
+    }) => {
       await createMember(context.request, { name: "Olive" });
       await makeToken(context.request, { name: "Double", access: "read" });
       await open(page, "/house", "House");
@@ -406,7 +471,10 @@ for (const viewport of [phone, computer]) {
       // Revoke, confirmed with a double click
       await panel.root.getByRole("button", { name: "Revoke Double", exact: true }).click();
       const revokeHold = await holdRequests(page, "**/api/v1/agent-tokens/*", "DELETE");
-      await page.getByRole("dialog").getByRole("button", { name: words("en", "agents.tokens.revokeConfirmKey"), exact: true }).dblclick();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: words("en", "agents.tokens.revokeConfirmKey"), exact: true })
+        .dblclick();
       await revokeHold.caught;
       expect(revokeHold.held()).toBe(1);
       revokeHold.release();
@@ -414,7 +482,10 @@ for (const viewport of [phone, computer]) {
       expect(sent.calls).toEqual(["DELETE /api/v1/agent-tokens/:id"]);
     });
 
-    test("one year is a lifetime to choose, and active tokens are listed before ended ones", async ({ page, context }) => {
+    test("one year is a lifetime to choose, and active tokens are listed before ended ones", async ({
+      page,
+      context,
+    }) => {
       await createMember(context.request, { name: "Olive" });
       const ended = await makeToken(context.request, { name: "Ended one", access: "read" });
       expect((await context.request.delete(`/api/v1/agent-tokens/${ended.token.id}`)).status()).toBe(204);
@@ -426,7 +497,12 @@ for (const viewport of [phone, computer]) {
       await panel.createKey.click();
       await expect(panel.tokenField).toBeVisible();
       await panel.doneKey.click();
-      const listed = (await (await context.request.get("/api/v1/agent-tokens")).json()) as { name: string; state: string; created_at: string; expires_at: string }[];
+      const listed = (await (await context.request.get("/api/v1/agent-tokens")).json()) as {
+        name: string;
+        state: string;
+        created_at: string;
+        expires_at: string;
+      }[];
       expect(listed.map((token) => token.name)).toEqual(["Yearly", "Ended one"]);
       const yearly = listed[0];
       const days = Math.round((Date.parse(yearly.expires_at) - Date.parse(yearly.created_at)) / 86_400_000);
@@ -460,7 +536,10 @@ for (const language of ["fr", "es"] as const) {
       test(`nothing clips at ${width}px`, async ({ page, context, browser }) => {
         await page.setViewportSize({ width, height: 800 });
         await createMember(context.request, { name: "Olive", language });
-        await makeToken(context.request, { name: "Assistant de la cuisine et du salon de la maison de campagne".slice(0, 60), access: "read_write" });
+        await makeToken(context.request, {
+          name: "Assistant de la cuisine et du salon de la maison de campagne".slice(0, 60),
+          access: "read_write",
+        });
         await open(page, "/house", words(language, "screens.house.title"));
         const panel = agentsPanel(page, language);
         await panel.root.getByRole("button", { name: /^(Révoquer|Revocar) / }).click();

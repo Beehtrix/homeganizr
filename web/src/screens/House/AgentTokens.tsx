@@ -37,7 +37,10 @@ export function AgentTokens({ tokens, say }: { tokens: UseQueryResult<AgentToken
   };
 
   // The dialog asks only about a token that still works: one revoked or ended elsewhere leaves nothing to ask.
-  const asking = revoking !== null && !(list && !list.some((token) => token.id === revoking.id && token.state === "active")) ? revoking : null;
+  const asking =
+    revoking !== null && !(list && !list.some((token) => token.id === revoking.id && token.state === "active"))
+      ? revoking
+      : null;
 
   // After a revoke the token's key goes once the list has been read again: focus must not fall to the page then.
   useEffect(() => {
@@ -131,7 +134,9 @@ export function AgentTokens({ tokens, say }: { tokens: UseQueryResult<AgentToken
                 </span>
                 <span className={members.sub}>{dateLine(token)}</span>
                 <span className={members.sub}>
-                  {token.last_used_at ? t("agents.tokens.lastUsed", { date: day(token.last_used_at) }) : t("agents.tokens.notUsed")}
+                  {token.last_used_at
+                    ? t("agents.tokens.lastUsed", { date: day(token.last_used_at) })
+                    : t("agents.tokens.notUsed")}
                 </span>
               </span>
               {token.state === "active" ? (

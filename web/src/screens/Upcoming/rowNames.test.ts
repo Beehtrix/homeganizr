@@ -42,7 +42,11 @@ test("a row that is new on a date never takes a name another row had there in th
   const [first, second] = draw({ d: [open("T", "x")] }, { d: [open("T", "z")] });
   // an occurrence that replaced another (an edit elsewhere) takes its task's row: it is the same task on the same date
   expect(second!.d).toEqual(first!.d);
-  const [, , third] = draw({ d: [open("T", "x")] }, { d: [waiting("T", "x"), open("T", "y")] }, { d: [open("T", "z")] });
+  const [, , third] = draw(
+    { d: [open("T", "x")] },
+    { d: [waiting("T", "x"), open("T", "y")] },
+    { d: [open("T", "z")] },
+  );
   expect(third!.d[0]).not.toBe("T");
 });
 

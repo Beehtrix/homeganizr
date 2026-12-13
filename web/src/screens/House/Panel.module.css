@@ -4,7 +4,12 @@
   border-radius: var(--radius-md);
   background: var(--surface-card);
 }
-.head { display: flex; align-items: center; gap: 10px; margin-bottom: var(--space-4); }
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: var(--space-4);
+}
 /* The number comes from the counter the page starts, one step per panel. */
 .no {
   display: grid;
@@ -19,7 +24,11 @@
   font-size: 0.75rem;
   counter-increment: panel;
 }
-.no::before { content: counter(panel, decimal-leading-zero); }
+.no::before {
+  content: counter(panel, decimal-leading-zero);
+}
 @media (min-width: 640px) {
-  .panel { padding: 22px 22px var(--space-5); }
+  .panel {
+    padding: 22px 22px var(--space-5);
+  }
 }

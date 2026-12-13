@@ -6,10 +6,15 @@ const syntheticError = "Synthetic component render error";
 
 async function crashOnFirstLoad(page: Page) {
   // Keep index.html, main.tsx and the real boundary. Replace just the child module for one document.
-  await page.route("**/src/App.tsx", (route) => route.fulfill({
-    contentType: "text/javascript",
-    body: `export function App() { throw new Error(${JSON.stringify(syntheticError)}); }`,
-  }), { times: 1 });
+  await page.route(
+    "**/src/App.tsx",
+    (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `export function App() { throw new Error(${JSON.stringify(syntheticError)}); }`,
+      }),
+    { times: 1 },
+  );
   await page.goto(tasksPage);
   const heading = page.getByRole("heading", { level: 1, name: "Sorry, the app ran into a problem" });
   await expect(heading).toBeFocused();

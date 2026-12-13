@@ -9,32 +9,39 @@ const lang = (page: Page) => page.locator("html");
 signedIn.describe("language, chosen by the member", () => {
   signedIn.use({ viewport: { width: 375, height: 812 } });
 
-  signedIn("switching to French and Spanish changes the page at once, and the choice survives a reload", async ({ page }) => {
-    await page.goto("/house");
-    await expect(lang(page)).toHaveAttribute("lang", "en");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("en"));
+  signedIn(
+    "switching to French and Spanish changes the page at once, and the choice survives a reload",
+    async ({ page }) => {
+      await page.goto("/house");
+      await expect(lang(page)).toHaveAttribute("lang", "en");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("en"));
 
-    await chooseLanguageAndSave(page, "Français");
-    await expect(lang(page)).toHaveAttribute("lang", "fr");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("fr"));
-    await expect(page).toHaveTitle(new RegExp(`^${houseTitle("fr")} · Homeganizr$`));
+      await chooseLanguageAndSave(page, "Français");
+      await expect(lang(page)).toHaveAttribute("lang", "fr");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("fr"));
+      await expect(page).toHaveTitle(new RegExp(`^${houseTitle("fr")} · Homeganizr$`));
 
-    await page.reload();
-    await expect(lang(page)).toHaveAttribute("lang", "fr");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("fr"));
-    await expect(page.getByRole("radio", { name: "Français" })).toBeChecked();
+      await page.reload();
+      await expect(lang(page)).toHaveAttribute("lang", "fr");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("fr"));
+      await expect(page.getByRole("radio", { name: "Français" })).toBeChecked();
 
-    await chooseLanguageAndSave(page, "Español");
-    await expect(lang(page)).toHaveAttribute("lang", "es");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("es"));
-    await page.reload();
-    await expect(lang(page)).toHaveAttribute("lang", "es");
-    await expect(page.getByRole("radio", { name: "Español" })).toBeChecked();
-  });
+      await chooseLanguageAndSave(page, "Español");
+      await expect(lang(page)).toHaveAttribute("lang", "es");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(houseTitle("es"));
+      await page.reload();
+      await expect(lang(page)).toHaveAttribute("lang", "es");
+      await expect(page.getByRole("radio", { name: "Español" })).toBeChecked();
+    },
+  );
 
   signedIn("each language is named in its own language", async ({ page }) => {
     await page.goto("/house");
-    for (const [code, name] of [["en", "English"], ["fr", "Français"], ["es", "Español"]]) {
+    for (const [code, name] of [
+      ["en", "English"],
+      ["fr", "Français"],
+      ["es", "Español"],
+    ]) {
       await expect(page.locator(`label [lang="${code}"]`)).toHaveText(name);
     }
   });

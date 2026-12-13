@@ -7,7 +7,10 @@ import { join } from "node:path";
  */
 test("an empty note's live region takes no grid track and no gap", () => {
   const css = readFileSync(join(__dirname, "EditorScreen.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rules = [...css.matchAll(/([^{}]*\.noteSlot[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+  const rules = [...css.matchAll(/([^{}]*\.noteSlot[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({
+    selector: selector!.trim(),
+    body: body!,
+  }));
   const empty = rules.filter((rule) => rule.selector.endsWith(".noteSlot:empty"));
   expect(empty).toHaveLength(1);
   expect(empty[0]!.selector).toBe(".noteSlot:empty");

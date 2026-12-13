@@ -5,7 +5,15 @@ import en from "../locales/en.json";
 import fr from "../locales/fr.json";
 import es from "../locales/es.json";
 import { refetchFollowingQueries } from "../lib/queryKeys";
-import { detectLanguage, isLanguage, languages, sourceLanguage, storageKey, writeStoredLanguage, type Language } from "./languages";
+import {
+  detectLanguage,
+  isLanguage,
+  languages,
+  sourceLanguage,
+  storageKey,
+  writeStoredLanguage,
+  type Language,
+} from "./languages";
 
 export { isLanguage, languages, languageNames, type Language } from "./languages";
 

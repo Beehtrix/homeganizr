@@ -80,7 +80,9 @@ test("the query client reports failed queries and mutations", async () => {
   expect(client.getQueryCache()).toBeInstanceOf(QueryCache);
   expect(client.getMutationCache()).toBeInstanceOf(MutationCache);
   const qErr = new Error("query failed");
-  await client.fetchQuery({ queryKey: publicKey("any", "x"), queryFn: () => Promise.reject(qErr), retry: false }).catch(() => {});
+  await client
+    .fetchQuery({ queryKey: publicKey("any", "x"), queryFn: () => Promise.reject(qErr), retry: false })
+    .catch(() => {});
   expect(spy).toHaveBeenCalledWith("[query error]", qErr);
   const mErr = new Error("mutation failed");
   await client
@@ -97,7 +99,9 @@ test("an answer the server made for the person (4xx) is not reported; 5xx and ne
   const { createQueryClient } = await import("./query-client");
   const client = createQueryClient();
   const run = (key: string, error: Error) =>
-    client.fetchQuery({ queryKey: publicKey("any", key), queryFn: () => Promise.reject(error), retry: false }).catch(() => {});
+    client
+      .fetchQuery({ queryKey: publicKey("any", key), queryFn: () => Promise.reject(error), retry: false })
+      .catch(() => {});
 
   await run("refusal", new ServerMessage("Invalid schedule", 422));
   expect(spy).not.toHaveBeenCalled();
@@ -111,10 +115,18 @@ test("an answer the server made for the person (4xx) is not reported; 5xx and ne
   expect(spy).toHaveBeenCalledWith("[query error]", network);
 
   const refusal = new ServerMessage("Not allowed", 403);
-  await client.getMutationCache().build(client, { mutationFn: () => Promise.reject(refusal) }).execute(undefined).catch(() => {});
+  await client
+    .getMutationCache()
+    .build(client, { mutationFn: () => Promise.reject(refusal) })
+    .execute(undefined)
+    .catch(() => {});
   expect(spy).not.toHaveBeenCalledWith("[mutation error]", refusal);
   const failed = new ServerMessage("Broken", 503);
-  await client.getMutationCache().build(client, { mutationFn: () => Promise.reject(failed) }).execute(undefined).catch(() => {});
+  await client
+    .getMutationCache()
+    .build(client, { mutationFn: () => Promise.reject(failed) })
+    .execute(undefined)
+    .catch(() => {});
   expect(spy).toHaveBeenCalledWith("[mutation error]", failed);
 });
 
@@ -128,7 +140,9 @@ test("start-up installs the listeners, removes them on hot reload, and returns a
   window.dispatchEvent(new ErrorEvent("error", { error: err, cancelable: true }));
   expect(spy).toHaveBeenCalledWith("[window error]", err);
   const qErr = new Error("query failed");
-  await client.fetchQuery({ queryKey: publicKey("any", "y"), queryFn: () => Promise.reject(qErr), retry: false }).catch(() => {});
+  await client
+    .fetchQuery({ queryKey: publicKey("any", "y"), queryFn: () => Promise.reject(qErr), retry: false })
+    .catch(() => {});
   expect(spy).toHaveBeenCalledWith("[query error]", qErr);
   dispose();
   spy.mockClear();

@@ -25,20 +25,25 @@ const cacheIndex = "1";
 /** `homeganizr_e2e` in the main checkout, `homeganizr_e2e_<hash of the Compose project>` in a linked worktree. */
 function databaseName(base) {
   const project = env.COMPOSE_PROJECT_NAME;
-  const suffix = project && project !== "homeganizr" ? `_${createHash("sha256").update(project).digest("hex").slice(0, 8)}` : "";
+  const suffix =
+    project && project !== "homeganizr" ? `_${createHash("sha256").update(project).digest("hex").slice(0, 8)}` : "";
   return `${base}${suffix}`;
 }
 
 function compose(args, input) {
   const result = spawnSync("docker", ["compose", ...args], { cwd: repoRoot, input, encoding: "utf8", env });
-  if (result.status !== 0) throw new Error(`docker compose ${args.join(" ")} failed: ${result.stderr || result.stdout}`);
+  if (result.status !== 0)
+    throw new Error(`docker compose ${args.join(" ")} failed: ${result.stderr || result.stdout}`);
   return result.stdout;
 }
 
 // Bootstrap superuser (POSTGRES_USER): the only thing here that needs it is creating and dropping the scratch database and granting
 // CONNECT; everything else runs as the owner or the application role.
 function psql(sql) {
-  compose(["exec", "-T", "postgres", "sh", "-c", 'psql -v ON_ERROR_STOP=1 -q --username "$POSTGRES_USER" --dbname postgres'], sql);
+  compose(
+    ["exec", "-T", "postgres", "sh", "-c", 'psql -v ON_ERROR_STOP=1 -q --username "$POSTGRES_USER" --dbname postgres'],
+    sql,
+  );
 }
 
 function migrate(name) {
@@ -46,7 +51,11 @@ function migrate(name) {
     const child = spawn("go", ["run", "./cmd/homeganizr", "migrate", "up"], {
       cwd: backendDir,
       stdio: "inherit",
-      env: { ...env, HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${owner}:${ownerPassword}@localhost:${port}/${name}?sslmode=disable`, HOMEGANIZR_MIGRATE_APP_ROLE: appUser },
+      env: {
+        ...env,
+        HOMEGANIZR_MIGRATE_DATABASE_URL: `postgres://${owner}:${ownerPassword}@localhost:${port}/${name}?sslmode=disable`,
+        HOMEGANIZR_MIGRATE_APP_ROLE: appUser,
+      },
     });
     child.once("error", reject);
     child.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`migrate up exited with ${code}`))));

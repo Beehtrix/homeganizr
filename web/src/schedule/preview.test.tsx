@@ -6,7 +6,11 @@ import { alex, emptyNow, kitchen, samMember, task } from "../test/tasks";
 import { SchedulePlain } from "../components/SchedulePlain/SchedulePlain";
 import { useSchedulePreview, type Schedule } from "./queries";
 
-const every = (n: number): Schedule => ({ kind: "calendar", from: "2026-12-05", rule: { pattern: "interval", every: n, unit: "days" } });
+const every = (n: number): Schedule => ({
+  kind: "calendar",
+  from: "2026-12-05",
+  rule: { pattern: "interval", every: n, unit: "days" },
+});
 const body = (request: Request) => request.clone().json() as Promise<{ rule: { every: number } }>;
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
@@ -93,7 +97,9 @@ function probed() {
   function Probe({ schedule }: { schedule: Schedule | null }) {
     const preview = useSchedulePreview(schedule);
     const error = preview.error as { message?: string } | null;
-    return <p>{error ? `refused: ${error.message}` : preview.data ? `sentence: ${preview.data.sentence}` : "nothing"}</p>;
+    return (
+      <p>{error ? `refused: ${error.message}` : preview.data ? `sentence: ${preview.data.sentence}` : "nothing"}</p>
+    );
   }
   const page = (schedule: Schedule | null) => (
     <QueryClientProvider client={client}>
@@ -221,14 +227,26 @@ describe("the time of day follows the member's clock format", () => {
       "GET /api/v1/members": () => json(200, [samMember, alex]),
       "GET /api/v1/rooms": () => json(200, [kitchen]),
       [`GET /api/v1/tasks/${timed.id}`]: () => json(200, { ...timed, done_before: [] }),
-      "POST /api/v1/schedule/preview": () => json(200, { sentence: current === "h24" ? "Once, on Wednesday 2 December 2026, at 20:00." : "Once, on Wednesday 2 December 2026, at 8:00 PM.", nextDates: [] }),
+      "POST /api/v1/schedule/preview": () =>
+        json(200, {
+          sentence:
+            current === "h24"
+              ? "Once, on Wednesday 2 December 2026, at 20:00."
+              : "Once, on Wednesday 2 December 2026, at 8:00 PM.",
+          nextDates: [],
+        }),
     });
     renderApp(`/tasks/${timed.id}`);
     expect(await screen.findByText("Once, on Wednesday 2 December 2026, at 8:00 PM.")).toBeVisible();
     current = "h24";
     const socket = FakeWebSocket.all[0]!;
     act(() => socket.open());
-    act(() => socket.receive({ type: "me.updated", me: { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } } }));
+    act(() =>
+      socket.receive({
+        type: "me.updated",
+        me: { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } },
+      }),
+    );
     expect(await screen.findByText("Once, on Wednesday 2 December 2026, at 20:00.")).toBeVisible();
     expect(screen.queryByText(/8:00 PM/)).toBeNull();
     server.restore();

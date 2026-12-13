@@ -1,4 +1,20 @@
-import { createMember, expect, field, fillSignIn, newBrowserContext, note, open, password, pressLanguage, signedIn, submitSignIn, test, uniqueEmail, whoAmI, words } from "./support";
+import {
+  createMember,
+  expect,
+  field,
+  fillSignIn,
+  newBrowserContext,
+  note,
+  open,
+  password,
+  pressLanguage,
+  signedIn,
+  submitSignIn,
+  test,
+  uniqueEmail,
+  whoAmI,
+  words,
+} from "./support";
 
 const phone = { width: 375, height: 812 };
 const computer = { width: 1280, height: 800 };
@@ -23,7 +39,10 @@ test.describe("signing in and out", () => {
     expect((await whoAmI(page)).body!.member.email).toBe(member.email);
   });
 
-  test("a wrong password and an unknown email get the same plain note, and the right password then works", async ({ page, context }) => {
+  test("a wrong password and an unknown email get the same plain note, and the right password then works", async ({
+    page,
+    context,
+  }) => {
     const member = await createMember(context.request);
     await context.clearCookies();
     await open(page, "/signin", signInTitle);
@@ -72,7 +91,10 @@ test.describe("signing in and out", () => {
     expect(calls).toBe(0);
   });
 
-  test("too many wrong tries: five in a row, then the plain wait note, even for the right password", async ({ page, context }) => {
+  test("too many wrong tries: five in a row, then the plain wait note, even for the right password", async ({
+    page,
+    context,
+  }) => {
     const member = await createMember(context.request);
     await context.clearCookies();
     await open(page, "/signin", signInTitle);
@@ -100,7 +122,9 @@ test.describe("signing in and out", () => {
     await other.close();
   });
 
-  test("the sign-in screen's keys are named for a password manager, and Show reveals the password", async ({ page }) => {
+  test("the sign-in screen's keys are named for a password manager, and Show reveals the password", async ({
+    page,
+  }) => {
     await open(page, "/signin", signInTitle);
     await field.password(page).fill("secret words here");
     await page.getByRole("button", { name: "Show password" }).click();
@@ -135,7 +159,10 @@ for (const [viewport, language] of [
       await expect(page.getByRole("group", { name: words(language, "language.legend") })).toHaveCount(0);
     });
 
-    test("the whole Sign in key is on the first screen, with and without the wrong-password note", async ({ page, context }) => {
+    test("the whole Sign in key is on the first screen, with and without the wrong-password note", async ({
+      page,
+      context,
+    }) => {
       const member = await createMember(context.request);
       await context.clearCookies();
       await open(page, "/signin", title);
@@ -164,7 +191,10 @@ for (const [viewport, language] of [
 test.describe("being sent to sign-in, and back", () => {
   test.use({ viewport: phone });
 
-  test("a deep link goes to sign-in and, once signed in, back to where the person was going", async ({ page, context }) => {
+  test("a deep link goes to sign-in and, once signed in, back to where the person was going", async ({
+    page,
+    context,
+  }) => {
     const member = await createMember(context.request);
     await context.clearCookies();
     await page.goto("/tasks/new?from=link#top");
@@ -206,7 +236,8 @@ test.describe("being sent to sign-in, and back", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/signin$/);
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
-    for (const title of ["Now", "Upcoming", "Tasks", "House"]) await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(0);
+    for (const title of ["Now", "Upcoming", "Tasks", "House"])
+      await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(0);
   });
 });
 
@@ -231,7 +262,9 @@ signedIn.describe("while signed in", () => {
 
   signedIn("when signing out does not work, the person is told and is still signed in", async ({ page }) => {
     await open(page, "/house", "House");
-    await page.route("**/api/v1/session", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));
+    await page.route("**/api/v1/session", (route) =>
+      route.request().method() === "DELETE" ? route.abort() : route.continue(),
+    );
     await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("main")).toContainText(words("en", "shell.signOutFailed"));
     await expect(page).toHaveURL(/\/house$/);
@@ -243,18 +276,21 @@ signedIn.describe("while signed in", () => {
     await expect(page.getByRole("heading", { level: 1, name: signInTitle })).toBeVisible();
   });
 
-  signedIn("a session ended on the server is noticed at the next request, and the person is taken to sign-in", async ({ page, context }) => {
-    // Keep the handshake pending so this checks the HTTP fallback without a live session-ended notification.
-    await page.routeWebSocket("**/api/v1/live", async () => {});
-    await open(page, "/house", "House");
-    // the session ends somewhere else (here: the same cookie, used to sign out through the API)
-    const ended = await context.request.delete("/api/v1/session");
-    expect(ended.status()).toBe(204);
-    // the next thing the app asks the server is the language change
-    await pressLanguage(page, "Français");
-    await expect(page.getByRole("heading", { level: 1, name: words("fr", "screens.signIn.welcome") })).toBeVisible();
-    await expect(page).toHaveURL(/\/signin$/);
-  });
+  signedIn(
+    "a session ended on the server is noticed at the next request, and the person is taken to sign-in",
+    async ({ page, context }) => {
+      // Keep the handshake pending so this checks the HTTP fallback without a live session-ended notification.
+      await page.routeWebSocket("**/api/v1/live", async () => {});
+      await open(page, "/house", "House");
+      // the session ends somewhere else (here: the same cookie, used to sign out through the API)
+      const ended = await context.request.delete("/api/v1/session");
+      expect(ended.status()).toBe(204);
+      // the next thing the app asks the server is the language change
+      await pressLanguage(page, "Français");
+      await expect(page.getByRole("heading", { level: 1, name: words("fr", "screens.signIn.welcome") })).toBeVisible();
+      await expect(page).toHaveURL(/\/signin$/);
+    },
+  );
 });
 
 test.describe("on the computer", () => {
@@ -272,7 +308,11 @@ test.describe("on the computer", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Now" })).toBeVisible();
   });
 
-  test("two browsers signed in as the same member: signing out in one leaves the other signed in", async ({ page, context, browser }) => {
+  test("two browsers signed in as the same member: signing out in one leaves the other signed in", async ({
+    page,
+    context,
+    browser,
+  }) => {
     const member = await createMember(context.request);
     const other = await newBrowserContext(browser, { viewport: computer });
     const second = await other.newPage();

@@ -16,8 +16,15 @@ const PREVIEW = "schedule-preview";
 const debounceMs = 300;
 
 export const scheduleKeys = {
-  preview: (language: Language, schedule: Schedule | null, taskId?: string, missPolicy?: MissPolicy, timeOfDay?: string, timeFormat?: TimeFormat, today?: string) =>
-    memberKey(language, PREVIEW, schedule, { taskId, missPolicy, timeOfDay, timeFormat, today }),
+  preview: (
+    language: Language,
+    schedule: Schedule | null,
+    taskId?: string,
+    missPolicy?: MissPolicy,
+    timeOfDay?: string,
+    timeFormat?: TimeFormat,
+    today?: string,
+  ) => memberKey(language, PREVIEW, schedule, { taskId, missPolicy, timeOfDay, timeFormat, today }),
 };
 
 /**
@@ -36,13 +43,27 @@ export const schedulePreviewQuery = (
   queryOptions({
     queryKey: scheduleKeys.preview(language, schedule, taskId, missPolicy, timeOfDay, timeFormat, today),
     retry: false,
-    queryFn: schedule ? async ({ signal }) => ({
-      ...ensureOk(await api.POST("/api/v1/schedule/preview", { body: schedule, signal, params: { query: { taskId, missPolicy, timeOfDay } } })),
-      kind: schedule.kind,
-    }) : skipToken,
+    queryFn: schedule
+      ? async ({ signal }) => ({
+          ...ensureOk(
+            await api.POST("/api/v1/schedule/preview", {
+              body: schedule,
+              signal,
+              params: { query: { taskId, missPolicy, timeOfDay } },
+            }),
+          ),
+          kind: schedule.kind,
+        })
+      : skipToken,
   });
 
-export function useSchedulePreview(schedule: Schedule | null, taskId?: string, missPolicy?: MissPolicy, timeOfDay?: string, today?: string) {
+export function useSchedulePreview(
+  schedule: Schedule | null,
+  taskId?: string,
+  missPolicy?: MissPolicy,
+  timeOfDay?: string,
+  today?: string,
+) {
   const language = useLanguage();
   const member = useConfirmedMember();
   const timeFormat = member?.time_format;
@@ -64,10 +85,21 @@ export function useSchedulePreview(schedule: Schedule | null, taskId?: string, m
   // Wait for the saved language before asking: authenticated responses follow the account's preferences.
   const ready = (draft === settled.draft || !settled.valid) && (!member || member.language === language);
   const result = useQuery({
-    ...schedulePreviewQuery(language, ready ? schedule : null, taskId, ready ? missPolicy : undefined, ready ? timeOfDay : undefined, timeFormat, today),
+    ...schedulePreviewQuery(
+      language,
+      ready ? schedule : null,
+      taskId,
+      ready ? missPolicy : undefined,
+      ready ? timeOfDay : undefined,
+      timeFormat,
+      today,
+    ),
     placeholderData: (previous, query) =>
-      schedule && (!member || member.language === language) && query?.queryKey[1] === language &&
-      query.queryKey[4].timeFormat === timeFormat && query.queryKey[4].taskId === taskId
+      schedule &&
+      (!member || member.language === language) &&
+      query?.queryKey[1] === language &&
+      query.queryKey[4].timeFormat === timeFormat &&
+      query.queryKey[4].taskId === taskId
         ? keepPreviousData(previous)
         : undefined,
   });
@@ -79,9 +111,18 @@ export function useSchedulePreview(schedule: Schedule | null, taskId?: string, m
   const shape = schedule ? hashKey([taskId, schedule.kind, "lastDone" in schedule]) : null;
   const [refusal, setRefusal] = useState<{ error: unknown; shape: string | null } | null>(null);
   if (result.error && refusal?.error !== result.error) setRefusal({ error: result.error, shape });
-  else if (!result.error && refusal && (refusal.shape !== shape || (result.data && !result.isPlaceholderData))) setRefusal(null);
+  else if (!result.error && refusal && (refusal.shape !== shape || (result.data && !result.isPlaceholderData)))
+    setRefusal(null);
   return refusal && refusal.shape === shape && !result.error && (result.isPending || result.isPlaceholderData)
-    ? ({ ...result, data: undefined, error: refusal.error, isError: true, isPlaceholderData: false, status: "error", isPending: false } as unknown as typeof result)
+    ? ({
+        ...result,
+        data: undefined,
+        error: refusal.error,
+        isError: true,
+        isPlaceholderData: false,
+        status: "error",
+        isPending: false,
+      } as unknown as typeof result)
     : result;
 }
 
@@ -91,6 +132,11 @@ export function useSchedulePreview(schedule: Schedule | null, taskId?: string, m
 export const invalidateSchedulePreviewsOfTasks = (queryClient: QueryClient) =>
   invalidateEntries(queryClient, {
     predicate: ({ queryKey }) =>
-      queryKey[0] === "member" && queryKey[2] === PREVIEW && queryKey[3] !== null &&
-      typeof queryKey[4] === "object" && queryKey[4] !== null && "taskId" in queryKey[4] && typeof queryKey[4].taskId === "string",
+      queryKey[0] === "member" &&
+      queryKey[2] === PREVIEW &&
+      queryKey[3] !== null &&
+      typeof queryKey[4] === "object" &&
+      queryKey[4] !== null &&
+      "taskId" in queryKey[4] &&
+      typeof queryKey[4].taskId === "string",
   });

@@ -97,8 +97,16 @@ test("an empty email is told so without a request", async () => {
 });
 
 test.each([
-  [422, { code: "invalid_email", message: "That email doesn't look quite right." }, "That email doesn't look quite right."],
-  [429, { code: "too_many_requests", message: "Too many tries. Wait a little and try again." }, "Too many tries. Wait a little and try again."],
+  [
+    422,
+    { code: "invalid_email", message: "That email doesn't look quite right." },
+    "That email doesn't look quite right.",
+  ],
+  [
+    429,
+    { code: "too_many_requests", message: "Too many tries. Wait a little and try again." },
+    "Too many tries. Wait a little and try again.",
+  ],
   [503, { code: "unavailable", message: "Server words." }, "We couldn’t send that right now. Try again in a moment."],
 ])("a %s answer is told in a note and the form stays", async (status, body, text) => {
   const user = userEvent.setup();

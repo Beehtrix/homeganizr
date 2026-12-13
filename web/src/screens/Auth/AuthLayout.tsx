@@ -5,12 +5,35 @@ import styles from "./Auth.module.css";
 
 /** Where the stars sit, as percentages of the stage. Decoration only. */
 const stars = [
-  [4, 6], [9, 30], [15, 12], [3, 52], [11, 64], [24, 3], [40, 2], [62, 3], [78, 4], [88, 14], [95, 34], [91, 58], [97, 8], [85, 68],
+  [4, 6],
+  [9, 30],
+  [15, 12],
+  [3, 52],
+  [11, 64],
+  [24, 3],
+  [40, 2],
+  [62, 3],
+  [78, 4],
+  [88, 14],
+  [95, 34],
+  [91, 58],
+  [97, 8],
+  [85, 68],
 ] as const;
 
 /** Rows of the sun, as [x, y, width] on a 32 by 14 grid of pixels. */
 const sun = [
-  [12, 0, 8], [9, 1, 14], [7, 2, 18], [6, 3, 20], [5, 4, 22], [4, 5, 24], [3, 6, 26], [2, 7, 28], [2, 8, 28], [1, 10, 30], [0, 13, 32],
+  [12, 0, 8],
+  [9, 1, 14],
+  [7, 2, 18],
+  [6, 3, 20],
+  [5, 4, 22],
+  [4, 5, 24],
+  [3, 6, 26],
+  [2, 7, 28],
+  [2, 8, 28],
+  [1, 10, 30],
+  [0, 13, 32],
 ] as const;
 
 /**
@@ -19,7 +42,15 @@ const sun = [
  * sun half-set behind the logo, `compact` (create a household) is a strip. From 640px both are the same plain layout.
  * No language keys here: the screens follow the browser's language (the create screen has its own language line).
  */
-export function AuthLayout({ variant, headingId, children }: { variant: "sunset" | "compact"; headingId?: string; children: ReactNode }) {
+export function AuthLayout({
+  variant,
+  headingId,
+  children,
+}: {
+  variant: "sunset" | "compact";
+  headingId?: string;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const sunGradient = useId();
   function skip(event: MouseEvent<HTMLAnchorElement>) {
@@ -28,7 +59,11 @@ export function AuthLayout({ variant, headingId, children }: { variant: "sunset"
   }
   return (
     <div className={[styles.signin, styles[variant]].join(" ")}>
-      {headingId ? <a href={`#${headingId}`} className={styles.skip} onClick={skip}>{t("shell.skipLink")}</a> : null}
+      {headingId ? (
+        <a href={`#${headingId}`} className={styles.skip} onClick={skip}>
+          {t("shell.skipLink")}
+        </a>
+      ) : null}
       <header className={styles.stage}>
         <div className={styles.stars} aria-hidden="true">
           {stars.map(([left, top]) => (
@@ -60,14 +95,22 @@ export function AuthLayout({ variant, headingId, children }: { variant: "sunset"
         </div>
       </header>
 
-      <main className={styles.panel}>
-        {children}
-      </main>
+      <main className={styles.panel}>{children}</main>
     </div>
   );
 }
 
-export function AuthHeading({ id, title, look = "h2", className }: { id: string; title: string; look?: "h1" | "h2"; className?: string }) {
+export function AuthHeading({
+  id,
+  title,
+  look = "h2",
+  className,
+}: {
+  id: string;
+  title: string;
+  look?: "h1" | "h2";
+  className?: string;
+}) {
   const { t } = useTranslation();
   useEffect(() => {
     const heading = document.getElementById(id);
@@ -78,7 +121,11 @@ export function AuthHeading({ id, title, look = "h2", className }: { id: string;
   useEffect(() => {
     document.title = t("app.titleWithPage", { page: title });
   }, [t, title]);
-  return <Heading id={id} look={look} as="h1" className={className}>{title}</Heading>;
+  return (
+    <Heading id={id} look={look} as="h1" className={className}>
+      {title}
+    </Heading>
+  );
 }
 
 export { styles as authStyles };

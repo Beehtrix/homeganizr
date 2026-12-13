@@ -94,7 +94,10 @@ export const taskKeys = {
 /** A refusal the server made on purpose (a 4xx) will not change by asking again. */
 function retryUnlessRefused(failures: number, error: unknown) {
   // The status is on every error that came from an answer, with the server's words or without (a gateway's page).
-  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : 0;
+  const status =
+    typeof error === "object" && error !== null && "status" in error && typeof error.status === "number"
+      ? error.status
+      : 0;
   if (status >= 400 && status < 500) return false;
   return failures < 2;
 }
@@ -195,18 +198,26 @@ function useNowDayRefresh(queryClient: QueryClient, timeZone: string | undefined
       } else if (!retryDelay) {
         delay = boundaryFor(now) - now;
       }
-      timer = setTimeout(async () => {
-        if (!sameSession()) return;
-        attempts = exhausted ? 1 : attempts + 1;
-        const beforeRead = snapshot;
-        await invalidateNow(queryClient);
-        // Successful reads reschedule through the cache. A failed or paused read still leaves a timer.
-        if (snapshot === beforeRead) schedule();
-      }, Math.max(1, Math.min(delay, 36 * 60 * 60_000)));
+      timer = setTimeout(
+        async () => {
+          if (!sameSession()) return;
+          attempts = exhausted ? 1 : attempts + 1;
+          const beforeRead = snapshot;
+          await invalidateNow(queryClient);
+          // Successful reads reschedule through the cache. A failed or paused read still leaves a timer.
+          if (snapshot === beforeRead) schedule();
+        },
+        Math.max(1, Math.min(delay, 36 * 60 * 60_000)),
+      );
     }
 
     const stopListening = queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" || event.action.type !== "success" || event.query.queryHash !== hashKey(taskKeys.now)) return;
+      if (
+        event.type !== "updated" ||
+        event.action.type !== "success" ||
+        event.query.queryHash !== hashKey(taskKeys.now)
+      )
+        return;
       const fresh = queryClient.getQueryData<Now>(taskKeys.now);
       if (!fresh || fresh === snapshot) return;
       const first = !snapshot;
@@ -251,7 +262,9 @@ export const taskQuery = (taskId: string | undefined) =>
     enabled: taskId !== undefined,
     queryFn: async ({ signal }): Promise<TaskDetail> => {
       const number = (readsStarted += 1);
-      const task = ensureOk(await api.GET("/api/v1/tasks/{taskId}", { params: { path: { taskId: taskId ?? "" } }, signal }));
+      const task = ensureOk(
+        await api.GET("/api/v1/tasks/{taskId}", { params: { path: { taskId: taskId ?? "" } }, signal }),
+      );
       readNumber.set(task, number);
       return task;
     },
@@ -280,16 +293,19 @@ export const taskListQuery = () =>
 /** Every task of the household, for All tasks: the server's lists, in the server's order. */
 export const useTaskList = () => useQuery(taskListQuery());
 
-export const invalidateTaskList = (queryClient: QueryClient) => invalidateEntries(queryClient, { queryKey: taskKeys.list, exact: true });
-export const invalidateNow = (queryClient: QueryClient) => invalidateEntries(queryClient, { queryKey: taskKeys.now, exact: true });
-export const invalidateUpcoming = (queryClient: QueryClient) => invalidateEntries(queryClient, { queryKey: taskKeys.upcoming, exact: true });
+export const invalidateTaskList = (queryClient: QueryClient) =>
+  invalidateEntries(queryClient, { queryKey: taskKeys.list, exact: true });
+export const invalidateNow = (queryClient: QueryClient) =>
+  invalidateEntries(queryClient, { queryKey: taskKeys.now, exact: true });
+export const invalidateUpcoming = (queryClient: QueryClient) =>
+  invalidateEntries(queryClient, { queryKey: taskKeys.upcoming, exact: true });
 
 /** The live message `tasks.changed` carries nothing: Now, Upcoming and the open tasks are read again. */
 export function applyTasksChanged(queryClient: QueryClient) {
   void invalidateNow(queryClient);
   void invalidateUpcoming(queryClient);
   void invalidateTaskList(queryClient);
-  void invalidateEntries(queryClient, { queryKey: taskKeys.tasks })
+  void invalidateEntries(queryClient, { queryKey: taskKeys.tasks });
   void invalidateSchedulePreviewsOfTasks(queryClient);
 }
 
@@ -298,13 +314,24 @@ export function applyTasksChanged(queryClient: QueryClient) {
  * still in the list, else before the nearest one that came after it, else at the end it was nearest to. The order of
  * the rest is never changed, so the server's order stands.
  */
-export function laidIn<T>(list: T[], idOf: (item: T) => string, extra: { id: string; item: T; order: readonly string[] }[]): T[] {
+export function laidIn<T>(
+  list: T[],
+  idOf: (item: T) => string,
+  extra: { id: string; item: T; order: readonly string[] }[],
+): T[] {
   let out = list.filter((item) => !extra.some((one) => one.id === idOf(item)));
   for (const { id, item, order } of extra) {
     const at = order.indexOf(id);
     const ids = out.map(idOf);
-    const before = order.slice(0, Math.max(at, 0)).reverse().map((other) => ids.indexOf(other)).find((j) => j >= 0);
-    const after = order.slice(at + 1).map((other) => ids.indexOf(other)).find((j) => j >= 0);
+    const before = order
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .map((other) => ids.indexOf(other))
+      .find((j) => j >= 0);
+    const after = order
+      .slice(at + 1)
+      .map((other) => ids.indexOf(other))
+      .find((j) => j >= 0);
     const j = before !== undefined ? before + 1 : after !== undefined ? after : at <= 0 ? 0 : out.length;
     out = [...out.slice(0, j), item, ...out.slice(j)];
   }
@@ -395,7 +422,9 @@ function prune(queryClient: QueryClient) {
     return data === undefined ? [] : [readNumber.get(data as object) ?? 0];
   });
   const done = [...state.intents]
-    .filter(([, intent]) => intent.inFlight === 0 && intent.after !== null && kept.every((number) => number > intent.after!))
+    .filter(
+      ([, intent]) => intent.inFlight === 0 && intent.after !== null && kept.every((number) => number > intent.after!),
+    )
     .map(([id]) => id);
   if (done.length === 0) return;
   const intents = new Map(state.intents);
@@ -444,7 +473,8 @@ function change(queryClient: QueryClient, state: Writes, id: string, patch: (int
 }
 
 /** Whether an intent still counts over this snapshot. */
-const counts = (intent: Intent, now: object) => intent.inFlight > 0 || intent.after === null || (readNumber.get(now) ?? 0) <= intent.after;
+const counts = (intent: Intent, now: object) =>
+  intent.inFlight > 0 || intent.after === null || (readNumber.get(now) ?? 0) <= intent.after;
 
 /**
  * For each task with an occurrence that an intent that counts wants open after its action was carried out (an undo),
@@ -460,9 +490,18 @@ function followersOf(live: [string, Intent][]): Followers {
     ),
   );
 }
-const isFollower = (followers: Followers, entry: { task_id: string; occurrence_id?: string }, date: string | undefined) => {
+const isFollower = (
+  followers: Followers,
+  entry: { task_id: string; occurrence_id?: string },
+  date: string | undefined,
+) => {
   const follower = followers.get(entry.task_id);
-  return follower !== undefined && entry.occurrence_id !== undefined && entry.occurrence_id !== follower.id && date === follower.date;
+  return (
+    follower !== undefined &&
+    entry.occurrence_id !== undefined &&
+    entry.occurrence_id !== follower.id &&
+    date === follower.date
+  );
 };
 
 /**
@@ -473,7 +512,11 @@ const isFollower = (followers: Followers, entry: { task_id: string; occurrence_i
  * occurrence it opened cannot be told apart, and the row is laid back as before.
  */
 const canLayBack = (id: string, intent: Intent, shown: readonly { task_id: string; occurrence_id?: string }[]) =>
-  !intent.answered || !shown.some((entry) => entry.task_id === intent.entry.task_id && entry.occurrence_id !== undefined && entry.occurrence_id !== id);
+  !intent.answered ||
+  !shown.some(
+    (entry) =>
+      entry.task_id === intent.entry.task_id && entry.occurrence_id !== undefined && entry.occurrence_id !== id,
+  );
 
 /** The snapshot with the intents that still count laid over it. */
 export function withIntents(now: Now, intents: ReadonlyMap<string, Intent>): Now {
@@ -486,7 +529,9 @@ export function withIntents(now: Now, intents: ReadonlyMap<string, Intent>): Now
     nowSections.map((section) => [
       section,
       now[section].filter(
-        (entry) => !isFollower(followers, entry, entry.date) && (intents.get(entry.occurrence_id)?.want !== "gone" || !counts(intents.get(entry.occurrence_id)!, now)),
+        (entry) =>
+          !isFollower(followers, entry, entry.date) &&
+          (intents.get(entry.occurrence_id)?.want !== "gone" || !counts(intents.get(entry.occurrence_id)!, now)),
       ),
     ]),
   ) as Record<NowSection, NowEntry[]>;
@@ -494,7 +539,14 @@ export function withIntents(now: Now, intents: ReadonlyMap<string, Intent>): Now
   for (const section of nowSections) {
     const list = lists[section];
     const back = live
-      .filter(([id, intent]) => intent.want === "open" && intent.surface === "now" && intent.group === section && !inServer.has(id) && canLayBack(id, intent, shown))
+      .filter(
+        ([id, intent]) =>
+          intent.want === "open" &&
+          intent.surface === "now" &&
+          intent.group === section &&
+          !inServer.has(id) &&
+          canLayBack(id, intent, shown),
+      )
       .map(([id, intent]) => ({ id, item: intent.entry as NowEntry, order: intent.order }));
     out[section] = back.length ? laidIn(list, (entry) => entry.occurrence_id, back) : list;
   }
@@ -527,13 +579,18 @@ export function withUpcomingIntents(snapshot: Upcoming, intents: ReadonlyMap<str
     }),
   }));
   const shown = shownDays.flatMap((day) => day.entries);
-  const back = live.filter(([id, intent]) => intent.want === "open" && intent.surface === "upcoming" && !inServer.has(id) && canLayBack(id, intent, shown));
+  const back = live.filter(
+    ([id, intent]) =>
+      intent.want === "open" && intent.surface === "upcoming" && !inServer.has(id) && canLayBack(id, intent, shown),
+  );
   const dates = new Set([...upcoming.days.map((day) => day.date), ...back.map(([, intent]) => intent.group)]);
   const days = [...dates]
     .sort()
     .map((date): UpcomingDay => {
       const entries = shownDays.find((day) => day.date === date)?.entries ?? [];
-      const mine = back.filter(([, intent]) => intent.group === date).map(([id, intent]) => ({ id, item: intent.entry as ActionableEntry, order: intent.order }));
+      const mine = back
+        .filter(([, intent]) => intent.group === date)
+        .map(([id, intent]) => ({ id, item: intent.entry as ActionableEntry, order: intent.order }));
       return { date, entries: mine.length ? laidIn<UpcomingEntry>(entries, upcomingKey, mine) : entries };
     })
     .filter((day) => day.entries.length > 0);
@@ -541,7 +598,14 @@ export function withUpcomingIntents(snapshot: Upcoming, intents: ReadonlyMap<str
 }
 
 /** How a write ended, for the screen: carried out, refused (with why), not sent (the write it followed was refused), or its session is over. */
-export type Outcome = { kind: "ok"; /** The date of the next occurrence a complete or a discard of a repeating task set, when one follows. */ nextDate?: string } | { kind: "refused"; error: unknown } | { kind: "skipped" } | { kind: "ended" };
+export type Outcome =
+  | {
+      kind: "ok";
+      /** The date of the next occurrence a complete or a discard of a repeating task set, when one follows. */ nextDate?: string;
+    }
+  | { kind: "refused"; error: unknown }
+  | { kind: "skipped" }
+  | { kind: "ended" };
 
 /** Sends it; for a complete or a discard, answers with the date of the next occurrence it set, if one follows. */
 async function post(path: "complete" | "discard" | "undo", occurrenceId: string): Promise<string | undefined> {
@@ -587,7 +651,13 @@ function enqueue(
       if (!alive()) return { kind: "ended" }; // the session this belonged to is over: nothing of it reaches the next
       const want = outcome.kind === "refused" ? onRefused(outcome.error) : null;
       const next = outcome.kind === "ok" && outcome.nextDate ? { next: outcome.nextDate } : {};
-      change(queryClient, state, id, (intent) => ({ inFlight: intent.inFlight - 1, after: readsStarted, answered: true, ...(want ? { want } : {}), ...next }));
+      change(queryClient, state, id, (intent) => ({
+        inFlight: intent.inFlight - 1,
+        after: readsStarted,
+        answered: true,
+        ...(want ? { want } : {}),
+        ...next,
+      }));
       void invalidateNow(queryClient);
       void invalidateUpcoming(queryClient);
       void invalidateTaskList(queryClient);
@@ -624,11 +694,26 @@ export function occurrenceWrites(queryClient: QueryClient) {
       return () => void refused.delete(tell);
     },
     /** Completes or discards: the entry leaves Now at once. `order` is the ids of its section as shown, to lay it back in place. */
-    act(action: OccurrenceAction, entry: NowEntry | ActionableEntry, group: string, order: readonly string[], surface: Surface = "now"): Promise<Outcome> {
+    act(
+      action: OccurrenceAction,
+      entry: NowEntry | ActionableEntry,
+      group: string,
+      order: readonly string[],
+      surface: Surface = "now",
+    ): Promise<Outcome> {
       const state = writesOf(queryClient);
       const id = entry.occurrence_id;
       const inFlight = state.intents.get(id)?.inFlight ?? 0;
-      state.intents = new Map(state.intents).set(id, { entry, surface, group, order, want: "gone", inFlight: inFlight + 1, after: null, answered: false });
+      state.intents = new Map(state.intents).set(id, {
+        entry,
+        surface,
+        group,
+        order,
+        want: "gone",
+        inFlight: inFlight + 1,
+        after: null,
+        answered: false,
+      });
       notify(queryClient);
       return enqueue(
         queryClient,
@@ -644,7 +729,13 @@ export function occurrenceWrites(queryClient: QueryClient) {
      * forgotten (see `prune`) was carried out. `next` is the date of the occurrence that action opened, when its answer
      * has named it: the intent may have been forgotten since, and only that occurrence is taken back.
      */
-    undo(entry: NowEntry | ActionableEntry, group: string, order: readonly string[], surface: Surface = "now", next?: string): Promise<Outcome> {
+    undo(
+      entry: NowEntry | ActionableEntry,
+      group: string,
+      order: readonly string[],
+      surface: Surface = "now",
+      next?: string,
+    ): Promise<Outcome> {
       const state = writesOf(queryClient);
       const id = entry.occurrence_id;
       const intent = state.intents.get(id);
@@ -779,7 +870,9 @@ export function useTaskLife(taskId: string) {
   const keepPaused = async (saved: SavedTask, sentAfter: number) => {
     const entry = taskKeys.one(taskId);
     await queryClient.cancelQueries({ queryKey: entry, exact: true });
-    queryClient.setQueryData<TaskDetail>(entry, (was) => (was && (readNumber.get(was) ?? 0) <= sentAfter ? { ...was, paused: saved.paused } : was));
+    queryClient.setQueryData<TaskDetail>(entry, (was) =>
+      was && (readNumber.get(was) ?? 0) <= sentAfter ? { ...was, paused: saved.paused } : was,
+    );
     await invalidateEntries(queryClient, { queryKey: entry, exact: true });
   };
   const pause = useMutation({

@@ -29,7 +29,9 @@ const external = Boolean(process.env.SCREENSHOT_URL);
 const base = new URL(process.env.SCREENSHOT_URL || `http://localhost:${port}`).origin;
 const { SCREENSHOT_EMAIL: email, SCREENSHOT_PASSWORD: password } = process.env;
 if (external && (!email || !password)) {
-  throw new Error("Set both SCREENSHOT_EMAIL and SCREENSHOT_PASSWORD for the existing test account when using SCREENSHOT_URL");
+  throw new Error(
+    "Set both SCREENSHOT_EMAIL and SCREENSHOT_PASSWORD for the existing test account when using SCREENSHOT_URL",
+  );
 }
 const widths = [375, 1280];
 // Before anyone is signed in, and behind sign-in.
@@ -120,13 +122,16 @@ try {
 
     if (external) {
       // Share the response cookie with the browser context. Keep request details out of errors.
-      const session = await context.request.post(base + "/api/v1/session", {
-        data: { email, password },
-        maxRedirects: 0,
-      }).catch(() => {
-        throw new Error("could not reach the sign-in endpoint for screenshots");
-      });
-      if (session.status() !== 200) throw new Error(`could not sign in to the screenshots account (${session.status()})`);
+      const session = await context.request
+        .post(base + "/api/v1/session", {
+          data: { email, password },
+          maxRedirects: 0,
+        })
+        .catch(() => {
+          throw new Error("could not reach the sign-in endpoint for screenshots");
+        });
+      if (session.status() !== 200)
+        throw new Error(`could not sign in to the screenshots account (${session.status()})`);
     } else {
       const email = `screenshots-${randomBytes(6).toString("hex")}@example.test`;
       const password = "correct horse battery";
@@ -167,8 +172,13 @@ try {
     };
     const kitchen = await post("/api/v1/rooms", { name: "Kitchen" });
     const garage = await post("/api/v1/rooms", { name: "Garage" });
-    const oneOff = (title, when, more = {}) => post("/api/v1/tasks", { title, schedule: { kind: "oneOff", when }, ...more });
-    const recycling = await oneOff("Take the recycling out", { mode: "scheduledDay", date: today }, { assignee_id: member.id, room_id: kitchen.id, notes: "Blue bin, before 7." });
+    const oneOff = (title, when, more = {}) =>
+      post("/api/v1/tasks", { title, schedule: { kind: "oneOff", when }, ...more });
+    const recycling = await oneOff(
+      "Take the recycling out",
+      { mode: "scheduledDay", date: today },
+      { assignee_id: member.id, room_id: kitchen.id, notes: "Blue bin, before 7." },
+    );
     await oneOff("Test the smoke detectors", { mode: "scheduledDay", date: today });
     await oneOff("Book the boiler service", { mode: "deadline", date: inDays(9) }, { assignee_id: member.id });
     await oneOff("Water the plants", { mode: "noDate" }, { room_id: garage.id });
@@ -178,7 +188,9 @@ try {
     }
     // Now, with one row inside its undo window
     await page.goto(base + "/now");
-    await page.getByRole("checkbox", { name: en.taskCard.doneLabel.replace("{{title}}", "Test the smoke detectors") }).check({ force: true });
+    await page
+      .getByRole("checkbox", { name: en.taskCard.doneLabel.replace("{{title}}", "Test the smoke detectors") })
+      .check({ force: true });
     await shoot("now-undo");
     await shoot("editor-new", "/tasks/new");
     await shoot("editor-edit", `/tasks/${recycling.id}`);

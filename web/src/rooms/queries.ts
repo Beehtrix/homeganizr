@@ -52,7 +52,9 @@ export function useRooms() {
   );
   const select = useCallback(
     (rooms: Room[]) => {
-      const order = overlay.pending ?? (overlay.saved && (readNumber.get(rooms) ?? 0) <= overlay.saved.after ? overlay.saved.ids : null);
+      const order =
+        overlay.pending ??
+        (overlay.saved && (readNumber.get(rooms) ?? 0) <= overlay.saved.after ? overlay.saved.ids : null);
       return order ? inOrder(rooms, order) : rooms;
     },
     [overlay],
@@ -61,9 +63,16 @@ export function useRooms() {
 }
 
 /** Why a request about a room was refused, in the contract's terms; "failed" is anything else. */
-export type RoomRefusal = "invalid_name" | "room_name_taken" | "too_many_rooms" | "room_not_found" | "rooms_changed" | "failed";
+export type RoomRefusal =
+  "invalid_name" | "room_name_taken" | "too_many_rooms" | "room_not_found" | "rooms_changed" | "failed";
 
-const refusals: readonly string[] = ["invalid_name", "room_name_taken", "too_many_rooms", "room_not_found", "rooms_changed"];
+const refusals: readonly string[] = [
+  "invalid_name",
+  "room_name_taken",
+  "too_many_rooms",
+  "room_not_found",
+  "rooms_changed",
+];
 
 export function refusalOf(error: unknown): RoomRefusal {
   if (error instanceof ServerMessage && error.code && refusals.includes(error.code)) return error.code as RoomRefusal;
@@ -271,7 +280,8 @@ export function useAddRoom() {
 export function useRenameRoom(roomId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (name: string) => ensureOk(await api.PATCH("/api/v1/rooms/{roomId}", { params: { path: { roomId } }, body: { name } })),
+    mutationFn: async (name: string) =>
+      ensureOk(await api.PATCH("/api/v1/rooms/{roomId}", { params: { path: { roomId } }, body: { name } })),
     onSettled: reconcile(queryClient),
     networkMode: "always",
   });

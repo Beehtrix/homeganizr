@@ -1,5 +1,12 @@
-.hint { margin-bottom: var(--space-4); font-size: var(--fs-small); color: var(--text-dim); }
-.rows { display: grid; gap: 10px; }
+.hint {
+  margin-bottom: var(--space-4);
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+}
+.rows {
+  display: grid;
+  gap: 10px;
+}
 
 /* One room: a handle, its name, its keys. Wraps on a phone. */
 .row {
@@ -14,8 +21,15 @@
   border-radius: var(--radius-sm);
   background: var(--surface-page);
 }
-.dragging { z-index: 1; border-color: var(--state-lit); box-shadow: var(--depth-sm) var(--depth-sm) 0 0 var(--state-slab); }
-.edit { background: var(--surface-card); border-color: var(--state-slab); }
+.dragging {
+  z-index: 1;
+  border-color: var(--state-lit);
+  box-shadow: var(--depth-sm) var(--depth-sm) 0 0 var(--state-slab);
+}
+.edit {
+  background: var(--surface-card);
+  border-color: var(--state-slab);
+}
 
 /* The handle: a small key with a grip of dots on it. A pointer drags it; the arrow keys move it. */
 .handle {
@@ -28,18 +42,28 @@
   border: 2px solid var(--border-key);
   border-radius: var(--radius-sm);
   background: var(--surface-key);
-  box-shadow: inset 0 2px 0 var(--key-bevel), var(--depth-sm) var(--depth-sm) 0 0 var(--key-slab);
+  box-shadow:
+    inset 0 2px 0 var(--key-bevel),
+    var(--depth-sm) var(--depth-sm) 0 0 var(--key-slab);
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  transition:
+    transform var(--motion-press) ease-out,
+    box-shadow var(--motion-press) ease-out;
 }
-.handle svg { width: 16px; height: 16px; fill: var(--state-lit); }
+.handle svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--state-lit);
+}
 @media (hover: hover) {
   .handle:hover:not(:active) {
     transform: translate(-1px, -1px);
-    box-shadow: inset 0 2px 0 var(--key-bevel), calc(var(--depth-sm) + 1px) calc(var(--depth-sm) + 1px) 0 0 var(--key-slab);
+    box-shadow:
+      inset 0 2px 0 var(--key-bevel),
+      calc(var(--depth-sm) + 1px) calc(var(--depth-sm) + 1px) 0 0 var(--key-slab);
   }
 }
 .handle:active,
@@ -49,12 +73,31 @@
   cursor: grabbing;
 }
 
-.main { flex: 1 1 80px; min-width: 0; }
-.name { font-weight: 700; font-size: 1.0625rem; overflow-wrap: anywhere; }
-.keys { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; padding: 0 var(--depth-sm) var(--depth-sm) 0; }
+.main {
+  flex: 1 1 80px;
+  min-width: 0;
+}
+.name {
+  font-weight: 700;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+  padding: 0 var(--depth-sm) var(--depth-sm) 0;
+}
 
-.form { display: grid; gap: 14px; width: 100%; }
-.form .keys { margin-left: 0; }
+.form {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+}
+.form .keys {
+  margin-left: 0;
+}
 
 .fieldNote {
   margin: 0;
@@ -65,7 +108,9 @@
   background: var(--surface-well);
   color: var(--text-strong);
 }
-.listNote { margin-top: var(--space-3); }
+.listNote {
+  margin-top: var(--space-3);
+}
 
 .add {
   display: grid;

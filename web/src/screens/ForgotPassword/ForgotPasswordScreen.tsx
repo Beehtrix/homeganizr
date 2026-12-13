@@ -26,7 +26,11 @@ export function ForgotPasswordScreen() {
   const [sent, setSent] = useState(false);
   return (
     <RedirectIfMember>
-      {sent ? <LinkOnItsWay onAgain={() => setSent(false)} /> : <AskForm email={email} setEmail={setEmail} onSent={() => setSent(true)} />}
+      {sent ? (
+        <LinkOnItsWay onAgain={() => setSent(false)} />
+      ) : (
+        <AskForm email={email} setEmail={setEmail} onSent={() => setSent(true)} />
+      )}
     </RedirectIfMember>
   );
 }
@@ -53,7 +57,15 @@ function LinkOnItsWay({ onAgain }: { onAgain: () => void }) {
   );
 }
 
-function AskForm({ email, setEmail, onSent }: { email: string; setEmail: (email: string) => void; onSent: () => void }) {
+function AskForm({
+  email,
+  setEmail,
+  onSent,
+}: {
+  email: string;
+  setEmail: (email: string) => void;
+  onSent: () => void;
+}) {
   const { t } = useTranslation();
   const field = useRef<HTMLInputElement>(null);
   const { note, noteKey, noteId, show, clear, about } = useNote<Note>();
@@ -78,7 +90,9 @@ function AskForm({ email, setEmail, onSent }: { email: string; setEmail: (email:
       } catch (error) {
         // The server's own words for a refusal (an email that cannot be one, the wait note); a plain line for the rest.
         show(
-          error instanceof ServerMessage ? { kind: "server", message: error.message, field: "email" } : { kind: "unavailable", field: "email" },
+          error instanceof ServerMessage
+            ? { kind: "server", message: error.message, field: "email" }
+            : { kind: "unavailable", field: "email" },
           { inLanguage: error instanceof ServerMessage },
         );
         field.current?.focus();

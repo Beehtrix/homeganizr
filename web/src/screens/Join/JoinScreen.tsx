@@ -4,7 +4,14 @@ import { Button, ButtonLink } from "../../components/Button/Button";
 import { TextInput } from "../../components/TextInput/TextInput";
 import { AuthHeading, AuthLayout, authStyles } from "../Auth/AuthLayout";
 import { NoteRegion, useNote } from "../Auth/Note";
-import { forgetLink, linkFailure, newPasswordProblem, useLinkEntry, useOpenAccount, type LinkMap } from "../Auth/emailLink";
+import {
+  forgetLink,
+  linkFailure,
+  newPasswordProblem,
+  useLinkEntry,
+  useOpenAccount,
+  type LinkMap,
+} from "../Auth/emailLink";
 import { maxPasswordLength } from "../Auth/password";
 import { RedirectIfMember, SessionStatus } from "../../session/RequireMember";
 import { useAcceptInvite, useCookieRequest, useMe } from "../../session/queries";
@@ -33,12 +40,7 @@ export function JoinScreen({ links, setLinks }: { links: JoinLinks; setLinks: Di
   if (me.data && phase === "idle" && token) return <JoinSignedIn />;
   const form =
     entry !== undefined && token ? (
-      <JoinForm
-        key={entry}
-        token={token}
-        setPhase={setPhase}
-        forgetLink={() => forgetLink(setLinks, entry)}
-      />
+      <JoinForm key={entry} token={token} setPhase={setPhase} forgetLink={() => forgetLink(setLinks, entry)} />
     ) : (
       <JoinUnusable />
     );
@@ -83,11 +85,18 @@ function JoinUnusable() {
 }
 
 type Note = { field?: "password" } & (
-  | { kind: "passwordShort" | "passwordLong" | "unavailable" | "conflict" }
-  | { kind: "server"; message: string }
+  { kind: "passwordShort" | "passwordLong" | "unavailable" | "conflict" } | { kind: "server"; message: string }
 );
 
-function JoinForm({ token, setPhase, forgetLink: forget }: { token: string; setPhase: (phase: Phase) => void; forgetLink: () => void }) {
+function JoinForm({
+  token,
+  setPhase,
+  forgetLink: forget,
+}: {
+  token: string;
+  setPhase: (phase: Phase) => void;
+  forgetLink: () => void;
+}) {
   const { t } = useTranslation();
   const passwordField = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);

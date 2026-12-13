@@ -39,14 +39,20 @@ type Event = "L" | "G" | "S" | "E" | "D" | "I" | "C";
 type Case = { events: Event[]; save: Save; read: Read; who: Who | null; earlier: boolean };
 
 const alex: Me = { ...sam, member: { ...sam.member, id: "alex-id", name: "Alex" } };
-const withLanguage = (me: Me, language: Me["member"]["language"]): Me => ({ ...me, member: { ...me.member, language, time_format: me.member.chosen_time_format ?? (language === "en" ? "h12" : "h24") } });
+const withLanguage = (me: Me, language: Me["member"]["language"]): Me => ({
+  ...me,
+  member: { ...me.member, language, time_format: me.member.chosen_time_format ?? (language === "en" ? "h12" : "h24") },
+});
 
 function permutations<T>(items: T[]): T[][] {
   if (items.length <= 1) return [items];
-  return items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+  );
 }
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const settle = async () => {
   // setImmediate, not setTimeout: a chain of timeouts is slowed to 4ms each, and there are thousands of cases.
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -72,7 +78,8 @@ function cases(): Case[] {
             if (save === "unauthorized" && read !== "before") continue; // revoked: a read that answers was made before
             if ((read === "newer" || read === "other") && echo) continue; // the socket was away: no echo
             if (read === "other" && family.events.length > 3) continue; // the cookie changed hands: one session only
-            for (const who of family.who) for (const earlier of [false, true]) all.push({ events: order, save, read, who, earlier });
+            for (const who of family.who)
+              for (const earlier of [false, true]) all.push({ events: order, save, read, who, earlier });
           }
         }
       }
@@ -83,7 +90,8 @@ function cases(): Case[] {
 
 /** Runs one case and returns what the invariants are checked against. */
 async function run({ events, save, read, who, earlier }: Case) {
-  const serverHolds: Me["member"]["language"] = read === "newer" ? "fr" : save === "refused" || save === "unauthorized" ? "en" : "es";
+  const serverHolds: Me["member"]["language"] =
+    read === "newer" ? "fr" : save === "refused" || save === "unauthorized" ? "en" : "es";
   const signsOut = events.includes("D");
   const answers: Partial<Record<"G" | "S" | "D", () => void>> = {};
   const server = { cookie: "old" as "old" | "new" | null };
@@ -91,7 +99,13 @@ async function run({ events, save, read, who, earlier }: Case) {
   const signIns = { sam: withLanguage(sam, serverHolds), alex };
   /** What a read made now would return: who the cookie belongs to, as the server holds them. */
   const fresh = (): Me | null =>
-    server.cookie === null ? null : server.cookie === "new" ? signIns[who!] : read === "other" ? alex : withLanguage(sam, serverHolds);
+    server.cookie === null
+      ? null
+      : server.cookie === "new"
+        ? signIns[who!]
+        : read === "other"
+          ? alex
+          : withLanguage(sam, serverHolds);
 
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const request = input as Request;
@@ -101,7 +115,9 @@ async function run({ events, save, read, who, earlier }: Case) {
         // The page loading, then the earlier read if any (from before the save), then the reconnect's, held; any later one at once.
         const reads = fetch.mock.calls.filter(([r]) => (r as Request).method === "GET").length - (earlier ? 1 : 0);
         if (reads <= 1) return resolve(json(200, sam));
-        if (reads === 2) return void (answers.G = () => resolve(json(200, read === "other" ? alex : withLanguage(sam, read === "before" ? "en" : serverHolds))));
+        if (reads === 2)
+          return void (answers.G = () =>
+            resolve(json(200, read === "other" ? alex : withLanguage(sam, read === "before" ? "en" : serverHolds))));
         const now = fresh();
         return resolve(now ? json(200, now) : json(401, { code: "not_signed_in", message: "Sign in first." }));
       }
@@ -113,11 +129,13 @@ async function run({ events, save, read, who, earlier }: Case) {
             : save === "refused"
               ? resolve(json(500, { code: "unavailable", message: "Boom." }))
               : save === "unauthorized"
-                ? (server.cookie === "old" && (server.cookie = null), resolve(json(401, { code: "not_signed_in", message: "Sign in first." })))
+                ? (server.cookie === "old" && (server.cookie = null),
+                  resolve(json(401, { code: "not_signed_in", message: "Sign in first." })))
                 : reject(new TypeError("Failed to fetch")));
       }
-      if (key === "DELETE /api/v1/session") return void (answers.D = () => ((server.cookie = null), resolve(new Response(null, { status: 204 }))));
-      if (key === "POST /api/v1/session") return (server.cookie = "new"), resolve(json(200, signIns[who!]));
+      if (key === "DELETE /api/v1/session")
+        return void (answers.D = () => ((server.cookie = null), resolve(new Response(null, { status: 204 }))));
+      if (key === "POST /api/v1/session") return ((server.cookie = "new"), resolve(json(200, signIns[who!])));
       reject(new Error(`unexpected ${key}`));
     });
     return new Promise<Response>((resolve, reject) => {
@@ -147,7 +165,11 @@ async function run({ events, save, read, who, earlier }: Case) {
 
   // The session's last event: a sign-in is sent only once the sign-out is answered, so it comes after every end of
   // this window's own session; a session.ended after it comes from the old session's socket and ends nothing.
-  const lastSessionEvent = who ? "start" : events.includes("E") || events.includes("D") || save === "unauthorized" ? "end" : "start";
+  const lastSessionEvent = who
+    ? "start"
+    : events.includes("E") || events.includes("D") || save === "unauthorized"
+      ? "end"
+      : "start";
   for (const event of events) {
     if (event === "L") socket.receive({ type: "me.updated", me: withLanguage(sam, "es") });
     if (event === "E") socket.receive({ type: "session.ended" });
@@ -162,7 +184,14 @@ async function run({ events, save, read, who, earlier }: Case) {
   connection.close();
   unwatch();
   fetch.mockRestore();
-  return { me: client.getQueryData<Me | null>(sessionKeys.me), pending: readPendingLanguage(), busy, lastSessionEvent, cookie: server.cookie, now: fresh() };
+  return {
+    me: client.getQueryData<Me | null>(sessionKeys.me),
+    pending: readPendingLanguage(),
+    busy,
+    lastSessionEvent,
+    cookie: server.cookie,
+    now: fresh(),
+  };
 }
 
 afterEach(() => window.localStorage.clear());
@@ -173,7 +202,10 @@ test("every order of the events around a language save, a sign-out and a sign-in
   for (const c of all) {
     const { me, pending, busy, lastSessionEvent, cookie, now } = await run(c);
     const name = `${c.events.join(" ")} | save ${c.save}, read ${c.read}${c.earlier ? ", after an earlier read" : ""}${c.who ? `, sign-in as ${c.who}` : ""}`;
-    const fail = (why: string) => broken.push(`${name}: ${why} (me ${me === null ? "null" : `${me?.member.id}/${me?.member.language}`}, pending ${JSON.stringify(pending)})`);
+    const fail = (why: string) =>
+      broken.push(
+        `${name}: ${why} (me ${me === null ? "null" : `${me?.member.id}/${me?.member.language}`}, pending ${JSON.stringify(pending)})`,
+      );
     if (busy) fail("a request was still pending");
     // The entry is null exactly when the last session event was an end; after a sign-in it is who signed in.
     if (lastSessionEvent === "end") {
@@ -193,16 +225,20 @@ test("every order of the events around a language save, a sign-out and a sign-in
     const expected = c.who ? withLanguage(now, "fr") : now;
     if (me.member.id !== expected.member.id) fail("another member's data");
     if (c.who && cookie !== "new") fail("the new session's cookie was cleared by the old sign-out's answer");
-    if (c.who && (pending?.member !== me.member.id || pending.language !== "fr")) fail("the new member's own choice is not pending");
+    if (c.who && (pending?.member !== me.member.id || pending.language !== "fr"))
+      fail("the new member's own choice is not pending");
     // One member's pending choice never appears under another, and none survives into a new session.
     if (pending && pending.member !== me.member.id) fail("a pending choice under another member");
     // Shown: the pending choice while there is one, otherwise what the server holds.
-    if (pending ? me.member.language !== pending.language : me.member.language !== expected.member.language) fail("the wrong language");
+    if (pending ? me.member.language !== pending.language : me.member.language !== expected.member.language)
+      fail("the wrong language");
     // No pending choice survives a confirmation (the save's answer, or a snapshot that says the same language).
-    const confirmed = !c.who && (c.save === "ok" || c.events.includes("L") || (c.read === "after" && now.member.language === "es"));
+    const confirmed =
+      !c.who && (c.save === "ok" || c.events.includes("L") || (c.read === "after" && now.member.language === "es"));
     if (pending && confirmed) fail("a pending choice survived its confirmation");
     // Converged: what is on screen is what the server holds, with the pending choice on top if one is left.
-    if (JSON.stringify(me) !== JSON.stringify(pending ? withLanguage(now, pending.language) : now)) fail("not what the server holds");
+    if (JSON.stringify(me) !== JSON.stringify(pending ? withLanguage(now, pending.language) : now))
+      fail("not what the server holds");
   }
   expect(broken).toEqual([]);
   expect(all.length).toBe(24_340); // so that a change to the families is seen

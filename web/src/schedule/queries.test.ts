@@ -3,7 +3,11 @@ import { applyTasksChanged } from "../tasks/queries";
 import { removeMemberQueries } from "../lib/queryKeys";
 import { scheduleKeys, schedulePreviewQuery, type Schedule } from "./queries";
 
-const schedule: Schedule = { kind: "calendar", from: "2026-12-05", rule: { pattern: "weekdays", every: 1, weekdays: ["monday"] } };
+const schedule: Schedule = {
+  kind: "calendar",
+  from: "2026-12-05",
+  rule: { pattern: "weekdays", every: 1, weekdays: ["monday"] },
+};
 const preview = { sentence: "Every Monday.", note: null, nextDates: ["2026-12-07"] };
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -18,7 +22,10 @@ test("the key belongs to the member, carries the language and the schedule", () 
 test("it posts the schedule and is dropped at sign-out", async () => {
   const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(200, preview));
   const client = new QueryClient();
-  await expect(client.fetchQuery(schedulePreviewQuery("en", schedule))).resolves.toEqual({ ...preview, kind: "calendar" });
+  await expect(client.fetchQuery(schedulePreviewQuery("en", schedule))).resolves.toEqual({
+    ...preview,
+    kind: "calendar",
+  });
   expect(fetchSpy).toHaveBeenCalledTimes(1);
   removeMemberQueries(client);
   expect(client.getQueryData(scheduleKeys.preview("en", schedule))).toBeUndefined();
@@ -26,7 +33,9 @@ test("it posts the schedule and is dropped at sign-out", async () => {
 
 test("the server's message is kept when it refuses", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(json(400, { code: "bad", message: "Pick a day." }));
-  await expect(new QueryClient().fetchQuery(schedulePreviewQuery("en", schedule))).rejects.toMatchObject({ message: "Pick a day." });
+  await expect(new QueryClient().fetchQuery(schedulePreviewQuery("en", schedule))).rejects.toMatchObject({
+    message: "Pick a day.",
+  });
 });
 
 test("a task being edited is named in the question and in its key, so its dates are not those of a new task", async () => {
@@ -43,7 +52,11 @@ test("a task being edited is named in the question and in its key, so its dates 
 
 test("tasks.changed while a preview is on its way reads only the preview on screen again, never the drafts left behind", async () => {
   const taskId = "0198d000-0000-7000-8000-000000000007";
-  const draft = (n: number): Schedule => ({ kind: "calendar", from: "2026-12-05", rule: { pattern: "interval", every: n, unit: "days" } });
+  const draft = (n: number): Schedule => ({
+    kind: "calendar",
+    from: "2026-12-05",
+    rule: { pattern: "interval", every: n, unit: "days" },
+  });
   const client = new QueryClient();
   const asked: string[] = [];
   let readsOfOpen = 0;
@@ -77,8 +90,12 @@ test("tasks.changed while a preview is on its way reads only the preview on scre
 });
 
 test("the policy is named in the question and in its key, so that the dates are the ones that policy gives", async () => {
-  expect(scheduleKeys.preview("en", schedule, undefined, "autoDiscard")).not.toEqual(scheduleKeys.preview("en", schedule));
-  expect(scheduleKeys.preview("en", schedule, undefined, "autoDiscard")).not.toEqual(scheduleKeys.preview("en", schedule, undefined, "staysUntilHandled"));
+  expect(scheduleKeys.preview("en", schedule, undefined, "autoDiscard")).not.toEqual(
+    scheduleKeys.preview("en", schedule),
+  );
+  expect(scheduleKeys.preview("en", schedule, undefined, "autoDiscard")).not.toEqual(
+    scheduleKeys.preview("en", schedule, undefined, "staysUntilHandled"),
+  );
   const taskId = "0198d000-0000-7000-8000-000000000007";
   const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, preview));
   const client = new QueryClient();
@@ -96,5 +113,7 @@ test("tasks.changed marks out of date the previews of a task being edited, whate
   await client.fetchQuery(schedulePreviewQuery("en", schedule, undefined, "autoDiscard"));
   applyTasksChanged(client);
   expect(client.getQueryState(scheduleKeys.preview("en", schedule, taskId, "autoDiscard"))?.isInvalidated).toBe(true);
-  expect(client.getQueryState(scheduleKeys.preview("en", schedule, undefined, "autoDiscard"))?.isInvalidated).toBe(false);
+  expect(client.getQueryState(scheduleKeys.preview("en", schedule, undefined, "autoDiscard"))?.isInvalidated).toBe(
+    false,
+  );
 });

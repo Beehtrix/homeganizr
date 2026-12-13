@@ -87,7 +87,14 @@ test("tab order on the phone: logo, House, the page, then the navigation keys", 
 test("the shell asks the server only who is signed in", async () => {
   await renderAt("/tasks");
   // All tasks reads its own list, and the members and rooms its filters offer; nothing else.
-  await waitFor(() => expect([...server.requests].sort()).toEqual(["GET /api/v1/me", "GET /api/v1/members", "GET /api/v1/rooms", "GET /api/v1/tasks"]));
+  await waitFor(() =>
+    expect([...server.requests].sort()).toEqual([
+      "GET /api/v1/me",
+      "GET /api/v1/members",
+      "GET /api/v1/rooms",
+      "GET /api/v1/tasks",
+    ]),
+  );
 });
 
 test("the editor uses the plain page title with a Back key", async () => {

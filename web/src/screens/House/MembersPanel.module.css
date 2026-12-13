@@ -11,11 +11,23 @@
   font-size: 1.125rem;
   line-height: 1;
 }
-.yellow { background: var(--member-yellow); }
-.lime { background: var(--member-lime); }
-.violet { background: var(--member-violet); }
-.sky { background: var(--member-sky); }
-.neutral { border: 2px dashed var(--border-key); background: transparent; color: var(--text-dim); }
+.yellow {
+  background: var(--member-yellow);
+}
+.lime {
+  background: var(--member-lime);
+}
+.violet {
+  background: var(--member-violet);
+}
+.sky {
+  background: var(--member-sky);
+}
+.neutral {
+  border: 2px dashed var(--border-key);
+  background: transparent;
+  color: var(--text-dim);
+}
 
 .tag {
   display: inline-flex;
@@ -33,16 +45,36 @@
   vertical-align: middle;
   color: var(--state-lit);
 }
-.dim { color: var(--text-dim); }
-.role { color: var(--tag-role); }
+.dim {
+  color: var(--text-dim);
+}
+.role {
+  color: var(--tag-role);
+}
 
-.sub { display: block; font-size: var(--fs-small); color: var(--text-dim); overflow-wrap: anywhere; }
-.waiting { border-style: dashed; }
+.sub {
+  display: block;
+  font-size: var(--fs-small);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.waiting {
+  border-style: dashed;
+}
 
-.fields { display: grid; gap: 14px; }
-.addKey { padding: 0 var(--depth-sm) var(--depth-sm) 0; }
+.fields {
+  display: grid;
+  gap: 14px;
+}
+.addKey {
+  padding: 0 var(--depth-sm) var(--depth-sm) 0;
+}
 
 /* The panel itself takes focus after a retry whose key has gone (a member who cannot add anyone): no ring on a block. */
-.panel:focus { outline: none; }
+.panel:focus {
+  outline: none;
+}
 /* A waiting invite's mark sits at the top beside the name, as in a member's row, not in the middle of the taller block. */
-.waiting .mark { align-self: flex-start; }
+.waiting .mark {
+  align-self: flex-start;
+}

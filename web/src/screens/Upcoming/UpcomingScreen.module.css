@@ -1,5 +1,9 @@
-.notes { min-height: 0; }
-.hint { color: var(--text-dim); }
+.notes {
+  min-height: 0;
+}
+.hint {
+  color: var(--text-dim);
+}
 
 /* A plain line: information, never an alarm (the same look as the notes on Now). */
 .note {
@@ -12,12 +16,26 @@
   color: var(--text-strong);
 }
 
-.upc { display: grid; gap: var(--space-5); }
-.aside { display: grid; gap: var(--space-5); min-width: 0; }
-.listArea { min-width: 0; }
+.upc {
+  display: grid;
+  gap: var(--space-5);
+}
+.aside {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.listArea {
+  min-width: 0;
+}
 
-.group + .group { margin-top: 22px; }
-.list { display: grid; gap: 10px; }
+.group + .group {
+  margin-top: 22px;
+}
+.list {
+  display: grid;
+  gap: 10px;
+}
 
 /* A date: its tile, its name and how far it is. On the phone it stays at the top while its rows are read. */
 .head {
@@ -44,21 +62,60 @@
   border-radius: var(--radius-sm);
   background: var(--surface-card);
 }
-.dow { font-family: var(--font-pixel); font-size: 0.6875rem; line-height: 1; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
-.num { font-family: var(--font-display); font-size: 1.25rem; line-height: 1; color: var(--text-strong); }
-.title { font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; scroll-margin-top: 70px; }
-.sub { display: block; margin-top: 3px; }
-.soon .tile { border-color: var(--state-lit); }
-.soon .num, .soon .title { color: var(--state-lit); }
+.dow {
+  font-family: var(--font-pixel);
+  font-size: 0.6875rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.num {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--text-strong);
+}
+.title {
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 70px;
+}
+.sub {
+  display: block;
+  margin-top: 3px;
+}
+.soon .tile {
+  border-color: var(--state-lit);
+}
+.soon .num,
+.soon .title {
+  color: var(--state-lit);
+}
 
-.end { margin-top: var(--space-5); }
+.end {
+  margin-top: var(--space-5);
+}
 
 @media (min-width: 640px) {
-  .head { margin: 0 0 12px; padding: 10px 0; }
+  .head {
+    margin: 0 0 12px;
+    padding: 10px 0;
+  }
 }
 
 @media (min-width: 1000px) {
-  .upc { grid-template-columns: 300px minmax(0, 1fr); gap: 44px; align-items: start; }
-  .aside { position: sticky; top: 28px; }
-  .head { padding-top: 14px; }
+  .upc {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 44px;
+    align-items: start;
+  }
+  .aside {
+    position: sticky;
+    top: 28px;
+  }
+  .head {
+    padding-top: 14px;
+  }
 }

@@ -93,15 +93,18 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         {
-          selector: "AssignmentExpression[left.property.name=/^(title|textContent|innerText|ariaLabel|placeholder)$/][right.type=/^(Literal|TemplateLiteral)$/]",
+          selector:
+            "AssignmentExpression[left.property.name=/^(title|textContent|innerText|ariaLabel|placeholder)$/][right.type=/^(Literal|TemplateLiteral)$/]",
           message: "Text a person reads goes through t(): write the text in en.json.",
         },
         {
-          selector: "CallExpression[callee.name=/^(alert|confirm|prompt)$/][arguments.0.type=/^(Literal|TemplateLiteral)$/]",
+          selector:
+            "CallExpression[callee.name=/^(alert|confirm|prompt)$/][arguments.0.type=/^(Literal|TemplateLiteral)$/]",
           message: "Text a person reads goes through t(): write the text in en.json.",
         },
         {
-          selector: "CallExpression[callee.property.name=/^(setAttribute)$/][arguments.0.value=/^(title|alt|placeholder|aria-label|aria-description)$/][arguments.1.type=/^(Literal|TemplateLiteral)$/]",
+          selector:
+            "CallExpression[callee.property.name=/^(setAttribute)$/][arguments.0.value=/^(title|alt|placeholder|aria-label|aria-description)$/][arguments.1.type=/^(Literal|TemplateLiteral)$/]",
           message: "Text a person reads goes through t(): write the text in en.json.",
         },
       ],

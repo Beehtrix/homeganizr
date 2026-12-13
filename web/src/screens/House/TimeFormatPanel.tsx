@@ -13,7 +13,8 @@ export function TimeFormatPanel({ member }: { member: Me["member"] }) {
   const id = useId();
   const noteId = useId();
   const save = useSaveTimeFormat(member.id);
-  const problem = save.error instanceof ServerMessage && isExpectedRefusal(save.error) ? save.error.message : t("timeFormat.failed");
+  const problem =
+    save.error instanceof ServerMessage && isExpectedRefusal(save.error) ? save.error.message : t("timeFormat.failed");
 
   const options = [
     { value: "h12", label: t("timeFormat.h12"), example: format.time("20:00", "h12") },
@@ -37,7 +38,11 @@ export function TimeFormatPanel({ member }: { member: Me["member"] }) {
         options={options}
       />
       <div role="status">
-        {save.isError ? <p id={noteId} className={styles.note}>{problem}</p> : null}
+        {save.isError ? (
+          <p id={noteId} className={styles.note}>
+            {problem}
+          </p>
+        ) : null}
       </div>
     </Panel>
   );

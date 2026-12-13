@@ -8,7 +8,11 @@ test("dragging down lands after the target, dragging up lands before it", () => 
 test("a live reorder between lift and drop does not reverse the gesture: the room still goes below what it was dropped on", () => {
   // The member saw Kitchen above Garage and dragged Kitchen down onto Garage; meanwhile somebody put Garage first.
   expect(dropOrder(["kitchen", "garage"], ["garage", "kitchen"], "kitchen", "garage")).toBeNull(); // already below it: nothing to send
-  expect(dropOrder(["kitchen", "garage", "attic"], ["garage", "attic", "kitchen"], "kitchen", "garage")).toEqual(["garage", "kitchen", "attic"]);
+  expect(dropOrder(["kitchen", "garage", "attic"], ["garage", "attic", "kitchen"], "kitchen", "garage")).toEqual([
+    "garage",
+    "kitchen",
+    "attic",
+  ]);
 });
 
 test("a room that is gone, or one that never was, sends nothing", () => {

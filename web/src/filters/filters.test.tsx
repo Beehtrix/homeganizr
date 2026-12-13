@@ -4,7 +4,23 @@ import userEvent from "@testing-library/user-event";
 import { memberKeys } from "../members/queries";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { json, mockSession, renderApp, sam } from "../test/server";
-import { alex, emptyNow, entry, garage, id, kitchen, projection, running, samMember, task, taskList, upcoming, upcomingEntry, paused, type Now } from "../test/tasks";
+import {
+  alex,
+  emptyNow,
+  entry,
+  garage,
+  id,
+  kitchen,
+  projection,
+  running,
+  samMember,
+  task,
+  taskList,
+  upcoming,
+  upcomingEntry,
+  paused,
+  type Now,
+} from "../test/tasks";
 
 let server: ReturnType<typeof mockSession>;
 afterEach(() => {
@@ -13,7 +29,11 @@ afterEach(() => {
 });
 
 const robin = { id: id("a", 3), name: "Robin", colour: "violet" } as const;
-const longName = { id: id("a", 4), name: "Bartholomew-Alexander Featherstonehaugh-Cholmondeley", colour: "sky" } as const;
+const longName = {
+  id: id("a", 4),
+  name: "Bartholomew-Alexander Featherstonehaugh-Cholmondeley",
+  colour: "sky",
+} as const;
 type Member = typeof samMember;
 
 type World = { members: Member[]; rooms: (typeof kitchen)[] };
@@ -34,7 +54,10 @@ async function start(path: string, heading: string, handlers: Handlers, state: W
 }
 
 const key = (name: string) => screen.getByRole("radio", { name });
-const keys = (group: string) => within(screen.getByRole("group", { name: group })).getAllByRole("radio").map((radio) => (radio.closest("label") as HTMLElement).textContent);
+const keys = (group: string) =>
+  within(screen.getByRole("group", { name: group }))
+    .getAllByRole("radio")
+    .map((radio) => (radio.closest("label") as HTMLElement).textContent);
 const link = (title: string) => screen.queryByRole("link", { name: title });
 
 // ---- Now ---------------------------------------------------------------------------------------------------------
@@ -44,14 +67,25 @@ const acFilter = entry(2, "Change the AC filter", { date: "2026-11-28" });
 const gutters = entry(3, "Clean the gutters", { date: "2026-11-29", room: garage });
 const boiler = entry(4, "Book the boiler service", { date: "2026-12-11", assignee: alex });
 const plants = entry(5, "Water the plants", { assignee: samMember });
-const sampleNow: Now = { today: "2026-12-02", due_today: [wiring], still_open: [acFilter, gutters], any_time: [boiler, plants] };
+const sampleNow: Now = {
+  today: "2026-12-02",
+  due_today: [wiring],
+  still_open: [acFilter, gutters],
+  any_time: [boiler, plants],
+};
 
 async function openNow(path = "/now", now: Now = sampleNow, extra: Handlers = {}, state?: World) {
   const box = { now: structuredClone(now) };
   const view = await start(path, "Now", { "GET /api/v1/now": () => json(200, box.now), ...extra }, state);
   return { ...view, box };
 }
-const nowTitles = () => screen.queryAllByRole("link").map((l) => l.textContent).filter((text) => sampleNow.due_today.concat(sampleNow.still_open, sampleNow.any_time).some((e) => e.title === text));
+const nowTitles = () =>
+  screen
+    .queryAllByRole("link")
+    .map((l) => l.textContent)
+    .filter((text) =>
+      sampleNow.due_today.concat(sampleNow.still_open, sampleNow.any_time).some((e) => e.title === text),
+    );
 
 describe("Now", () => {
   test("the keys: Who is Everyone, Mine, the other members in House's order, Nobody's; Room is Any room and the rooms in their order; nothing counts", async () => {
@@ -246,12 +280,17 @@ describe("Now", () => {
     let release: () => void = () => undefined;
     let hold = false;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const { navigate, location } = await openNow("/now", sampleNow, {
-      "GET /api/v1/rooms": async () => {
-        if (hold) await gate;
-        return json(200, state.rooms);
+    const { navigate, location } = await openNow(
+      "/now",
+      sampleNow,
+      {
+        "GET /api/v1/rooms": async () => {
+          if (hold) await gate;
+          return json(200, state.rooms);
+        },
       },
-    }, state);
+      state,
+    );
     await screen.findByRole("link", { name: "Take the recycling out" });
     hold = true;
     state.rooms = [kitchen, garage, attic];
@@ -267,9 +306,15 @@ describe("Now", () => {
   test("a cached members list whose new read failed does not remove a member it does not have", async () => {
     const state = world();
     let fail = false;
-    const { navigate, location } = await openNow("/now", sampleNow, {
-      "GET /api/v1/members": () => (fail ? json(500, { code: "internal", message: "Broken." }) : json(200, state.members)),
-    }, state);
+    const { navigate, location } = await openNow(
+      "/now",
+      sampleNow,
+      {
+        "GET /api/v1/members": () =>
+          fail ? json(500, { code: "internal", message: "Broken." }) : json(200, state.members),
+      },
+      state,
+    );
     await screen.findByRole("link", { name: "Take the recycling out" });
     fail = true;
     act(() => FakeWebSocket.all[0]!.receive({ type: "members.changed" }));
@@ -346,7 +391,13 @@ describe("Now", () => {
     const { box } = await openNow("/now?who=me");
     await screen.findByRole("link", { name: "Take the recycling out" });
     expect(nowTitles()).toEqual(["Take the recycling out", "Water the plants"]);
-    box.now = { ...box.now, any_time: [{ ...boiler, assignee: samMember }, { ...plants, assignee: alex }] };
+    box.now = {
+      ...box.now,
+      any_time: [
+        { ...boiler, assignee: samMember },
+        { ...plants, assignee: alex },
+      ],
+    };
     act(() => FakeWebSocket.all[0]!.receive({ type: "tasks.changed" }));
     await waitFor(() => expect(link("Book the boiler service")).not.toBeNull());
     expect(link("Water the plants")).toBeNull();
@@ -356,11 +407,15 @@ describe("Now", () => {
 // ---- the shell and the editor ------------------------------------------------------------------------------------
 
 describe("the filter follows the member", () => {
-  const navHref = (name: string) => within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name }).getAttribute("href");
+  const navHref = (name: string) =>
+    within(screen.getByRole("navigation", { name: "Main" }))
+      .getByRole("link", { name })
+      .getAttribute("href");
 
   test("the links to Now, Upcoming and All tasks carry Who and Room, and not Find or Sort", async () => {
     await start(`/tasks?q=bins&sort=az&who=me&room=${garage.id}`, "All tasks", {
-      "GET /api/v1/tasks": () => json(200, taskList([running(1, "Put the bins out", { assignee: samMember, room: garage })])),
+      "GET /api/v1/tasks": () =>
+        json(200, taskList([running(1, "Put the bins out", { assignee: samMember, room: garage })])),
     });
     await screen.findByRole("link", { name: "Put the bins out" });
     const carried = `?who=me&room=${garage.id}`;
@@ -371,9 +426,15 @@ describe("the filter follows the member", () => {
   });
 
   test("the header logo carries Who and Room like the navigation link to Now", async () => {
-    await start(`/tasks?who=me&room=${garage.id}`, "All tasks", { "GET /api/v1/tasks": () => json(200, taskList([running(1, "Put the bins out", { assignee: samMember, room: garage })])) });
+    await start(`/tasks?who=me&room=${garage.id}`, "All tasks", {
+      "GET /api/v1/tasks": () =>
+        json(200, taskList([running(1, "Put the bins out", { assignee: samMember, room: garage })])),
+    });
     await screen.findByRole("link", { name: "Put the bins out" });
-    expect(screen.getByRole("link", { name: "Homeganizr, Now" })).toHaveAttribute("href", `/now?who=me&room=${garage.id}`);
+    expect(screen.getByRole("link", { name: "Homeganizr, Now" })).toHaveAttribute(
+      "href",
+      `/now?who=me&room=${garage.id}`,
+    );
   });
 
   test("an unfiltered screen leaves the links plain", async () => {
@@ -386,8 +447,18 @@ describe("the filter follows the member", () => {
 
   test("choosing a screen from the menu keeps the filter, and an editor way back returns to the filtered screen", async () => {
     const { user, location } = await openNow(`/now?who=${alex.id}`, sampleNow, {
-      "GET /api/v1/upcoming": () => json(200, upcoming([{ date: "2026-12-11", entries: [upcomingEntry(4, "Book the boiler service", { assignee: alex, deadline: true })] }])),
-      [`GET /api/v1/tasks/${boiler.task_id}`]: () => json(200, task(4, "Book the boiler service", { assignee_id: alex.id })),
+      "GET /api/v1/upcoming": () =>
+        json(
+          200,
+          upcoming([
+            {
+              date: "2026-12-11",
+              entries: [upcomingEntry(4, "Book the boiler service", { assignee: alex, deadline: true })],
+            },
+          ]),
+        ),
+      [`GET /api/v1/tasks/${boiler.task_id}`]: () =>
+        json(200, task(4, "Book the boiler service", { assignee_id: alex.id })),
       "POST /api/v1/schedule/preview": () => json(200, { sentence: "Once.", note: "", nextDates: [] }),
     });
     await screen.findByRole("link", { name: "Book the boiler service" });
@@ -433,8 +504,15 @@ const sampleUpcoming = upcoming([
 async function openUpcoming(path = "/upcoming", extra: Handlers = {}) {
   return start(path, "Upcoming", { "GET /api/v1/upcoming": () => json(200, sampleUpcoming), ...extra });
 }
-const dateHeadings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).filter((text) => text !== "Calendar");
-const calendarKeys = () => within(screen.getByRole("navigation", { name: "Calendar" })).queryAllByRole("button").map((b) => b.textContent);
+const dateHeadings = () =>
+  screen
+    .getAllByRole("heading", { level: 2 })
+    .map((h) => h.textContent)
+    .filter((text) => text !== "Calendar");
+const calendarKeys = () =>
+  within(screen.getByRole("navigation", { name: "Calendar" }))
+    .queryAllByRole("button")
+    .map((b) => b.textContent);
 
 describe("Upcoming", () => {
   test("it has the same keys, in a panel beside the calendar, and says nothing with a count", async () => {
@@ -519,12 +597,19 @@ const sampleTasks = taskList(
     running(4, "Sweep the garage", { room: garage }),
     running(5, "Zebra crossing", { assignee: samMember, room: kitchen }),
   ],
-  [paused(8, "Water the garden beds", { assignee: samMember, room: kitchen }), paused(9, "Mow the lawn", { room: garage })],
+  [
+    paused(8, "Water the garden beds", { assignee: samMember, room: kitchen }),
+    paused(9, "Mow the lawn", { room: garage }),
+  ],
 );
 async function openTasks(path = "/tasks") {
   return start(path, "All tasks", { "GET /api/v1/tasks": () => json(200, sampleTasks) });
 }
-const shownTitles = () => screen.queryAllByRole("link").map((l) => l.textContent).filter((text) => !!text && sampleTasks.running.concat(sampleTasks.paused as never).some((t) => t.title === text));
+const shownTitles = () =>
+  screen
+    .queryAllByRole("link")
+    .map((l) => l.textContent)
+    .filter((text) => !!text && sampleTasks.running.concat(sampleTasks.paused as never).some((t) => t.title === text));
 
 describe("All tasks", () => {
   test("Find, Who and Room are one panel, Find first", async () => {
@@ -562,7 +647,12 @@ describe("All tasks", () => {
     expect(shownTitles()).toEqual(["Wipe the fridge shelves", "Sweep the garage", "Mow the lawn"]);
     await user.click(key("Everyone"));
     await user.click(key("Kitchen"));
-    expect(shownTitles()).toEqual(["Wipe the fridge shelves", "Put the bins out", "Zebra crossing", "Water the garden beds"]);
+    expect(shownTitles()).toEqual([
+      "Wipe the fridge shelves",
+      "Put the bins out",
+      "Zebra crossing",
+      "Water the garden beds",
+    ]);
   });
 
   test("filters combine with Find and Sort, and all three are in the address", async () => {

@@ -34,7 +34,9 @@ test.each([
 });
 
 test("a browser that reports a legacy name gets the current one, shown by city, while the report is kept", () => {
-  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Calcutta" } as Intl.ResolvedDateTimeFormatOptions);
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+    timeZone: "Asia/Calcutta",
+  } as Intl.ResolvedDateTimeFormatOptions);
   try {
     expect(reportedTimeZone()).toBe("Asia/Calcutta");
     expect(browserTimeZone()).toBe("Asia/Kolkata");

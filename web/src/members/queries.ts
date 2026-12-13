@@ -1,4 +1,11 @@
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { api } from "../api/client";
 import { ensureOk, serverError } from "../api/request";
 import { ServerMessage } from "../api/serverMessage";
@@ -93,11 +100,18 @@ export function inviteRefusalOf(error: unknown): { reason: InviteRefusal; messag
   return { reason: "failed", message: "" };
 }
 
-export type MemberRefusal = "member_not_found" | "owner_cannot_be_removed" | "not_household_owner" | "unavailable" | "failed";
+export type MemberRefusal =
+  "member_not_found" | "owner_cannot_be_removed" | "not_household_owner" | "unavailable" | "failed";
 
 export function memberRefusalOf(error: unknown): { reason: MemberRefusal; message: string } {
-  const known: readonly string[] = ["member_not_found", "owner_cannot_be_removed", "not_household_owner", "unavailable"];
-  if (error instanceof ServerMessage && error.code && known.includes(error.code)) return { reason: error.code as MemberRefusal, message: error.message };
+  const known: readonly string[] = [
+    "member_not_found",
+    "owner_cannot_be_removed",
+    "not_household_owner",
+    "unavailable",
+  ];
+  if (error instanceof ServerMessage && error.code && known.includes(error.code))
+    return { reason: error.code as MemberRefusal, message: error.message };
   return { reason: "failed", message: "" };
 }
 
@@ -126,7 +140,8 @@ export function useAddInvite() {
 export function useResendInvite() {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (inviteId: string) => ensureOk(await api.POST("/api/v1/invites/{inviteId}/resend", { params: { path: { inviteId } } })),
+    mutationFn: async (inviteId: string) =>
+      ensureOk(await api.POST("/api/v1/invites/{inviteId}/resend", { params: { path: { inviteId } } })),
     onSettled: reconcile(queryClient),
     networkMode: "always",
   });

@@ -75,48 +75,51 @@ export function App() {
     <>
       <RouteChange />
       <Routes>
-      <Route path="/" element={<Navigate to="/now" replace />} />
-      <Route
-        path="/signin"
-        element={
-          <RedirectIfMember>
-            <SignInScreen />
-          </RedirectIfMember>
-        }
-      />
-      <Route
-        path="/create"
-        element={
-          <RedirectIfMember>
-            <CreateHouseholdScreen />
-          </RedirectIfMember>
-        }
-      />
-      <Route path="/confirm" element={<ConfirmHouseholdScreen links={confirmationLinks} setLinks={setConfirmationLinks} />} />
-      <Route path="/join" element={<JoinScreen links={joinLinks} setLinks={setJoinLinks} />} />
-      <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
-      <Route path="/reset-password" element={<ResetPasswordScreen links={resetLinks} setLinks={setResetLinks} />} />
-      <Route element={<RequireMember />}>
-      {ComponentsPage ? (
+        <Route path="/" element={<Navigate to="/now" replace />} />
         <Route
-          path="/components"
+          path="/signin"
           element={
-            <Suspense fallback={null}>
-              <ComponentsPage />
-            </Suspense>
+            <RedirectIfMember>
+              <SignInScreen />
+            </RedirectIfMember>
           }
         />
-      ) : null}
-      <Route element={<AppShell />}>
-        <Route path="/now" element={<NowScreen />} />
-        <Route path={upcomingRoute} element={<UpcomingScreen />} />
-        <Route path="/tasks" element={<TasksScreen />} />
-        <Route path="/tasks/new" element={<EditorScreen />} />
-        <Route path="/tasks/:taskId" element={<EditorScreen />} />
-        <Route path="/house" element={<HouseScreen />} />
-        <Route path="*" element={<Navigate to="/now" replace />} />
-      </Route>
-      </Route>
+        <Route
+          path="/create"
+          element={
+            <RedirectIfMember>
+              <CreateHouseholdScreen />
+            </RedirectIfMember>
+          }
+        />
+        <Route
+          path="/confirm"
+          element={<ConfirmHouseholdScreen links={confirmationLinks} setLinks={setConfirmationLinks} />}
+        />
+        <Route path="/join" element={<JoinScreen links={joinLinks} setLinks={setJoinLinks} />} />
+        <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
+        <Route path="/reset-password" element={<ResetPasswordScreen links={resetLinks} setLinks={setResetLinks} />} />
+        <Route element={<RequireMember />}>
+          {ComponentsPage ? (
+            <Route
+              path="/components"
+              element={
+                <Suspense fallback={null}>
+                  <ComponentsPage />
+                </Suspense>
+              }
+            />
+          ) : null}
+          <Route element={<AppShell />}>
+            <Route path="/now" element={<NowScreen />} />
+            <Route path={upcomingRoute} element={<UpcomingScreen />} />
+            <Route path="/tasks" element={<TasksScreen />} />
+            <Route path="/tasks/new" element={<EditorScreen />} />
+            <Route path="/tasks/:taskId" element={<EditorScreen />} />
+            <Route path="/house" element={<HouseScreen />} />
+            <Route path="*" element={<Navigate to="/now" replace />} />
+          </Route>
+        </Route>
       </Routes>
     </>
   );

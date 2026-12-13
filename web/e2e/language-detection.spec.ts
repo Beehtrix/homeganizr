@@ -43,7 +43,9 @@ test.describe("first visit, read from the browser", () => {
   test.describe("a browser whose first language is not offered but whose second is", () => {
     test.use({ locale: "pt-BR" });
     test("uses the second language", async ({ page }) => {
-      await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["pt-BR", "es-AR", "en"] }));
+      await page.addInitScript(() =>
+        Object.defineProperty(navigator, "languages", { get: () => ["pt-BR", "es-AR", "en"] }),
+      );
       await page.goto("/signin");
       await expect(lang(page)).toHaveAttribute("lang", "es");
     });
@@ -53,7 +55,10 @@ test.describe("first visit, read from the browser", () => {
 test.describe("the choice, once made", () => {
   test.use({ viewport: { width: 375, height: 812 }, locale: "en-US" });
 
-  test("made on the create-household screen, it is kept after a reload and in a new tab, sign-in included", async ({ page, context }) => {
+  test("made on the create-household screen, it is kept after a reload and in a new tab, sign-in included", async ({
+    page,
+    context,
+  }) => {
     await page.goto("/create");
     await chooseLanguageOnCreate(page, "Français");
     await expect(lang(page)).toHaveAttribute("lang", "fr");
@@ -83,7 +88,9 @@ test.describe("the choice, once made", () => {
 test.describe("storage the browser refuses", () => {
   test.use({ viewport: { width: 375, height: 812 }, locale: "fr-FR" });
 
-  test("the app still opens in the browser's language and the create screen's language line still switches it", async ({ page }) => {
+  test("the app still opens in the browser's language and the create screen's language line still switches it", async ({
+    page,
+  }) => {
     const failures: string[] = [];
     page.on("pageerror", (error) => failures.push(error.message));
     await page.addInitScript(() => {

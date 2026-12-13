@@ -16,7 +16,10 @@ const revokePath = (token: AgentToken) => `DELETE /api/v1/agent-tokens/${token.i
 const noContent = () => new Response(null, { status: 204 });
 const refusal = (status: number, code: string, message: string) => json(status, { code, message });
 
-const notOwner: Me = { ...sam, member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000011", name: "Noor", owner: false } };
+const notOwner: Me = {
+  ...sam,
+  member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000011", name: "Noor", owner: false },
+};
 // Made at run time: no token-shaped value is ever written into the repository.
 const secret = `hgz_${Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 
@@ -89,9 +92,13 @@ function held(answer: () => Response) {
 
 test("the Agents panel holds the tokens and the new-token form, and says where the limits are", async () => {
   await open();
-  const headings = within(panel()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  const headings = within(panel())
+    .getAllByRole("heading", { level: 3 })
+    .map((h) => h.textContent);
   expect(headings).toEqual(["Your tokens", "New token"]);
-  expect(within(panel()).getByText("The household's limits on what agents may do are in the Household panel.")).toBeVisible();
+  expect(
+    within(panel()).getByText("The household's limits on what agents may do are in the Household panel."),
+  ).toBeVisible();
   expect(within(limits()).getByText("What agents may do")).toBeVisible();
   expect(within(panel()).getByText("You have no tokens yet. Make one below to give an agent access.")).toBeVisible();
 });
@@ -103,7 +110,11 @@ describe("the household's limits", () => {
     expect(within(limits()).queryByRole("switch", { name: "Read Now" })).toBeNull();
     await user.click(disclosure(0));
     expect(disclosure(0)).toHaveAttribute("aria-expanded", "true");
-    expect(Array.from(limits().querySelectorAll("legend")).map((legend) => legend.textContent).slice(0, 4)).toEqual(["Reading", "Tasks", "Rooms", "You"]);
+    expect(
+      Array.from(limits().querySelectorAll("legend"))
+        .map((legend) => legend.textContent)
+        .slice(0, 4),
+    ).toEqual(["Reading", "Tasks", "Rooms", "You"]);
     expect(toolSwitch("Complete a task")).toBeChecked();
     expect(toolSwitch("Read Now")).toBeChecked();
     expect(within(limits()).queryByText("get_now")).toBeNull();
@@ -111,9 +122,15 @@ describe("the household's limits", () => {
   });
 
   test("a member who is not the owner reads the same facts in plain words, with no switch to press", async () => {
-    const { user } = await open({ settings: { ...openSettings, disabled_tools: ["delete_task", "delete_room"] } }, {}, notOwner);
+    const { user } = await open(
+      { settings: { ...openSettings, disabled_tools: ["delete_task", "delete_room"] } },
+      {},
+      notOwner,
+    );
     expect(within(limits()).getByText(/^Agents can use the household\./)).toBeVisible();
-    expect(within(limits()).getByText(/Switched off: .*Delete a task.*Only the owner of the household changes this\./)).toBeVisible();
+    expect(
+      within(limits()).getByText(/Switched off: .*Delete a task.*Only the owner of the household changes this\./),
+    ).toBeVisible();
     expect(within(limits()).queryAllByRole("switch")).toHaveLength(0);
     await user.click(disclosure(0));
     expect(within(limits()).getByRole("button", { name: "See tools" })).toHaveAttribute("aria-expanded", "true");
@@ -151,7 +168,10 @@ describe("the household's limits", () => {
   });
 
   test("a refused save puts the switch back and shows the server's note in the note style", async () => {
-    const { user } = await open({}, { [patch]: () => refusal(403, "not_household_owner", "Only the household's owner can change this.") });
+    const { user } = await open(
+      {},
+      { [patch]: () => refusal(403, "not_household_owner", "Only the household's owner can change this.") },
+    );
     await user.click(master());
     expect(await within(limits()).findByText("Only the household's owner can change this.")).toBeVisible();
     expect(master()).toBeChecked();
@@ -260,9 +280,14 @@ describe("the household's limits", () => {
 
   test("a limit that cannot be read: Try again pressed twice reads once, and focus is not lost when it works", async () => {
     let fail = true;
-    server = mockSession(sam, { [settingsPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, openSettings)), [tokensPath]: () => json(200, []) });
+    server = mockSession(sam, {
+      [settingsPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, openSettings)),
+      [tokensPath]: () => json(200, []),
+    });
     renderApp("/house");
-    const retry = await within(await screen.findByRole("region", { name: "Household" })).findByRole("button", { name: "Try again" });
+    const retry = await within(await screen.findByRole("region", { name: "Household" })).findByRole("button", {
+      name: "Try again",
+    });
     fail = false;
     retry.focus();
     pressTwice(retry);
@@ -274,10 +299,17 @@ describe("the household's limits", () => {
 
   test("a limit that cannot be read says so and offers Try again", async () => {
     let fail = true;
-    server = mockSession(sam, { [settingsPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, openSettings)), [tokensPath]: () => json(200, []) });
+    server = mockSession(sam, {
+      [settingsPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, openSettings)),
+      [tokensPath]: () => json(200, []),
+    });
     const user = userEvent.setup();
     renderApp("/house");
-    expect(await within(await screen.findByRole("region", { name: "Household" })).findByText("The household's limits could not be loaded.")).toBeVisible();
+    expect(
+      await within(await screen.findByRole("region", { name: "Household" })).findByText(
+        "The household's limits could not be loaded.",
+      ),
+    ).toBeVisible();
     fail = false;
     await user.click(within(limits()).getByRole("button", { name: "Try again" }));
     expect(await within(limits()).findByRole("switch", { name: "Agents can use the household" })).toBeVisible();
@@ -285,12 +317,33 @@ describe("the household's limits", () => {
 });
 
 describe("the member's tokens", () => {
-  const revoked: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000002", name: "Old script", state: "revoked", revoked_at: "2026-11-20T08:00:00Z", expires_at: "2027-02-01T08:00:00Z", last_used_at: undefined };
-  const expired: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000003", name: "Spring test", state: "expired", expires_at: "2026-11-25T08:00:00Z", access: "read", tools: ["get_now", "get_task"] };
+  const revoked: AgentToken = {
+    ...kitchen,
+    id: "0198e000-0000-7000-8000-000000000002",
+    name: "Old script",
+    state: "revoked",
+    revoked_at: "2026-11-20T08:00:00Z",
+    expires_at: "2027-02-01T08:00:00Z",
+    last_used_at: undefined,
+  };
+  const expired: AgentToken = {
+    ...kitchen,
+    id: "0198e000-0000-7000-8000-000000000003",
+    name: "Spring test",
+    state: "expired",
+    expires_at: "2026-11-25T08:00:00Z",
+    access: "read",
+    tools: ["get_now", "get_task"],
+  };
   const rowOf = (name: string) => within(panel()).getByText(name, { selector: "span[class*=name]" }).closest("li")!;
 
   test("each row shows its name, access, how many tools, Good until, Last used, and an active token has Revoke", async () => {
-    await open({ tokens: [{ ...kitchen, last_used_at: undefined }, { ...expired, last_used_at: "2026-11-02T10:00:00Z" }] });
+    await open({
+      tokens: [
+        { ...kitchen, last_used_at: undefined },
+        { ...expired, last_used_at: "2026-11-02T10:00:00Z" },
+      ],
+    });
     const row = rowOf("Kitchen assistant");
     expect(within(row).getByText(/^Read and write · 21 tools$/)).toBeVisible();
     expect(within(row).getByText(/^Good until .*1 Mar/)).toBeVisible();
@@ -329,7 +382,9 @@ describe("the member's tokens", () => {
     const { user, state } = await open({ tokens: [kitchen, second] }, (current) => ({
       [revokePath(kitchen)]: async () => {
         const answer = await wait.handler();
-        current.tokens = current.tokens.map((token) => (token.id === kitchen.id ? { ...token, state: "revoked", revoked_at: "2026-12-08T08:00:00Z" } : token));
+        current.tokens = current.tokens.map((token) =>
+          token.id === kitchen.id ? { ...token, state: "revoked", revoked_at: "2026-12-08T08:00:00Z" } : token,
+        );
         return answer;
       },
     }));
@@ -343,13 +398,18 @@ describe("the member's tokens", () => {
     await waitFor(() => expect(within(rowOf("Kitchen assistant")).queryByRole("button")).toBeNull());
     expect(within(rowOf("Kitchen assistant")).getByText("Revoked", { selector: "span[class*=tag]" })).toBeVisible();
     expect(await screen.findByText("Kitchen assistant revoked.")).toBeInTheDocument();
-    await waitFor(() => expect(within(rowOf("Study agent")).getByRole("button", { name: "Revoke Study agent" })).toHaveFocus());
+    await waitFor(() =>
+      expect(within(rowOf("Study agent")).getByRole("button", { name: "Revoke Study agent" })).toHaveFocus(),
+    );
     expect(count(revokePath(kitchen))).toBe(1);
     expect(state.tokens[0]!.state).toBe("revoked");
   });
 
   test("a refusal shows the server's note in the dialog and keeps it open", async () => {
-    const { user } = await open({ tokens: [kitchen] }, { [revokePath(kitchen)]: () => json(500, { code: "internal", message: "Something broke." }) });
+    const { user } = await open(
+      { tokens: [kitchen] },
+      { [revokePath(kitchen)]: () => json(500, { code: "internal", message: "Something broke." }) },
+    );
     await user.click(within(panel()).getByRole("button", { name: "Revoke Kitchen assistant" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Revoke token" }));
@@ -358,7 +418,10 @@ describe("the member's tokens", () => {
   });
 
   test("a token already gone when revoked counts as revoked", async () => {
-    const { user } = await open({ tokens: [kitchen] }, { [revokePath(kitchen)]: () => refusal(404, "agent_token_not_found", "No such token.") });
+    const { user } = await open(
+      { tokens: [kitchen] },
+      { [revokePath(kitchen)]: () => refusal(404, "agent_token_not_found", "No such token.") },
+    );
     await user.click(within(panel()).getByRole("button", { name: "Revoke Kitchen assistant" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -367,7 +430,12 @@ describe("the member's tokens", () => {
 });
 
 describe("a new token", () => {
-  const made: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000009", name: "Pantry agent", last_used_at: undefined };
+  const made: AgentToken = {
+    ...kitchen,
+    id: "0198e000-0000-7000-8000-000000000009",
+    name: "Pantry agent",
+    last_used_at: undefined,
+  };
   const created = () => json(201, { token: made, secret });
 
   test("the form offers a name, two access keys with Read-only chosen, three lifetimes with 90 chosen, and every reading tool chosen", async () => {
@@ -426,9 +494,22 @@ describe("a new token", () => {
     await user.click(formSwitch("Read Now"));
     await user.click(createKey());
     const block = await within(panel()).findByRole("group", { name: "Your new token" });
-    const sent = (server.bodies[create]![0] ?? {}) as { name: string; access: string; lifetime_days: number; tools: string[] };
+    const sent = (server.bodies[create]![0] ?? {}) as {
+      name: string;
+      access: string;
+      lifetime_days: number;
+      tools: string[];
+    };
     expect(sent).toMatchObject({ name: "Pantry agent", access: "read", lifetime_days: 30 });
-    expect(sent.tools).toEqual(["get_me", "get_task", "get_upcoming", "list_members", "list_rooms", "list_tasks", "preview_schedule"]);
+    expect(sent.tools).toEqual([
+      "get_me",
+      "get_task",
+      "get_upcoming",
+      "list_members",
+      "list_rooms",
+      "list_tasks",
+      "preview_schedule",
+    ]);
     expect(block).toHaveFocus();
     expect(within(block).getByLabelText("Token")).toHaveValue(secret);
     expect(within(block).getByLabelText("Token")).toHaveAttribute("readonly");
@@ -438,7 +519,9 @@ describe("a new token", () => {
     // The form is gone while the secret is shown, so a second token cannot replace it unseen.
     expect(within(panel()).queryByRole("button", { name: "Create token" })).toBeNull();
     expect(state.tokens).toHaveLength(1);
-    await waitFor(() => expect(within(panel()).getByText("Pantry agent", { selector: "span[class*=name]" })).toBeVisible());
+    await waitFor(() =>
+      expect(within(panel()).getByText("Pantry agent", { selector: "span[class*=name]" })).toBeVisible(),
+    );
   });
 
   test("Done clears the secret from the screen, and from the page's memory: not in the address, storage or the query cache", async () => {
@@ -449,8 +532,22 @@ describe("a new token", () => {
     expect(window.location.href).not.toContain(secret);
     expect(JSON.stringify({ ...localStorage })).not.toContain(secret);
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(secret);
-    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(secret);
-    expect(JSON.stringify(client.getMutationCache().getAll().map((mutation) => mutation.state))).not.toContain(secret);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.data),
+      ),
+    ).not.toContain(secret);
+    expect(
+      JSON.stringify(
+        client
+          .getMutationCache()
+          .getAll()
+          .map((mutation) => mutation.state),
+      ),
+    ).not.toContain(secret);
     await user.click(within(panel()).getByRole("button", { name: "Done" }));
     expect(document.body.textContent).not.toContain(secret);
     expect(within(panel()).queryByLabelText("Token")).toBeNull();
@@ -517,7 +614,16 @@ describe("a new token", () => {
     const { user } = await open();
     await user.type(nameField(), "Nothing");
     await user.click(disclosure(1));
-    for (const name of ["Read your profile", "Read Now", "Read one task", "Read Upcoming", "Read the members", "Read the rooms", "Read all tasks", "Preview a schedule"]) {
+    for (const name of [
+      "Read your profile",
+      "Read Now",
+      "Read one task",
+      "Read Upcoming",
+      "Read the members",
+      "Read the rooms",
+      "Read all tasks",
+      "Preview a schedule",
+    ]) {
       await user.click(formSwitch(name));
     }
     await user.click(createKey());
@@ -526,7 +632,10 @@ describe("a new token", () => {
   });
 
   test("too_many_tokens shows the server's plain note and keeps the form, with what was typed", async () => {
-    const { user } = await open({}, { [create]: () => refusal(409, "too_many_tokens", "You already have 10 tokens that work. Revoke one first.") });
+    const { user } = await open(
+      {},
+      { [create]: () => refusal(409, "too_many_tokens", "You already have 10 tokens that work. Revoke one first.") },
+    );
     await user.type(nameField(), "Eleventh");
     await user.click(createKey());
     expect(await within(panel()).findByText("You already have 10 tokens that work. Revoke one first.")).toBeVisible();
@@ -536,7 +645,10 @@ describe("a new token", () => {
   });
 
   test("an invalid name is shown at the name field", async () => {
-    const { user } = await open({}, { [create]: () => refusal(422, "invalid_name", "A name needs 1 to 60 characters.") });
+    const { user } = await open(
+      {},
+      { [create]: () => refusal(422, "invalid_name", "A name needs 1 to 60 characters.") },
+    );
     await user.type(nameField(), "x");
     await user.click(createKey());
     expect(await within(panel()).findByText("A name needs 1 to 60 characters.")).toBeVisible();
@@ -572,11 +684,19 @@ describe("live", () => {
     const { user, state, socket } = await open({}, {}, notOwner);
     await user.click(disclosure(0));
     await user.type(nameField(), "Mine");
-    expect(within(within(limits()).getByText("Delete a task", { selector: "span[class*=toolName]" }).closest("li")!).getByText("Allowed")).toBeVisible();
+    expect(
+      within(
+        within(limits()).getByText("Delete a task", { selector: "span[class*=toolName]" }).closest("li")!,
+      ).getByText("Allowed"),
+    ).toBeVisible();
     state.settings = { ...openSettings, enabled: false, disabled_tools: ["delete_task"] };
     signal(socket, "agent_settings.changed");
     expect(await within(limits()).findByText(/Agents cannot use the household right now/)).toBeVisible();
-    expect(within(within(limits()).getByText("Delete a task", { selector: "span[class*=toolName]" }).closest("li")!).getByText("Switched off")).toBeVisible();
+    expect(
+      within(
+        within(limits()).getByText("Delete a task", { selector: "span[class*=toolName]" }).closest("li")!,
+      ).getByText("Switched off"),
+    ).toBeVisible();
     expect(nameField()).toHaveValue("Mine");
     expect(within(limits()).getByRole("button", { name: "See tools" })).toHaveAttribute("aria-expanded", "true");
   });
@@ -614,16 +734,27 @@ describe("live", () => {
 });
 
 test("a tool the app has no plain name for is shown by its technical name instead of failing", async () => {
-  const odd: AgentSettings = { ...openSettings, tools: [...catalogue, { name: "brand_new_tool", group: "tasks", changes: true }] };
+  const odd: AgentSettings = {
+    ...openSettings,
+    tools: [...catalogue, { name: "brand_new_tool", group: "tasks", changes: true }],
+  };
   const { user } = await open({ settings: odd });
   await user.click(disclosure(0));
   expect(toolSwitch("brand_new_tool")).toBeChecked();
 });
 
 describe("review fixes", () => {
-  const made: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000009", name: "Pantry agent", last_used_at: undefined };
+  const made: AgentToken = {
+    ...kitchen,
+    id: "0198e000-0000-7000-8000-000000000009",
+    name: "Pantry agent",
+    last_used_at: undefined,
+  };
   const created = () => json(201, { token: made, secret });
-  const otherMember: Me = { ...sam, member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000012", name: "Lee", owner: false } };
+  const otherMember: Me = {
+    ...sam,
+    member: { ...sam.member, id: "0198a000-0000-7000-8000-000000000012", name: "Lee", owner: false },
+  };
 
   test("a shown secret does not survive a change of the signed-in member", async () => {
     const { user, client } = await open({}, { [create]: created });
@@ -660,7 +791,14 @@ describe("review fixes", () => {
     await act(async () => navigate("/house"));
     await within(await screen.findByRole("region", { name: "Agents" })).findByLabelText("Name");
     expect(document.body.textContent).not.toContain(secret);
-    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(secret);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.data),
+      ),
+    ).not.toContain(secret);
   });
 
   test("the tool switches of the form are frozen while the create request is on its way", async () => {
@@ -680,7 +818,10 @@ describe("review fixes", () => {
   });
 
   test("too_many_new_tokens shows the server's plain note like too_many_tokens, and keeps the form", async () => {
-    const { user } = await open({}, { [create]: () => refusal(409, "too_many_new_tokens", "You made several tokens just now. Wait a little.") });
+    const { user } = await open(
+      {},
+      { [create]: () => refusal(409, "too_many_new_tokens", "You made several tokens just now. Wait a little.") },
+    );
     await user.type(nameField(), "Again");
     await user.click(createKey());
     expect(await within(panel()).findByText("You made several tokens just now. Wait a little.")).toBeVisible();
@@ -688,10 +829,21 @@ describe("review fixes", () => {
   });
 
   test("the list keeps the server's order: active first, then the ended ones", async () => {
-    const ended: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000005", name: "Ended one", state: "revoked", revoked_at: "2026-12-01T08:00:00Z" };
+    const ended: AgentToken = {
+      ...kitchen,
+      id: "0198e000-0000-7000-8000-000000000005",
+      name: "Ended one",
+      state: "revoked",
+      revoked_at: "2026-12-01T08:00:00Z",
+    };
     const newer: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000006", name: "Newer active" };
     await open({ tokens: [newer, kitchen, ended] });
-    expect(within(panel()).getAllByRole("listitem").map((row) => row.querySelector("span[class*=name]")?.textContent).filter(Boolean)).toEqual(["Newer active", "Kitchen assistant", "Ended one"]);
+    expect(
+      within(panel())
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector("span[class*=name]")?.textContent)
+        .filter(Boolean),
+    ).toEqual(["Newer active", "Kitchen assistant", "Ended one"]);
   });
 
   test("focus is not lost when another window revokes the token whose dialog is open", async () => {
@@ -708,9 +860,14 @@ describe("review fixes", () => {
 
   test("tokens that cannot be read: Try again pressed twice reads once, and focus is not lost when it works", async () => {
     let fail = true;
-    server = mockSession(sam, { [tokensPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, [kitchen])), [settingsPath]: () => json(200, openSettings) });
+    server = mockSession(sam, {
+      [tokensPath]: () => (fail ? json(500, { code: "internal", message: "x" }) : json(200, [kitchen])),
+      [settingsPath]: () => json(200, openSettings),
+    });
     renderApp("/house");
-    const retry = await within(await screen.findByRole("region", { name: "Agents" })).findByRole("button", { name: "Try again" });
+    const retry = await within(await screen.findByRole("region", { name: "Agents" })).findByRole("button", {
+      name: "Try again",
+    });
     fail = false;
     retry.focus();
     pressTwice(retry);
@@ -722,7 +879,12 @@ describe("review fixes", () => {
 });
 
 describe("review round 2", () => {
-  const made: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000009", name: "Pantry agent", last_used_at: undefined };
+  const made: AgentToken = {
+    ...kitchen,
+    id: "0198e000-0000-7000-8000-000000000009",
+    name: "Pantry agent",
+    last_used_at: undefined,
+  };
   const second: AgentToken = { ...kitchen, id: "0198e000-0000-7000-8000-000000000004", name: "Study agent" };
 
   test("a Revoke key with the keyboard on it, dialog closed, keeps focus in the panel when the token is revoked elsewhere", async () => {
@@ -759,11 +921,18 @@ describe("review round 2", () => {
       let mode: "fail" | "hold" | "ok" = "fail";
       const wait = held(() => json(500, { code: "internal", message: "x" }));
       server = mockSession(sam, {
-        [settingsPath]: () => (mode === "ok" ? json(200, openSettings) : mode === "hold" ? wait.handler() : json(500, { code: "internal", message: "x" })),
+        [settingsPath]: () =>
+          mode === "ok"
+            ? json(200, openSettings)
+            : mode === "hold"
+              ? wait.handler()
+              : json(500, { code: "internal", message: "x" }),
         [tokensPath]: () => json(200, []),
       });
       renderApp("/house");
-      const retry = await within(await screen.findByRole("region", { name: "Household" })).findByRole("button", { name: "Try again" });
+      const retry = await within(await screen.findByRole("region", { name: "Household" })).findByRole("button", {
+        name: "Try again",
+      });
       retry.focus();
       mode = "hold";
       pressTwice(retry);
@@ -787,11 +956,18 @@ describe("review round 2", () => {
       let mode: "fail" | "hold" | "ok" = "fail";
       const wait = held(() => json(500, { code: "internal", message: "x" }));
       server = mockSession(sam, {
-        [tokensPath]: () => (mode === "ok" ? json(200, [kitchen]) : mode === "hold" ? wait.handler() : json(500, { code: "internal", message: "x" })),
+        [tokensPath]: () =>
+          mode === "ok"
+            ? json(200, [kitchen])
+            : mode === "hold"
+              ? wait.handler()
+              : json(500, { code: "internal", message: "x" }),
         [settingsPath]: () => json(200, openSettings),
       });
       renderApp("/house");
-      const retry = await within(await screen.findByRole("region", { name: "Agents" })).findByRole("button", { name: "Try again" });
+      const retry = await within(await screen.findByRole("region", { name: "Agents" })).findByRole("button", {
+        name: "Try again",
+      });
       retry.focus();
       mode = "hold";
       pressTwice(retry);
@@ -836,7 +1012,8 @@ describe("review round 2", () => {
     async function switchHouseholds(extra: Handlers) {
       let current: Me | null = sam;
       server = mockSession(sam, {
-        "GET /api/v1/me": () => (current ? json(200, current) : json(401, { code: "not_signed_in", message: "Sign in first." })),
+        "GET /api/v1/me": () =>
+          current ? json(200, current) : json(401, { code: "not_signed_in", message: "Sign in first." }),
         [settingsPath]: () => json(200, current === sam ? openSettings : settingsB),
         [tokensPath]: () => json(200, current === sam ? [] : [tokenB]),
         "DELETE /api/v1/session": () => {

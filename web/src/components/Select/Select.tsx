@@ -12,12 +12,7 @@ export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "classNa
 export function Select({ block, previewState, tabIndex, children, ...rest }: SelectProps) {
   return (
     <span className={[styles.wrap, block && styles.block].filter(Boolean).join(" ")}>
-      <select
-        className={styles.select}
-        data-preview={previewState}
-        tabIndex={previewState ? -1 : tabIndex}
-        {...rest}
-      >
+      <select className={styles.select} data-preview={previewState} tabIndex={previewState ? -1 : tabIndex} {...rest}>
         {children}
       </select>
       <svg className={styles.arrow} viewBox="0 0 14 10" aria-hidden="true">

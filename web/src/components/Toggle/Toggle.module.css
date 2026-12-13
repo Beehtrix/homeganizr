@@ -25,7 +25,9 @@
   border: 2px solid var(--border-key);
   border-radius: var(--radius-sm);
   background: var(--surface-well);
-  transition: border-color var(--motion-press), box-shadow var(--motion-press);
+  transition:
+    border-color var(--motion-press),
+    box-shadow var(--motion-press);
 }
 .thumb {
   position: absolute;
@@ -37,10 +39,15 @@
   border-radius: var(--radius-sm);
   background: var(--text-dim);
   box-shadow: var(--depth-sm) var(--depth-sm) 0 0 var(--border-key);
-  transition: transform var(--motion-thumb) ease-out, box-shadow var(--motion-press) ease-out,
+  transition:
+    transform var(--motion-thumb) ease-out,
+    box-shadow var(--motion-press) ease-out,
     background-color var(--motion-press);
 }
-.input:checked + .track { border-color: var(--action-face); box-shadow: 0 0 14px var(--action-glow); }
+.input:checked + .track {
+  border-color: var(--action-face);
+  box-shadow: 0 0 14px var(--action-glow);
+}
 .input:checked + .track .thumb {
   transform: translateX(29px);
   background: var(--action-face);
@@ -61,14 +68,25 @@
   outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
-.input:disabled + .track { border-color: var(--border-line); }
+.input:disabled + .track {
+  border-color: var(--border-line);
+}
 .input:disabled + .track .thumb {
   background: var(--border-line);
   box-shadow: none;
   transform: translate(var(--depth-sm), var(--depth-sm));
 }
-.input:disabled ~ .label { color: var(--text-off); }
-.label { font-weight: 700; white-space: nowrap; }
+.input:disabled ~ .label {
+  color: var(--text-off);
+}
+.label {
+  font-weight: 700;
+  white-space: nowrap;
+}
 /* Busy while a request about it is awaited (aria-disabled, still focusable): it does not press, and its words dim; the state stays lit. */
-.input[aria-disabled="true"] { cursor: not-allowed; }
-.input[aria-disabled="true"] ~ .label { color: var(--text-dim); }
+.input[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+.input[aria-disabled="true"] ~ .label {
+  color: var(--text-dim);
+}

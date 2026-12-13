@@ -11,13 +11,7 @@ export type ToggleProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "
 export function Toggle({ label, previewState, tabIndex, ...rest }: ToggleProps) {
   return (
     <label className={styles.toggle} data-preview={previewState}>
-      <input
-        className={styles.input}
-        type="checkbox"
-        role="switch"
-        tabIndex={previewState ? -1 : tabIndex}
-        {...rest}
-      />
+      <input className={styles.input} type="checkbox" role="switch" tabIndex={previewState ? -1 : tabIndex} {...rest} />
       <span className={styles.track}>
         <span className={styles.thumb} />
       </span>
