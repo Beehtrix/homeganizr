@@ -94,32 +94,35 @@ WHERE key = $1;
 SELECT count(*) FROM sign_in_throttles WHERE NOT protected;
 
 -- name: EvictUnpausedThrottles :execrows
+-- The key = ANY(ARRAY(...)) form keeps the subquery an InitPlan that reads
+-- the index head and then the primary key in every plan mode, where an IN
+-- subquery may become a join that scans the table.
 -- Makes room: deletes at most max_rows unprotected throttles that are not
 -- paused in their current state, the least recently touched first (what
 -- counts nothing any more comes before a live count), never one of keep (the
 -- request's own keys). SKIP LOCKED: it waits for nobody, so it cannot
 -- deadlock with a sign-in, and a row a sign-in holds is passed over.
 DELETE FROM sign_in_throttles
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT s.key FROM sign_in_throttles s
     WHERE NOT s.protected AND s.blocked_until IS NULL AND s.key <> ALL(sqlc.arg(keep)::bytea[])
     ORDER BY s.updated_at
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: EvictPausedThrottles :execrows
 -- EvictUnpausedThrottles for the throttles that did pause: a pause that has
 -- lapsed first (blocked_until stays set), then the live ones, the pause that
 -- ends soonest first. Used only when the others were not enough.
 DELETE FROM sign_in_throttles
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT s.key FROM sign_in_throttles s
     WHERE NOT s.protected AND s.blocked_until IS NOT NULL AND s.key <> ALL(sqlc.arg(keep)::bytea[])
     ORDER BY s.blocked_until
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: DeleteStaleThrottles :execrows
 -- A throttle untouched since before and not paused at now counts nothing any
@@ -184,14 +187,14 @@ SELECT key, window_start, hits FROM rate_limits WHERE key = ANY(sqlc.arg(keys)::
 -- request's own keys). A counter without ends_at is never taken. SKIP
 -- LOCKED: it waits for nobody.
 DELETE FROM rate_limits
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
     WHERE r.namespace = sqlc.arg(namespace) AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at <= sqlc.arg(now)
         AND r.key <> ALL(sqlc.arg(keep)::bytea[])
     ORDER BY r.ends_at
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: EvictLiveRateLimits :execrows
 -- Second step, for what the first did not free: the live counters of
@@ -200,14 +203,14 @@ WHERE key IN (
 -- hour's count that started long before it, or whoever fills the flow could
 -- erase it.
 DELETE FROM rate_limits
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
     WHERE r.namespace = sqlc.arg(namespace) AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at > sqlc.arg(now)
         AND r.key <> ALL(sqlc.arg(keep)::bytea[])
     ORDER BY r.window_start
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: DeleteStaleRateLimits :execrows
 -- A counter whose window started before before counts nothing any more. At
@@ -220,3 +223,8 @@ WHERE key IN (
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
 );
+
+-- name: SetEvictionTimeout :exec
+-- Gives the rest of the transaction a short statement timeout (a local
+-- setting), so that an eviction that has become slow fails closed at once.
+SELECT set_config('statement_timeout', @timeout::text, true);

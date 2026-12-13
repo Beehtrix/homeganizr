@@ -362,9 +362,9 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 // can be made in it (ceiling.go: normally room is made by evicting rows),
 // and a counted try that finds the hashing queue full (Passwords.Admit).
 // The email's own row is protected from eviction when the email has an
-// account, which is looked up before any row is created. An email holding control characters, which no account
-// can have, counts as a wrong try from the network address and gets
-// ErrInvalidEmail.
+// account, which is looked up before any row is created. An email holding
+// control characters, which no account can have, counts as a wrong try from
+// the network address and gets ErrInvalidEmail.
 func (s *AccountService) SignIn(ctx context.Context, email, password string, client Client) (SignedIn, error) {
 	email = NormalizeEmail(email)
 	now := s.now()
@@ -433,10 +433,9 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 			protected := found && k.name == throttleEmail
 			t, err := s.Throttles.Lock(ctx, k.key)
 			if errors.Is(err, store.ErrNotFound) {
-				// Only a row that needs no room may be refused for want of
-				// it: the email's row of a member is created whatever the
-				// table holds.
-				if full && !protected {
+				// No room could be made: refuse before any row is created,
+				// whether or not the email has an account.
+				if full {
 					return errCountersFull
 				}
 				var created bool

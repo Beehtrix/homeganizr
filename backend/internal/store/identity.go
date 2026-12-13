@@ -127,6 +127,11 @@ type ThrottleRepository interface {
 	// passes over any a transaction holds locked and waits for none, so it
 	// cannot deadlock with a sign-in; it is meant to commit before the
 	// request that needs the room takes any lock of its own.
+	//
+	// It runs under a short statement timeout of its own (a local setting of
+	// its transaction): an eviction that has become slow, as it does when dead
+	// index entries pile up behind an old snapshot, returns an error rather
+	// than hang.
 	Evict(ctx context.Context, keep [][]byte, limit int) (int64, error)
 	// DeleteStale removes at most limit throttles untouched since before and
 	// not paused at now, passing over any a transaction holds locked.
@@ -182,6 +187,7 @@ type RateLimitRepository interface {
 	// counts of an hour). A counter without an end (written by the previous
 	// version) is never taken. It passes over any a transaction holds locked
 	// and waits for none.
+	// It runs under the same short statement timeout as the throttles'.
 	Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error)
 	// DeleteStale removes at most limit counters whose window started before
 	// before, passing over any a transaction holds locked.

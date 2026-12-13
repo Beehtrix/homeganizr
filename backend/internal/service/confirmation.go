@@ -363,9 +363,9 @@ func (s *AccountService) hitConfirmationLimit(ctx context.Context, scope string,
 func (s *AccountService) hitLimit(ctx context.Context, scope string, limit confirmationLimit, now time.Time, full bool, created *int64) (time.Duration, time.Time, error) {
 	var w store.RateWindow
 	var err error
-	if full && !limit.protected {
+	if full {
 		// The flow is full and no room could be made (roomFor): only a
-		// counter that exists is counted.
+		// counter that exists is counted, protected or not.
 		w, err = s.RateLimits.HitExisting(ctx, limit.key, now, limit.window)
 		if errors.Is(err, store.ErrNotFound) {
 			return 0, time.Time{}, &TooManyError{Limit: scope, RetryAfter: s.ceiling.retryAfter(now)}

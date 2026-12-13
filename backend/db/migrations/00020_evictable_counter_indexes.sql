@@ -6,9 +6,10 @@
 -- because a concurrent build that failed leaves an invalid index behind and
 -- this lets the migration run again. Only rows that may be evicted are
 -- indexed, so the hottest write path pays for them only when it writes an
--- unprotected row, and a hit that changes neither window nor pause
--- (an update of hits alone) changes no indexed column and stays a
--- heap-only update.
+-- unprotected row. In rate_limits a hit that leaves the window alone (an
+-- update of hits only) changes no indexed column and stays a heap-only
+-- update. In sign_in_throttles every counted try writes updated_at, which
+-- is indexed already, so it never was one.
 --
 -- sign_in_throttles, unprotected rows: those that never paused in their
 -- current state, oldest first (what counts nothing any more comes first);

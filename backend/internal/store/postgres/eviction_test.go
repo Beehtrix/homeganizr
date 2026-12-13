@@ -351,3 +351,38 @@ func TestRateLimitHitWritesProtectionAndTheEndOfTheWindow(t *testing.T) {
 		return nil
 	}))
 }
+
+// An eviction runs under a short statement timeout of its own, which ends
+// with its transaction: a slow one fails closed instead of hanging.
+func TestEvictionRunsUnderAShortStatementTimeout(t *testing.T) {
+	d := newTenancyDB(t)
+	timeout := func(ctx context.Context) string {
+		var v string
+		tx, err := identityTx(ctx)
+		require.NoError(t, err)
+		require.NoError(t, tx.QueryRow(ctx, `SHOW statement_timeout`).Scan(&v))
+		return v
+	}
+	for name, evict := range map[string]func(ctx context.Context) error{
+		"throttles": func(ctx context.Context) error {
+			_, err := NewThrottleRepository().Evict(ctx, nil, 1)
+			return err
+		},
+		"rate limits": func(ctx context.Context) error {
+			_, err := NewRateLimitRepository().Evict(ctx, "invites", nil, at, 1)
+			return err
+		},
+	} {
+		require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+			before := timeout(ctx)
+			require.NotEqual(t, "250ms", before)
+			require.NoError(t, evict(ctx))
+			assert.Equal(t, "250ms", timeout(ctx), name)
+			return nil
+		}))
+	}
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		assert.NotEqual(t, "250ms", timeout(ctx), "another transaction is not held to it")
+		return nil
+	}))
+}

@@ -337,3 +337,25 @@ func TestAnInviteCooldownSurvivesOtherInvitationsAtTheCeiling(t *testing.T) {
 	owners[3].invite(t, "Kim", "kim@example.com")
 	noMail(t, s.mailbox)
 }
+
+// At a flow's ceiling, a password reset request for a member and one for an
+// email with no account do the same work, and so evict the same number of
+// rows: whether the counters will be protected is not a difference a requester
+// can time.
+func TestResetRequestsEvictTheSameForAMemberAndAnUnknownEmail(t *testing.T) {
+	evicted := func(email string) int {
+		cfg := proxiedConfig()
+		cfg.Counters.MaxRows = 8
+		s := newAppStack(t, cfg)
+		s.liveFillers(t, "password_reset_request", 8)
+		s.createHousehold(t, "ada@example.com", "en")
+		s.askedReset(t, email, "X-Forwarded-For", "10.30.0.1")
+		var left int
+		require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE key IN (
+			SELECT sha256(convert_to('live password_reset_request' || i, 'UTF8')) FROM generate_series(1, 8) i)`).Scan(&left))
+		return 8 - left
+	}
+	member, unknown := evicted("ada@example.com"), evicted("nobody@example.com")
+	assert.Equal(t, 3, unknown, "the address and the two recipient counters")
+	assert.Equal(t, unknown, member)
+}

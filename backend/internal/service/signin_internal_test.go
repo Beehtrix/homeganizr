@@ -29,6 +29,8 @@ type memThrottles struct {
 	evictErr  error
 	noRoom    bool
 	evictions int
+	// beforeEvict runs first in Evict (a client that goes away).
+	beforeEvict func()
 }
 
 func (m *memThrottles) Peek(_ context.Context, keys [][]byte) ([]store.Throttle, error) {
@@ -93,6 +95,9 @@ func (m *memThrottles) Evict(_ context.Context, keep [][]byte, limit int) (int64
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.evictions++
+	if m.beforeEvict != nil {
+		m.beforeEvict()
+	}
 	if m.evictErr != nil {
 		return 0, m.evictErr
 	}

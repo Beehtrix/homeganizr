@@ -109,8 +109,10 @@ type passwordResetDelivery struct {
 // delivery queue (ErrPasswordResetUnavailable when it is full, whatever the
 // email), counts the email against its own limits (one a minute,
 // RecipientLimit an hour; past either nothing is sent, silently), and hands
-// the delivery to the worker. Only the worker, after the answer, looks the
-// address up; it sends nothing to an address without a member.
+// the delivery to the worker. Whether the address belongs to a member is
+// looked up for every address, before the email's counters are written (they
+// are protected from eviction when it does), and again by the worker, after
+// the answer, which sends nothing to an address without a member.
 func (s *PasswordResetService) Request(ctx context.Context, email string, client Client) error {
 	email = NormalizeEmail(email)
 	if !plausibleEmail(email) || !mail.ValidAddress(email) {

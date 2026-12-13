@@ -784,8 +784,8 @@ func TestInviteMailMakesRoomAtTheCounterCeiling(t *testing.T) {
 	var fillers int
 	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE key IN (
 		SELECT sha256(convert_to('filler ' || i, 'UTF8')) FROM generate_series(1, 50) i)`).Scan(&fillers))
-	assert.Equal(t, 49, fillers, "one filler made way for the address's counter")
-	assert.Equal(t, 50, s.namespaceUnprotectedRows(t, "invites"), "the flow stays at its ceiling")
+	assert.Equal(t, 47, fillers, "three fillers made way: every counter the invite lacked, protected or not")
+	assert.Equal(t, 48, s.namespaceUnprotectedRows(t, "invites"), "the address's counter took one of the places")
 }
 
 // Removing a member ends their sessions and live connections, unassigns

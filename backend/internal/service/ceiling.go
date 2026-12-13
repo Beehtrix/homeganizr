@@ -33,10 +33,13 @@ import (
 //     member. Only these count against the ceiling. When a request needs a
 //     new unprotected row and its table (for rate_limits, its flow) is at the
 //     ceiling, room is made by evicting unprotected rows of that table (that
-//     flow), never one of the request's own keys: first the rows that count
-//     nothing any more, then the oldest live counts, and a live pause only
-//     when nothing else is left, the pause that ends soonest first. In
-//     rate_limits, a window already over goes first, and then the live
+//     flow), never one of the request's own keys. In sign_in_throttles, the
+//     rows that never paused in their current state go first, the least
+//     recently touched first, which takes the rows that count nothing any
+//     more before the live counts; only then the rows that have paused, a
+//     lapsed pause before a live one, the live pause that ends soonest last.
+//     A row that has paused outlives one that never did because it carries
+//     the escalation level. In rate_limits, a window already over goes first, and then the live
 //     counters by when their window started, the oldest first (not by when
 //     it ends): a one-minute cooldown that just started outlives the counts
 //     of an hour, and is evicted only if the flow took a ceiling's worth of
@@ -53,9 +56,14 @@ import (
 //     not it will be protected.
 //  4. If room cannot be made (what was evicted is fewer rows than needed,
 //     because everything evictable is locked by concurrent transactions, or
-//     because the eviction failed), the request is refused as it always was,
-//     with the wait answer, or its mail is silently not sent: it fails
-//     closed. So does a count of the rows that fails.
+//     because the eviction failed or ran out of its short statement
+//     timeout), the request is refused as it always was, with the wait
+//     answer, or its mail is silently not sent: it fails closed. Then every
+//     counter it needs that has no row yet is refused, protected or not, so
+//     that a member's email and an unknown one are answered alike. A failed
+//     eviction is logged at Warn and answered with the wait answer; a failed
+//     count of the rows returns an error, as does a request whose own
+//     context has ended.
 //
 // Eviction is its own statement, in its own transaction, committed before
 // the request's counting transaction takes any row lock, and it skips rows
@@ -203,6 +211,28 @@ func (c *counterCeiling) excess(table, namespace string) int64 {
 // its last count.
 func (c *counterCeiling) removed(table, namespace string, n int64) {
 	c.added(table, namespace, -n)
+}
+
+// evictionFailed logs, at most once per interval for each namespace, that
+// making room failed, with the error. The request fails closed.
+func (c *counterCeiling) evictionFailed(ctx context.Context, table, namespace string, now time.Time, err error) {
+	c.mu.Lock()
+	t := c.tables[table]
+	k := namespace + "\x00failed"
+	last, warned := t.warnedAt[k]
+	warn := !warned || now.Sub(last) >= c.interval
+	if warn {
+		t.warnedAt[k] = now
+	}
+	c.mu.Unlock()
+	if warn {
+		attrs := []slog.Attr{slog.String(keyTable, table)}
+		if namespace != noNamespace {
+			attrs = append(attrs, slog.String(keyNamespace, namespace))
+		}
+		attrs = append(attrs, observability.Err(err))
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "counter table full: making room failed, requests that need a new row are refused", attrs...)
+	}
 }
 
 // refused logs, at most once per interval for each namespace, that room

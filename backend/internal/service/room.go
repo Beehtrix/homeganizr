@@ -2,30 +2,36 @@ package service
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
-	"github.com/homeganizr/homeganizr/backend/internal/observability"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 )
 
 // evictCatchUp bounds the rows an eviction takes beyond the ones the request
 // needs, to bring a table that other instances pushed over the ceiling back
 // towards it. The whole eviction is bounded by the keys a request has plus
-// this, so one request never takes many rows.
+// this, so one request takes at most that many rows, within the timeouts.
 const evictCatchUp = 4
 
-// roomTimeout bounds making room, which is its own short transaction.
+// roomTimeout bounds the whole of making room (the peek and the eviction,
+// each its own transaction), whatever the database does. The eviction
+// itself is held to a much shorter statement timeout (the store's
+// evictStatementTimeout), so that a slow one fails closed quickly.
 const roomTimeout = 5 * time.Second
 
 // roomFor makes room in namespace of rate_limits for the unprotected
 // counters among limits that have no row yet, when the flow is at its
 // ceiling (ceiling.go: the invariant). It returns true when the flow is
-// full and room could not be made: the caller then refuses what needs a new
-// unprotected row, as it always did. An error is only a count that failed
-// (the request fails closed). The peek and the eviction are their own
+// full and room could not be made (the eviction failed, timed out or took
+// too few rows): the caller then refuses every counter of the request that
+// has no row yet, protected or not, as it always did, so that the request
+// does the same for something that exists as for something that does not.
+// An error is a count that failed, or the request's own context ended (the
+// request fails closed). The peek and the eviction are their own
 // transactions, committed before the caller's counting transaction takes any
-// lock. own are counters of the same request that need no room here (the
+// lock. Every missing counter is counted as needed, protected or not, so
+// that a request for a member's email and one for an unknown email run the
+// same statements and evict the same number of rows. own are counters of the same request that need no room here (the
 // request counted them already, or counts them elsewhere) and are never
 // evicted for it.
 func (s *AccountService) roomFor(ctx context.Context, namespace string, now time.Time, limits []confirmationLimit, own ...confirmationLimit) (bool, error) {
@@ -41,6 +47,7 @@ func (s *AccountService) roomFor(ctx context.Context, namespace string, now time
 		keys = append(keys, l.key)
 	}
 	var found []store.KeyedWindow
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, roomTimeout)
 	defer cancel()
 	err = s.IdentityTx.Do(ctx, func(ctx context.Context) error {
@@ -49,8 +56,7 @@ func (s *AccountService) roomFor(ctx context.Context, namespace string, now time
 		return err
 	})
 	if err != nil {
-		s.roomFailed(ctx, tableRateLimits, namespace, now, err)
-		return true, nil
+		return s.roomFailed(parent, tableRateLimits, namespace, now, err)
 	}
 	byKey := make(map[string]store.KeyedWindow, len(found))
 	for _, w := range found {
@@ -60,9 +66,7 @@ func (s *AccountService) roomFor(ctx context.Context, namespace string, now time
 	for _, l := range limits {
 		w, ok := byKey[string(l.key)]
 		if !ok {
-			if !l.protected {
-				need++
-			}
+			need++
 			continue
 		}
 		if now.Before(w.Start.Add(l.window)) && w.Hits >= l.max {
@@ -82,8 +86,7 @@ func (s *AccountService) roomFor(ctx context.Context, namespace string, now time
 		return err
 	})
 	if err != nil {
-		s.roomFailed(ctx, tableRateLimits, namespace, now, err)
-		return true, nil
+		return s.roomFailed(parent, tableRateLimits, namespace, now, err)
 	}
 	s.ceiling.removed(tableRateLimits, namespace, removed)
 	if removed < int64(need) {
@@ -107,6 +110,7 @@ func (s *AccountService) roomForThrottles(ctx context.Context, keys []throttleKe
 	for i, k := range keys {
 		raw[i] = k.key
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, roomTimeout)
 	defer cancel()
 	var (
@@ -119,8 +123,7 @@ func (s *AccountService) roomForThrottles(ctx context.Context, keys []throttleKe
 		return err
 	})
 	if err != nil {
-		s.roomFailed(ctx, tableThrottles, noNamespace, now, err)
-		return true, nil
+		return s.roomFailed(parent, tableThrottles, noNamespace, now, err)
 	}
 	if paused > 0 || len(missing) == 0 {
 		return false, nil
@@ -134,8 +137,7 @@ func (s *AccountService) roomForThrottles(ctx context.Context, keys []throttleKe
 		return err
 	})
 	if err != nil {
-		s.roomFailed(ctx, tableThrottles, noNamespace, now, err)
-		return true, nil
+		return s.roomFailed(parent, tableThrottles, noNamespace, now, err)
 	}
 	s.ceiling.removed(tableThrottles, noNamespace, removed)
 	if removed < int64(need) {
@@ -145,9 +147,15 @@ func (s *AccountService) roomForThrottles(ctx context.Context, keys []throttleKe
 	return false, nil
 }
 
-// roomFailed logs a failed attempt to make room, which fails closed, at most
-// once per sweep interval for each table and flow.
-func (s *AccountService) roomFailed(ctx context.Context, table, namespace string, now time.Time, err error) {
-	s.ceiling.refused(ctx, table, namespace, now)
-	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelDebug, "making room in a counter table failed", slog.String(keyTable, table), observability.Err(err))
+// roomFailed handles a failed attempt to make room. When the request's own
+// context has ended, that is the answer (the client went away; no wait
+// answer is owed). Otherwise it logs the error at Warn, at most once per
+// sweep interval for each table and flow, and fails closed: the flow is
+// full, room could not be made.
+func (s *AccountService) roomFailed(ctx context.Context, table, namespace string, now time.Time, err error) (bool, error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return false, ctxErr
+	}
+	s.ceiling.evictionFailed(ctx, table, namespace, now, err)
+	return true, nil
 }

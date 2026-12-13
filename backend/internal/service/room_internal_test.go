@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/homeganizr/homeganizr/backend/internal/logtest"
+	"github.com/homeganizr/homeganizr/backend/internal/observability"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
 )
 
@@ -106,4 +108,54 @@ func TestASignInThatNeedsNoRoomEvictsNothing(t *testing.T) {
 	var tooMany *TooManyError
 	require.ErrorAs(t, err, &tooMany)
 	assert.Zero(t, th.evictions, "a pause refuses before any room is made")
+}
+
+// When no room can be made, a sign-in whose address and pair already have
+// rows and only the email's is missing is refused for a member's email and
+// an unknown one alike: no row is created for either.
+func TestNoRoomRefusesAMembersEmailAsItRefusesAnUnknownOne(t *testing.T) {
+	for _, email := range []string{"ada@example.com", "nobody@example.com"} {
+		t.Run(email, func(t *testing.T) {
+			s, th, now := roomStack(t, 5)
+			th.noRoom = true
+			const addr = "192.0.2.1"
+			for _, k := range [][]byte{throttleKey(throttleAddress, addr), throttleKey(throttlePair, email, addr)} {
+				th.rows[string(k)] = store.Throttle{Key: k}
+			}
+			before := len(th.rows)
+			_, err := s.SignIn(t.Context(), email, "correct horse", Client{Address: addr})
+			var tooMany *TooManyError
+			require.ErrorAs(t, err, &tooMany)
+			assert.Equal(t, s.ceiling.retryAfter(now), tooMany.RetryAfter)
+			assert.Len(t, th.rows, before, "no row was created")
+			_, found := th.rows[string(throttleKey(throttleEmail, email))]
+			assert.False(t, found)
+		})
+	}
+}
+
+// A failed eviction is logged at Warn with its error, and answered with the
+// wait answer; when the request's own context has ended, that is the error
+// instead.
+func TestAFailedEvictionIsLoggedAndTheCancelledRequestKeepsItsError(t *testing.T) {
+	logger, logs := logtest.New(t)
+	ctx := observability.WithLogger(t.Context(), logger)
+	s, th, _ := roomStack(t, 5)
+	th.evictErr = errors.New("connection lost")
+
+	_, err := s.SignIn(ctx, "ada@example.com", "correct horse", Client{Address: "192.0.2.1"})
+	var tooMany *TooManyError
+	require.ErrorAs(t, err, &tooMany)
+	warn := logs.One("counter table full: making room failed, requests that need a new row are refused")
+	assert.Equal(t, "WARN", warn.Level)
+	assert.NotEmpty(t, warn.Str("error"), "the line carries the error")
+
+	s.ceiling.forget()
+	cancelled, cancel := context.WithCancel(ctx)
+	th.evictErr = nil
+	th.beforeEvict = cancel
+	th.evictErr = context.Canceled
+	_, err = s.SignIn(cancelled, "ada@example.com", "correct horse", Client{Address: "192.0.2.2"})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorAs(t, err, &tooMany)
 }

@@ -235,6 +235,12 @@ func (r *ThrottleRepository) DeleteStale(ctx context.Context, before, now time.T
 	return q.DeleteStaleThrottles(ctx, gen.DeleteStaleThrottlesParams{Before: before, Now: &now, MaxRows: clampInt32(limit)})
 }
 
+// evictStatementTimeout is the statement timeout of an eviction's
+// transaction: when dead index entries pile up behind an old snapshot, an
+// eviction that has become slow fails (and the request with it is refused,
+// closed) after this long instead of hanging.
+const evictStatementTimeout = "250ms"
+
 // Evict makes room: the unprotected throttles that never paused first, the
 // least recently touched first, then, for what is still needed, those that
 // did (the lapsed pauses and then the live ones). Each statement takes what
@@ -246,6 +252,9 @@ func (r *ThrottleRepository) Evict(ctx context.Context, keep [][]byte, limit int
 	}
 	if keep == nil {
 		keep = [][]byte{}
+	}
+	if err := q.SetEvictionTimeout(ctx, evictStatementTimeout); err != nil {
+		return 0, err
 	}
 	want := clampInt32(limit)
 	removed, err := q.EvictUnpausedThrottles(ctx, gen.EvictUnpausedThrottlesParams{Keep: keep, MaxRows: want})
@@ -336,6 +345,9 @@ func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep 
 	}
 	if keep == nil {
 		keep = [][]byte{}
+	}
+	if err := q.SetEvictionTimeout(ctx, evictStatementTimeout); err != nil {
+		return 0, err
 	}
 	want := clampInt32(limit)
 	removed, err := q.EvictOverRateLimits(ctx, gen.EvictOverRateLimitsParams{Namespace: namespace, Keep: keep, Now: &now, MaxRows: want})

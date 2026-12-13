@@ -257,14 +257,14 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) (int64, 
 
 const evictLiveRateLimits = `-- name: EvictLiveRateLimits :execrows
 DELETE FROM rate_limits
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
     WHERE r.namespace = $1 AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at > $2
         AND r.key <> ALL($3::bytea[])
     ORDER BY r.window_start
     LIMIT $4
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type EvictLiveRateLimitsParams struct {
@@ -294,14 +294,14 @@ func (q *Queries) EvictLiveRateLimits(ctx context.Context, arg EvictLiveRateLimi
 
 const evictOverRateLimits = `-- name: EvictOverRateLimits :execrows
 DELETE FROM rate_limits
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT r.key FROM rate_limits r
     WHERE r.namespace = $1 AND NOT r.protected AND r.ends_at IS NOT NULL AND r.ends_at <= $2
         AND r.key <> ALL($3::bytea[])
     ORDER BY r.ends_at
     LIMIT $4
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type EvictOverRateLimitsParams struct {
@@ -331,13 +331,13 @@ func (q *Queries) EvictOverRateLimits(ctx context.Context, arg EvictOverRateLimi
 
 const evictPausedThrottles = `-- name: EvictPausedThrottles :execrows
 DELETE FROM sign_in_throttles
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT s.key FROM sign_in_throttles s
     WHERE NOT s.protected AND s.blocked_until IS NOT NULL AND s.key <> ALL($1::bytea[])
     ORDER BY s.blocked_until
     LIMIT $2
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type EvictPausedThrottlesParams struct {
@@ -358,13 +358,13 @@ func (q *Queries) EvictPausedThrottles(ctx context.Context, arg EvictPausedThrot
 
 const evictUnpausedThrottles = `-- name: EvictUnpausedThrottles :execrows
 DELETE FROM sign_in_throttles
-WHERE key IN (
+WHERE key = ANY(ARRAY(
     SELECT s.key FROM sign_in_throttles s
     WHERE NOT s.protected AND s.blocked_until IS NULL AND s.key <> ALL($1::bytea[])
     ORDER BY s.updated_at
     LIMIT $2
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type EvictUnpausedThrottlesParams struct {
@@ -372,6 +372,9 @@ type EvictUnpausedThrottlesParams struct {
 	MaxRows int32
 }
 
+// The key = ANY(ARRAY(...)) form keeps the subquery an InitPlan that reads
+// the index head and then the primary key in every plan mode, where an IN
+// subquery may become a join that scans the table.
 // Makes room: deletes at most max_rows unprotected throttles that are not
 // paused in their current state, the least recently touched first (what
 // counts nothing any more comes before a live count), never one of keep (the
@@ -716,6 +719,17 @@ func (q *Queries) SaveThrottle(ctx context.Context, arg SaveThrottleParams) erro
 		arg.UpdatedAt,
 		arg.Protected,
 	)
+	return err
+}
+
+const setEvictionTimeout = `-- name: SetEvictionTimeout :exec
+SELECT set_config('statement_timeout', $1::text, true)
+`
+
+// Gives the rest of the transaction a short statement timeout (a local
+// setting), so that an eviction that has become slow fails closed at once.
+func (q *Queries) SetEvictionTimeout(ctx context.Context, timeout string) error {
+	_, err := q.db.Exec(ctx, setEvictionTimeout, timeout)
 	return err
 }
 
