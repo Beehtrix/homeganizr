@@ -174,7 +174,17 @@ test("close: facts of a closing pull request are strict", () => {
 });
 
 // ---- gather ----
-function fakeGitHub({ pr, pulls, runs = { total_count: 0, workflow_runs: [] }, permission = "read", permissionFails = false }) {
+// The answer of the permission call. `permission` is the legacy field; `role_name` follows it unless `role` is given. "MISSING"
+// leaves the field out, "NO_ANSWER" is a 404 (the client gives null).
+const permissionAnswer = (permission, role) => {
+  if (permission === "NO_ANSWER") return null;
+  const answer = {};
+  if (permission !== "MISSING") answer.permission = permission;
+  const roleName = role === undefined ? permission : role;
+  if (roleName !== "MISSING") answer.role_name = roleName;
+  return answer;
+};
+function fakeGitHub({ pr, pulls, runs = { total_count: 0, workflow_runs: [] }, permission = "read", role, permissionFails = false }) {
   const asked = [];
   return {
     asked,
@@ -182,7 +192,7 @@ function fakeGitHub({ pr, pulls, runs = { total_count: 0, workflow_runs: [] }, p
       asked.push(p);
       if (p.includes("/collaborators/")) {
         if (permissionFails) throw new Error("boom");
-        return permission === "MISSING" ? {} : { permission };
+        return permissionAnswer(permission, role);
       }
       if (/\/pulls\/\d+$/.test(p)) return pr;
       if (p.includes("/actions/workflows/")) return runs;
@@ -362,7 +372,7 @@ test("close: facts of another commit, another pull request, or a failed gather c
 });
 
 // ---- the recheck and the close ----
-function fakeApi({ pr = livePr(), pulls = livePulls(), comments = [], failOn = null, permission = "read", permissionFails = false } = {}) {
+function fakeApi({ pr = livePr(), pulls = livePulls(), comments = [], failOn = null, permission = "read", role, permissionFails = false } = {}) {
   const calls = [];
   return {
     calls,
@@ -370,7 +380,7 @@ function fakeApi({ pr = livePr(), pulls = livePulls(), comments = [], failOn = n
       calls.push(["GET", p]);
       if (p.includes("/collaborators/")) {
         if (permissionFails) throw new Error("boom");
-        return permission === "MISSING" ? {} : { permission };
+        return permissionAnswer(permission, role);
       }
       if (failOn === "get") throw new Error("boom");
       return p === `/repos/${REPO}/pulls/3` ? pr : null;
@@ -508,9 +518,17 @@ test("close: the recheck needs the permission read or none, and every other answ
     await noClose(fakeApi({ permission: p }), `the permission is ${p}`);
   }
   await noClose(fakeApi({ permissionFails: true }), "the permission cannot be read");
-  await noClose(fakeApi({ permission: null }), "no answer for the permission");
+  await noClose(fakeApi({ permission: null }), "the permission is null");
+  await noClose(fakeApi({ permission: "NO_ANSWER" }), "no answer at all for the permission (404)");
+  // both fields must say outside: the legacy `permission` shows a triage role as `read`
+  await noClose(fakeApi({ permission: "read", role: "triage" }), "read with the role triage");
+  await noClose(fakeApi({ permission: "read", role: "MISSING" }), "no role_name");
+  await noClose(fakeApi({ permission: "read", role: "custom-reviewers" }), "read with a custom role");
+  await noClose(fakeApi({ permission: "none", role: "write" }), "none with the role write");
+  await noClose(fakeApi({ permission: "MISSING", role: "read" }), "no permission field");
+  assert.equal((await recheck(fakeApi({ permission: "read", role: "read" }), REPO, theFacts())).ok, true, "read with read");
   await noClose(fakeApi({ pr: livePr({ author_association: "CONTRIBUTOR" }), permission: "write" }), "CONTRIBUTOR with write permission");
-  // the call is made for the login of the pull request, encoded
+  // the call is made for the login of the pull request
   const api = fakeApi();
   await recheck(api, REPO, theFacts());
   assert.ok(api.calls.some((c) => c[1] === `/repos/${REPO}/collaborators/someone/permission`));
@@ -518,13 +536,26 @@ test("close: the recheck needs the permission read or none, and every other answ
 
 test("close: the permission is read only for a login of a safe shape", async () => {
   const calls = [];
-  const api = { get: async (p) => (calls.push(p), { permission: "read" }) };
+  const api = { get: async (p) => (calls.push(p), { permission: "read", role_name: "read" }) };
   assert.equal(await readsAsOutsider(api, REPO, "a/../b"), false);
   assert.equal(await readsAsOutsider(api, REPO, "x?y"), false);
   assert.equal(await readsAsOutsider(api, REPO, undefined), false);
   assert.deepEqual(calls, []);
   assert.equal(await readsAsOutsider(api, REPO, "some-one"), true);
   assert.deepEqual(calls, [`/repos/${REPO}/collaborators/some-one/permission`]);
+});
+
+test("close: readsAsOutsider needs both fields, treats a 404 answer (null) as not outside, and never throws", async () => {
+  const says = (answer) => readsAsOutsider({ get: async () => answer }, REPO, "someone");
+  assert.equal(await says({ permission: "read", role_name: "read" }), true);
+  assert.equal(await says({ permission: "none", role_name: "none" }), true);
+  assert.equal(await says(null), false, "404");
+  assert.equal(await says({ permission: "read", role_name: "triage" }), false);
+  assert.equal(await says({ permission: "read" }), false, "no role_name");
+  assert.equal(await says({ role_name: "read" }), false, "no permission");
+  assert.equal(await says({ permission: "read", role_name: "custom-reviewers" }), false);
+  assert.equal(await says({ permission: "read", role_name: "READ" }), false);
+  assert.equal(await readsAsOutsider({ get: async () => { throw new Error("boom"); } }, REPO, "someone"), false);
 });
 
 test("close: gather gives a close only when the permission says outside, and reads it only when it can change the result", async () => {
@@ -539,10 +570,15 @@ test("close: gather gives a close only when the permission says outside, and rea
     assert.equal(waiting.closes, true, p);
     assert.deepEqual(asks(api), [`/repos/${REPO}/collaborators/someone/permission`]);
   }
-  for (const p of ["admin", "maintain", "write", "triage", "NEW_VALUE", "", "MISSING", null]) {
+  for (const p of ["admin", "maintain", "write", "triage", "NEW_VALUE", "", "MISSING", "NO_ANSWER", null]) {
     const { waiting } = await run({ permission: p });
     assert.deepEqual(waiting, { openCount: 3, waits: true, closes: false, keep: [] }, String(p));
   }
+  for (const role of ["triage", "MISSING", "custom-reviewers", "write"]) {
+    const { waiting } = await run({ permission: "read", role });
+    assert.equal(waiting.closes, false, `read with the role ${role}`);
+  }
+  assert.equal((await run({ permission: "read", role: "read" })).waiting.closes, true, "read with read");
   assert.equal((await run({ permissionFails: true })).waiting.closes, false, "an error of the call");
   assert.equal((await run({ permission: "write" }, prFor({ changed_files: 0, author_association: "CONTRIBUTOR" }))).waiting.closes, false, "CONTRIBUTOR with write permission");
   // no call when it cannot change the result
@@ -550,10 +586,30 @@ test("close: gather gives a close only when the permission says outside, and rea
   const oldest = fakeGitHub({ pr: prFor({ changed_files: 0, number: 1 }), pulls: listed([at(1, 1), at(2, 2), at(3, 3)]) });
   await readPullRequest(oldest, REPO, 1, { dryRun: false, askAnyway: false });
   assert.equal(asks(oldest).length, 0, "the pull request is one of the two oldest");
-  // the login is encoded
+  // the call uses the login of the pull request (a login never holds a character that needs encoding, so this shows the path only)
   const odd = fakeGitHub({ pr: prFor({ changed_files: 0, user: { login: "a-b" } }), pulls: listed([at(1, 1), at(2, 2), at(3, 3)], "a-b") });
   await readPullRequest(odd, REPO, 3, { dryRun: false, askAnyway: false });
   assert.deepEqual(asks(odd), [`/repos/${REPO}/collaborators/${encodeURIComponent("a-b")}/permission`]);
+});
+
+test("close: gather prints one fixed line with three yes or no values when the pull request waits", async () => {
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => lines.push(a.join(" "));
+  try {
+    const api = fakeGitHub({ pr: prFor({ changed_files: 0 }), pulls: listed([at(1, 1), at(2, 2), at(3, 3)]) });
+    await readPullRequest(api, REPO, 3, { dryRun: false, askAnyway: false });
+    const oldest = fakeGitHub({ pr: prFor({ changed_files: 0, number: 1 }), pulls: listed([at(1, 1), at(2, 2), at(3, 3)]) });
+    await readPullRequest(oldest, REPO, 1, { dryRun: false, askAnyway: false });
+    const triage = fakeGitHub({ pr: prFor({ changed_files: 0 }), pulls: listed([at(1, 1), at(2, 2), at(3, 3)]), role: "triage" });
+    await readPullRequest(triage, REPO, 3, { dryRun: false, askAnyway: false });
+  } finally {
+    console.log = orig;
+  }
+  assert.deepEqual(lines, [
+    "over the limit check: association outside: yes; permission outside: yes; would close: yes",
+    "over the limit check: association outside: yes; permission outside: no; would close: no",
+  ]);
 });
 
 test("close: facts with the old analyze input (no permission read) never close", () => {

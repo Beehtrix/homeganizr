@@ -49,14 +49,14 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
   };
 }
 
-// True only when the collaborator permission of the login on the repository is exactly `read` or `none`. The call needs only read
-// access to metadata. An error, a missing answer, a login of an unexpected shape or any other value is false: "not known to be
-// outside". Never throws.
+// True only when the answer for the login on the repository has both `permission` (the legacy field, where GitHub shows a triage
+// role as `read`) and `role_name` exactly `read` or `none`. An error, a missing answer or field, a triage or custom role, a login
+// of an unexpected shape or any other value is false: "not known to be outside". Never throws.
 export async function readsAsOutsider(api, repo, login) {
   if (!isLogin(login)) return false;
   try {
     const answer = await api.get(`/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
-    return isOutsidePermission(answer?.permission);
+    return isOutsidePermission(answer?.permission) && isOutsidePermission(answer?.role_name);
   } catch {
     return false;
   }

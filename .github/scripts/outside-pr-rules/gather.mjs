@@ -115,6 +115,14 @@ export async function readPullRequest(api, repo, number, mode) {
   // result: the pull request waits (it is not one of the two oldest) and the association already says outside.
   const permissionOutside = isOutsideAuthor(pr.author_association) && waitingRule(openPulls, number).waits ? await readsAsOutsider(api, repo, author) : false;
 
+  // One fixed line for the log: why a run did or did not close. Only fixed words and three yes or no values, nothing from the pull request.
+  const waitsNow = waitingRule(openPulls, number).waits;
+  if (waitsNow) {
+    const yn = (v) => (v ? "yes" : "no");
+    const associationOutside = isOutsideAuthor(pr.author_association);
+    console.log(`over the limit check: association outside: ${yn(associationOutside)}; permission outside: ${yn(permissionOutside)}; would close: ${yn(associationOutside && permissionOutside)}`);
+  }
+
   // The head must not have moved while we read: else the pieces would come from two different commits.
   const again = await api.get(`${base}/pulls/${number}`);
   if (again?.head?.sha !== headSha) throw new Error("the head commit changed while the pull request was read");

@@ -420,8 +420,11 @@ export function waitingRule(openPulls, number, outside = false) {
 export const OUTSIDE_ASSOCIATIONS = ["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"];
 export const isOutsideAuthor = (association) => typeof association === "string" && OUTSIDE_ASSOCIATIONS.includes(association);
 // The second guard. GitHub can show a team member with private membership as CONTRIBUTOR, so the association alone is not enough.
-// The collaborator permission of an outsider on a public repository is `read`, or `none`. Every other value, an unknown or a
-// missing one included, is "not known to be outside".
+// It is used on two fields of the collaborator answer, `permission` and `role_name`: each must be `read` or `none`. Every other
+// value, an unknown or a missing one included, is "not known to be outside". The legacy `permission` shows a triage role as `read`;
+// `role_name` shows it as `triage`. So an author with the triage role or more on the repository is never closed, and neither is an
+// author that GitHub reports as owner, member or collaborator. One gap remains: an organization member whose membership is private
+// and whose only access is the base role `read` of the organization can look like an outsider (both fields say `read`).
 export const OUTSIDE_PERMISSIONS = ["read", "none"];
 export const isOutsidePermission = (permission) => typeof permission === "string" && OUTSIDE_PERMISSIONS.includes(permission);
 
