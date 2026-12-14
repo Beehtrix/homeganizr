@@ -14,7 +14,7 @@ afterEach(() => {
   window.localStorage.removeItem("homeganizr.pending-language");
 });
 
-const spanishSam: Me = { ...sam, member: { ...sam.member, language: "es" } };
+const spanishSam: Me = { ...sam, version: 2, member: { ...sam.member, language: "es" } };
 const patched = () => server.requests.filter((key) => key === "PATCH /api/v1/me").length;
 const chooseSpanish = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("radio", { name: "Español" }));
@@ -43,7 +43,7 @@ test("a choice not yet confirmed is remembered as pending, and cleared when the 
   renderApp("/house");
   await screen.findByRole("heading", { level: 1, name: "House" });
   await chooseSpanish(user);
-  await waitFor(() => expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es" }));
+  await waitFor(() => expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 1 }));
   confirm();
   await waitFor(() => expect(readPendingLanguage()).toBeNull());
 });
@@ -74,7 +74,7 @@ test("confirming a language choice refreshes a timed preview even when the clock
   });
   const english = "Once, on Wednesday 2 December 2026, at 8:00 PM.";
   const french = "Une fois, le mercredi 2 décembre 2026 à 8:00 PM.";
-  let saved: Me = { ...sam, member: { ...sam.member, chosen_time_format: "h12" } };
+  let saved: Me = { ...sam, version: 2, member: { ...sam.member, chosen_time_format: "h12" } };
   let confirm!: () => void;
   server = mockSession(saved, {
     "PATCH /api/v1/me": () =>
@@ -270,11 +270,11 @@ describe("a save's answer belongs to the session it was made in", () => {
     });
     const { client } = await chooseThenSignInAgain(user);
     await user.click(screen.getByRole("radio", { name: "Français" }));
-    await waitFor(() => expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr" }));
+    await waitFor(() => expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr", after: 1 }));
     await act(async () => refuse());
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
     expect(client.getQueryData<Me>(sessionKeys.me)?.member).toMatchObject({ id: "alex-id", language: "fr" });
-    expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr" });
+    expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr", after: 1 });
     error.mockRestore();
   });
 

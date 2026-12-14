@@ -4,7 +4,7 @@ import { openLiveConnection } from "../live/connection";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { sam, type Me } from "../test/server";
 import { readPendingLanguage } from "./pendingLanguage";
-import { meQuery, saveLanguageMutation, sessionKeys, signInMutation, signOutMutation } from "./queries";
+import { meQuery, saveLanguageMutation, sessionEpoch, sessionKeys, signInMutation, signOutMutation } from "./queries";
 import { watchSessionEnd } from "./session";
 
 /**
@@ -28,20 +28,34 @@ import { watchSessionEnd } from "./session";
  * In half the cases a first read (the one a dropped socket makes) has already answered, from before the save was
  * written, when the reconnect's read starts. The server's session cookie is modelled too: the sign-out's answer clears it, the sign-in's answer sets a new one.
  *
- * Besides the invariants of each rule, one sums them up: once nothing is in flight, what is on screen is what a fresh
+ * The server counts a version for the member's record, in commit order: English is version 1, Spanish 2, French 3
+ * (each language is one state the account passes through, in that order). One more family has two changes whose live
+ * messages arrive in the wrong order (F: French, version 3, from another device, before L: Spanish, version 2); the
+ * save's answer may be lost then, so that the late older message is the only word of the server on the choice.
+ *
+ * Besides the invariants of each rule, two sum them up: the screen never holds a `Me` with a lower version than one
+ * it held before for the same member in the same session; and once nothing is in flight, what is on screen is what a fresh
  * read would return now (with this device's pending choice on top, if one is left).
  */
 
 type Save = "ok" | "refused" | "lost" | "unauthorized";
 type Read = "before" | "after" | "newer" | "other";
 type Who = "sam" | "alex";
-type Event = "L" | "G" | "S" | "E" | "D" | "I" | "C";
-type Case = { events: Event[]; save: Save; read: Read; who: Who | null; earlier: boolean };
+type Event = "L" | "G" | "S" | "E" | "D" | "I" | "C" | "F";
+type Case = { events: Event[]; save: Save; read: Read; who: Who | null; earlier: boolean; late?: boolean };
 
 const alex: Me = { ...sam, member: { ...sam.member, id: "alex-id", name: "Alex" } };
+const versionOf = { en: 1, es: 2, fr: 3 } as const;
 const withLanguage = (me: Me, language: Me["member"]["language"]): Me => ({
   ...me,
+  version: versionOf[language],
   member: { ...me.member, language, time_format: me.member.chosen_time_format ?? (language === "en" ? "h12" : "h24") },
+});
+
+/** This device's unsaved choice on top of a snapshot: the language changes, the version stays the server's. */
+const withChoice = (me: Me, language: Me["member"]["language"]): Me => ({
+  ...withLanguage(me, language),
+  version: me.version,
 });
 
 function permutations<T>(items: T[]): T[][] {
@@ -85,13 +99,20 @@ function cases(): Case[] {
       }
     }
   }
+  // Two changes (Spanish by this device, then French by another) whose live messages arrive in the wrong order, in
+  // every order against the save's answer (which may be lost: then only the late older message can confirm the
+  // choice) and a read.
+  for (const order of permutations<Event>(["S", "G", "L", "F"]))
+    for (const save of ["ok", "lost"] as const)
+      for (const read of ["before", "after"] as const)
+        for (const earlier of [false, true]) all.push({ events: order, save, read, who: null, earlier, late: true });
   return all;
 }
 
 /** Runs one case and returns what the invariants are checked against. */
-async function run({ events, save, read, who, earlier }: Case) {
+async function run({ events, save, read, who, earlier, late }: Case) {
   const serverHolds: Me["member"]["language"] =
-    read === "newer" ? "fr" : save === "refused" || save === "unauthorized" ? "en" : "es";
+    read === "newer" || late ? "fr" : save === "refused" || save === "unauthorized" ? "en" : "es";
   const signsOut = events.includes("D");
   const answers: Partial<Record<"G" | "S" | "D", () => void>> = {};
   const server = { cookie: "old" as "old" | "new" | null };
@@ -147,6 +168,16 @@ async function run({ events, save, read, who, earlier }: Case) {
   });
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // What the screen holds, in order: a version never goes down within one member's session.
+  let regressed = "";
+  const seen = new Map<string, number>();
+  client.getQueryCache().subscribe((event) => {
+    const data = event.query.queryKey.join() === sessionKeys.me.join() ? event.query.state.data : undefined;
+    if (!data) return;
+    const key = `${sessionEpoch(client)}/${data.member.id}`;
+    if (data.version < (seen.get(key) ?? 0)) regressed = `version ${data.version} after ${seen.get(key)}`;
+    seen.set(key, Math.max(data.version, seen.get(key) ?? 0));
+  });
   const unwatch = watchSessionEnd(client);
   await client.fetchQuery(meQuery());
   const connection = openLiveConnection(client, "ws://test/live");
@@ -172,6 +203,7 @@ async function run({ events, save, read, who, earlier }: Case) {
       : "start";
   for (const event of events) {
     if (event === "L") socket.receive({ type: "me.updated", me: withLanguage(sam, "es") });
+    if (event === "F") socket.receive({ type: "me.updated", me: withLanguage(sam, "fr") });
     if (event === "E") socket.receive({ type: "session.ended" });
     if (event === "G" || event === "S" || event === "D") answers[event]?.();
     if (event === "I") press(signInMutation(client), { email: "x@example.com", password: "correct horse" });
@@ -191,6 +223,7 @@ async function run({ events, save, read, who, earlier }: Case) {
     lastSessionEvent,
     cookie: server.cookie,
     now: fresh(),
+    regressed,
   };
 }
 
@@ -200,13 +233,14 @@ test("every order of the events around a language save, a sign-out and a sign-in
   const all = cases();
   const broken: string[] = [];
   for (const c of all) {
-    const { me, pending, busy, lastSessionEvent, cookie, now } = await run(c);
+    const { me, pending, busy, lastSessionEvent, cookie, now, regressed } = await run(c);
     const name = `${c.events.join(" ")} | save ${c.save}, read ${c.read}${c.earlier ? ", after an earlier read" : ""}${c.who ? `, sign-in as ${c.who}` : ""}`;
     const fail = (why: string) =>
       broken.push(
         `${name}: ${why} (me ${me === null ? "null" : `${me?.member.id}/${me?.member.language}`}, pending ${JSON.stringify(pending)})`,
       );
     if (busy) fail("a request was still pending");
+    if (regressed) fail(`the screen went back to an older state (${regressed})`);
     // The entry is null exactly when the last session event was an end; after a sign-in it is who signed in.
     if (lastSessionEvent === "end") {
       if (me !== null) fail("signed out, but the entry is not null");
@@ -222,7 +256,7 @@ test("every order of the events around a language save, a sign-out and a sign-in
       continue;
     }
     // What a fresh read returns, with the new member's own choice on top after a sign-in.
-    const expected = c.who ? withLanguage(now, "fr") : now;
+    const expected = c.who ? withChoice(now, "fr") : now;
     if (me.member.id !== expected.member.id) fail("another member's data");
     if (c.who && cookie !== "new") fail("the new session's cookie was cleared by the old sign-out's answer");
     if (c.who && (pending?.member !== me.member.id || pending.language !== "fr"))
@@ -237,9 +271,12 @@ test("every order of the events around a language save, a sign-out and a sign-in
       !c.who && (c.save === "ok" || c.events.includes("L") || (c.read === "after" && now.member.language === "es"));
     if (pending && confirmed) fail("a pending choice survived its confirmation");
     // Converged: what is on screen is what the server holds, with the pending choice on top if one is left.
-    if (JSON.stringify(me) !== JSON.stringify(pending ? withLanguage(now, pending.language) : now))
+    // (The version is left out: a save that was written but never heard of leaves an older read, whose content
+    // already differs from the server's only by the pending choice that is shown on top.)
+    const content = (m: Me) => ({ ...m, version: 0 });
+    if (JSON.stringify(content(me)) !== JSON.stringify(content(pending ? withChoice(now, pending.language) : now)))
       fail("not what the server holds");
   }
   expect(broken).toEqual([]);
-  expect(all.length).toBe(24_340); // so that a change to the families is seen
+  expect(all.length).toBe(24_532); // so that a change to the families is seen
 }, 120_000);

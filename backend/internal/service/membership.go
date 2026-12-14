@@ -717,6 +717,13 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		} else if err != nil {
 			return err
 		}
+		// The household's row, before the member is inserted: a change of the
+		// time zone waits for this join, and its trigger then adds one to the
+		// new member's version too (00024). Lock order: the members lock, the
+		// invite, the household's row, then the rows this join inserts.
+		if err := a.Households.HoldShared(ctx); err != nil {
+			return err
+		}
 		members, err := a.Members.List(ctx)
 		if err != nil {
 			return err
@@ -730,7 +737,7 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 				owner = m.ID
 			}
 		}
-		m, err := a.Members.Create(ctx, store.NewMember{
+		_, err = a.Members.Create(ctx, store.NewMember{
 			ID: memberID, Name: invite.Name, Colour: colour, Language: supportedLanguage(language), CreatedAt: now,
 		})
 		if err != nil {
@@ -745,7 +752,9 @@ func (s *MembershipService) Accept(ctx context.Context, token, password, languag
 		if grant, err = a.startSession(ctx, memberID, sessionHash, now, nil); err != nil {
 			return err
 		}
-		h, err := a.Households.Get(ctx)
+		// The member and the household in one statement, so the version names
+		// the one state that is shown.
+		m, h, err := a.Members.GetWithHousehold(ctx, memberID)
 		if err != nil {
 			return err
 		}

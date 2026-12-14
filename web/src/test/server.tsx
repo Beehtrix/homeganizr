@@ -12,6 +12,7 @@ import { openSettings } from "./agents";
 export type Me = components["schemas"]["Me"];
 
 export const sam: Me = {
+  version: 1,
   member: {
     id: "0198a000-0000-7000-8000-000000000001",
     name: "Sam",

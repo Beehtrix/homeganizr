@@ -339,6 +339,7 @@ export const zHousehold = z.object({
 });
 
 export const zMe = z.object({
+    version: z.int().check(z.gte(1)),
     member: zMember,
     household: zHousehold
 });

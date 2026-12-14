@@ -66,6 +66,11 @@ export const meQuery = () =>
       const shown = client.getQueryData<Me | null>(sessionKeys.me);
       // Somebody else: the cookie changed hands (another tab signed in). That is a new session, not an update of this one.
       if (answer && shown && shown.member.id !== answer.member.id) replaceSession(client);
+      // Older than what this session already holds for the member (a live message or a save's answer got there first).
+      if (answer && isOlder(stateOf(client), answer)) {
+        confirmFromOlder(client, answer);
+        return client.getQueryData<Me | null>(sessionKeys.me) ?? null;
+      }
       return answer && commit(client, answer);
     },
     staleTime: 60_000,
@@ -104,17 +109,23 @@ export function useRefreshHouseholdCreation() {
  * has changed when it completes: what belonged to one session never reaches the next, even for the same member.
  *
  * Within one epoch:
+ * 0. The version decides the order, never the arrival. Each snapshot of the member carries `version`, which the
+ *    server counts per member in commit order. A snapshot with a lower version than the one held (`state.server`) for
+ *    the same member is dropped, whether it is a live message, a read or a save's answer. Equal versions are the same
+ *    snapshot. Versions of two members, or of two epochs, are not compared.
  * 1. Newer wins. Each snapshot of the member the server sends (live message, read, save answer) is applied as it
- *    arrives and counted (`revision`); a read or a save answer that started before another snapshot was applied is
- *    older than it and is not applied. The server publishes a change before it answers the request that made it, so
- *    a message received before a save's answer is at least as new as that answer.
+ *    arrives and counted (`revision`); a read that started before another snapshot was applied is older than it and
+ *    is not applied (a save's answer is ordered by its version alone: rule 0).
  * 2. A choice of this device that the server has not confirmed wins, over every snapshot of the member whatever its
  *    source (`reconcile`): the snapshot's language is replaced by the pending one.
- * 3. The server confirms by saying the same language, in any snapshot or in the save's answer, applied or not, and
- *    the choice stops being pending at that moment. A lost answer then leaves nothing behind that could hide a later
- *    change made on another device.
- * 4. When a save's answer cannot be ordered against a read (a read was on its way when the answer was applied, or a
- *    newer snapshot says another language than the answer), `me` is asked again, so the screen ends on what the
+ * 3. The server confirms by saying the same language, in any snapshot applied or in the save's answer, applied or
+ *    not, and the choice stops being pending at that moment. A lost answer then leaves nothing behind that could hide a
+ *    later change made on another device. A dropped older live message or read confirms too, but only if it carries
+ *    the pending language and its version is higher than the one the session held when the choice was made (kept
+ *    in the pending choice as `after`; none held, every version is higher): the first shows that the server stored
+ *    the choice, the second that the snapshot is not from before it. The screen then shows the held snapshot, which
+ *    the dropped one does not replace.
+ * 4. When a save's answer is applied while a read is on its way, `me` is asked again, so the screen ends on what the
  *    account holds.
  *
  * A snapshot of another member than the one shown is never merged: a save's answer or a live message about somebody
@@ -239,6 +250,49 @@ function reconcile(me: Me): Me {
 function withPendingLanguage(me: Me, language: Language): Me {
   const time_format = me.member.chosen_time_format ?? (language === "en" ? "h12" : "h24");
   return { ...me, member: { ...me.member, language, time_format } };
+}
+
+/** Whether a snapshot is older than the one held in this epoch for the same member. */
+function isOlder(state: SessionState, me: Me): boolean {
+  const held = state.server;
+  return !!held && held.member.id === me.member.id && me.version < held.version;
+}
+
+/**
+ * The snapshot is the one held already, or an older one (a save's answer behind a newer live message): it is not
+ * applied, but as the server's word on the language it can still confirm a pending choice, and the screen then shows
+ * the held snapshot as reconciled. Returns false when the snapshot is newer and has to be applied.
+ */
+function heldAlready(queryClient: QueryClient, me: Me): boolean {
+  const state = stateOf(queryClient);
+  const held = state.server;
+  if (!held || held.member.id !== me.member.id || me.version > held.version) return false;
+  reconcile(me);
+  showHeld(queryClient);
+  return true;
+}
+
+/** The screen shows the held snapshot as reconciled with the pending choice, if there is one still. */
+function showHeld(queryClient: QueryClient) {
+  const held = stateOf(queryClient).server;
+  const shown = queryClient.getQueryData<Me | null>(sessionKeys.me);
+  if (!held || !shown) return;
+  const next = reconcile(held);
+  if (replaceEqualDeep(shown, next) !== shown) queryClient.setQueryData(sessionKeys.me, next);
+}
+
+/**
+ * An older snapshot (a live message or a read that came after a newer one) is dropped, but it can still show that the
+ * server stored the pending choice: it carries the pending language, and its version is higher than the one held when
+ * the choice was made, so it is not from before the choice. The choice then stops being pending and the screen shows
+ * the held snapshot. A snapshot from before the choice that happens to carry the same language confirms nothing.
+ */
+function confirmFromOlder(queryClient: QueryClient, me: Me) {
+  const pending = readPendingLanguage();
+  if (!pending || pending.member !== me.member.id || pending.language !== me.member.language) return;
+  if (pending.after !== undefined && me.version <= pending.after) return;
+  clearPendingLanguage();
+  showHeld(queryClient);
 }
 
 /** A snapshot from the server is applied: counted, remembered, reconciled. The caller puts the result in the entry. */
@@ -441,6 +495,7 @@ function startSession(queryClient: QueryClient, me: Me) {
 export function applyMeUpdated(queryClient: QueryClient, me: Me) {
   const current = queryClient.getQueryData<Me | null>(sessionKeys.me);
   if (!current || current.member.id !== me.member.id) return; // nobody, or somebody else: this message is not for what is shown
+  if (isOlder(stateOf(queryClient), me)) return confirmFromOlder(queryClient, me); // arrived late: a newer one is held
   void queryClient.cancelQueries({ queryKey: sessionKeys.me }); // older than this; its answer would not be applied anyway
   const next = commit(queryClient, me);
   if (replaceEqualDeep(current, next) !== current) queryClient.setQueryData(sessionKeys.me, next);
@@ -503,7 +558,8 @@ export const saveLanguageMutation = (queryClient: QueryClient) =>
       const state = stateOf(queryClient);
       const previous = queryClient.getQueryData<Me | null>(sessionKeys.me) ?? null;
       if (previous) {
-        writePendingLanguage({ member: previous.member.id, language });
+        const held = state.server?.member.id === previous.member.id ? state.server.version : undefined;
+        writePendingLanguage({ member: previous.member.id, language, ...(held === undefined ? {} : { after: held }) });
         queryClient.setQueryData(sessionKeys.me, withPendingLanguage(previous, language));
       }
       return { ...momentOf(queryClient), choice: (state.choice += 1), previous };
@@ -531,24 +587,12 @@ function applyPreferenceSave(queryClient: QueryClient, me: Me, context: Moment) 
   if (!sameSession(queryClient, context)) return;
   const shown = queryClient.getQueryData<Me | null>(sessionKeys.me);
   if (!shown || shown.member.id !== me.member.id) return;
-  const state = stateOf(queryClient);
-  if (isCurrent(queryClient, context)) {
-    const overlapped = queryClient.isFetching({ queryKey: sessionKeys.me }) > 0;
-    queryClient.setQueryData(sessionKeys.me, commit(queryClient, me));
-    if (overlapped) void queryClient.refetchQueries({ queryKey: sessionKeys.me });
-    return;
-  }
-  // Keep the newer snapshot. The reply can still confirm a pending language choice.
-  state.revision += 1;
-  reconcile(me);
-  const member = state.server?.member;
-  if (
-    member &&
-    (member.language !== me.member.language ||
-      member.time_format !== me.member.time_format ||
-      member.chosen_time_format !== me.member.chosen_time_format)
-  )
-    void queryClient.refetchQueries({ queryKey: sessionKeys.me });
+  // The version orders the answer against what is held. A held snapshot at least as new is kept (the answer can
+  // still confirm a pending language choice); a newer answer is applied, whatever arrived while it was on its way.
+  if (heldAlready(queryClient, me)) return;
+  const overlapped = queryClient.isFetching({ queryKey: sessionKeys.me }) > 0;
+  queryClient.setQueryData(sessionKeys.me, commit(queryClient, me));
+  if (overlapped) void queryClient.refetchQueries({ queryKey: sessionKeys.me });
 }
 
 const saveTimeFormatMutation = (

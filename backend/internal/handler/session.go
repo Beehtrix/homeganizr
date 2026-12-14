@@ -149,6 +149,7 @@ func (h *Handler) UpdateMe(ctx context.Context, req gen.UpdateMeRequestObject) (
 
 func meToAPI(me service.Me) gen.Me {
 	out := gen.Me{
+		Version: int(me.Member.Version),
 		Member: gen.Member{
 			Id:         me.Member.ID,
 			Name:       me.Member.Name,

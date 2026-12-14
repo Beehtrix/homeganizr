@@ -597,7 +597,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		if grant, err = s.startSession(ctx, cred.MemberID, tokenHash, now, nil); err != nil {
 			return err
 		}
-		me, err = s.load(ctx, cred.MemberID, nil)
+		me, err = s.load(ctx, cred.MemberID)
 		return err
 	})
 	if err != nil {
@@ -954,7 +954,7 @@ func (s *AccountService) Me(ctx context.Context) (Me, error) {
 	var me Me
 	err := s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
 		var err error
-		me, err = s.load(ctx, id.MemberID, nil)
+		me, err = s.load(ctx, id.MemberID)
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) {
@@ -992,11 +992,15 @@ func (s *AccountService) UpdatePreferences(ctx context.Context, lang, timeFormat
 	now := s.now()
 	var me Me
 	err := s.HouseholdTx.Do(ctx, func(ctx context.Context) error {
-		m, err := s.Members.UpdatePreferences(ctx, id.MemberID, store.MemberPreferences{Language: lang, TimeFormat: timeFormat}, now)
+		_, err := s.Members.UpdatePreferences(ctx, id.MemberID, store.MemberPreferences{Language: lang, TimeFormat: timeFormat}, now)
 		if err != nil {
 			return err
 		}
-		me, err = s.load(ctx, id.MemberID, &m)
+		// Read again, in one statement with the household: the member's
+		// version counts a change of the time zone too. The update holds
+		// the member's row, so a change of the time zone waits for this
+		// transaction, and what is read here is what this save commits.
+		me, err = s.load(ctx, id.MemberID)
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) {
@@ -1020,17 +1024,11 @@ func (s *AccountService) UpdatePreferences(ctx context.Context, lang, timeFormat
 	return me, nil
 }
 
-// load reads a member (unless given), their email and their household,
-// inside a household transaction.
-func (s *AccountService) load(ctx context.Context, memberID uuid.UUID, member *store.Member) (Me, error) {
-	if member == nil {
-		m, err := s.Members.Get(ctx, memberID)
-		if err != nil {
-			return Me{}, err
-		}
-		member = &m
-	}
-	h, err := s.Households.Get(ctx)
+// load reads a member, their email and their household, inside a household
+// transaction. The member and the household come from one statement: the
+// member's version counts what changes in either.
+func (s *AccountService) load(ctx context.Context, memberID uuid.UUID) (Me, error) {
+	m, h, err := s.Members.GetWithHousehold(ctx, memberID)
 	if err != nil {
 		return Me{}, err
 	}
@@ -1038,7 +1036,7 @@ func (s *AccountService) load(ctx context.Context, memberID uuid.UUID, member *s
 	if err != nil {
 		return Me{}, err
 	}
-	return Me{Member: *member, Email: c.Email, Household: h}, nil
+	return Me{Member: m, Email: c.Email, Household: h}, nil
 }
 
 // SweepResult is what one sweep deleted.

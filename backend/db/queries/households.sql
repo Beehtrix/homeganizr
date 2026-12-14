@@ -11,6 +11,15 @@ INSERT INTO households (id, time_zone, created_at, roll_forward_at) VALUES ($1, 
 -- name: GetHousehold :one
 SELECT id, time_zone, created_at FROM households WHERE id = $1;
 
+-- name: HoldHousehold :one
+-- Holds the household's row FOR SHARE until the end of the transaction. A
+-- change of the time zone writes that row, so it waits for the holder, and
+-- the other way round. A member who joins holds it before the insert, so a
+-- change of the time zone either sees the new member (its trigger adds one to
+-- the member's version, 00024) or is already committed when the join reads
+-- the household (the join's Me shows the new zone).
+SELECT id FROM households WHERE id = $1 FOR SHARE;
+
 -- name: DeferRollForwardAt :exec
 -- When the household's tasks are next to be brought up to date (00009), for a
 -- visit that failed: put off a little. It never moves back: two instances
@@ -82,9 +91,19 @@ INSERT INTO members (id, household_id, name, colour, language, owner, created_at
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 
 -- name: GetMember :one
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: GetMemberWithHousehold :one
+-- The member and the household's time zone, in one statement: one snapshot, so
+-- that the member's version (which goes up when either changes, 00024) names
+-- exactly what is read here.
+SELECT m.id, m.household_id, m.name, m.colour, m.language, m.owner, m.created_at, m.updated_at, m.time_format, m.version,
+    h.time_zone, h.created_at AS household_created_at
+FROM members AS m
+JOIN households AS h ON h.id = m.household_id
+WHERE m.household_id = @household_id AND m.id = @id AND m.deleted_at IS NULL;
 
 -- name: UpdateMemberPreferences :one
 -- The member's own settings: each one given (not NULL) is written, the
@@ -93,11 +112,11 @@ WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL;
 UPDATE members SET language = coalesce(sqlc.narg(language), language),
     time_format = coalesce(sqlc.narg(time_format), time_format), updated_at = @updated_at
 WHERE household_id = @household_id AND id = @id AND deleted_at IS NULL
-RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format;
+RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version;
 
 -- name: ListMembers :many
 -- The oldest first.
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND deleted_at IS NULL
 ORDER BY created_at, id;

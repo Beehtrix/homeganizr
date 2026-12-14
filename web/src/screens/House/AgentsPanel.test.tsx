@@ -1170,6 +1170,7 @@ describe("review round 2", () => {
 
   describe("the session ends and another household signs in while a request is held", () => {
     const householdB: Me = {
+      version: 1,
       member: { ...sam.member, id: "0198a000-0000-7000-8000-0000000000b1", name: "Bea", email: "bea@example.com" },
       household: { id: "0198a000-0000-7000-8000-0000000000b2", time_zone: "Europe/Paris" },
     };

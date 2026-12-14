@@ -368,7 +368,7 @@ func (s *AccountService) signInRemembered(ctx context.Context, email, password s
 		if err != nil {
 			return err
 		}
-		me, err = s.load(ctx, cred.MemberID, nil)
+		me, err = s.load(ctx, cred.MemberID)
 		return err
 	})
 	if err != nil {

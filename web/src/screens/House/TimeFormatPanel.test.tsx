@@ -32,7 +32,7 @@ test("House shows the effective format and examples, and pressing a key twice sa
   expect(server.bodies[patch]).toEqual([{ time_format: "h24" }]);
   expect(formatKey(12)).toBeChecked();
   await act(async () =>
-    reply(json(200, { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } })),
+    reply(json(200, { ...sam, version: 2, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } })),
   );
   await waitFor(() => expect(key).toBeChecked());
   expect(key).not.toHaveAttribute("aria-disabled");
@@ -44,7 +44,7 @@ test("a member can choose the effective default, and a refused change leaves it 
     [patch]: () =>
       server.bodies[patch].length === 1
         ? json(422, { code: "invalid_time_format", message: "Choose a time format." })
-        : json(200, { ...sam, member: { ...sam.member, chosen_time_format: "h12" } }),
+        : json(200, { ...sam, version: 2, member: { ...sam.member, chosen_time_format: "h12" } }),
   });
   renderApp("/house");
   await screen.findByRole("region", { name: "Time format" });

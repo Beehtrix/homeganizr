@@ -25,6 +25,11 @@ type HouseholdRepository interface {
 	Create(ctx context.Context, timeZone string, createdAt time.Time) (Household, error)
 	// Get returns the transaction's household.
 	Get(ctx context.Context) (Household, error)
+	// HoldShared takes the household's row FOR SHARE until the transaction ends. A
+	// change of the time zone writes the row, so it takes turns with the
+	// holder. A member who joins holds it before the member is inserted, so
+	// the version of the member's Me names one state of member and zone.
+	HoldShared(ctx context.Context) error
 	// DeferRollForwardAt puts the household's next visit off to at, after a
 	// visit failed. A time earlier than the one recorded is ignored, and one
 	// more than four days ahead of the database's clock is cut to that.
@@ -112,6 +117,10 @@ type Member struct {
 	Owner      bool
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Version is the database's count of the changes to what Me shows of the
+	// member and their household (a member's own settings, the household's
+	// time zone). It only goes up, in the order the changes commit.
+	Version int64
 }
 
 // MemberPreferences are a member's own settings, as a change: "" leaves a
@@ -148,6 +157,11 @@ type MemberRepository interface {
 	Create(ctx context.Context, m NewMember) (Member, error)
 	// Get returns ErrNotFound for a member of another household.
 	Get(ctx context.Context, id uuid.UUID) (Member, error)
+	// GetWithHousehold returns the member and their household in one
+	// statement, so that the member's Version names exactly the pair it
+	// returns. Two statements could show an old member with a new household.
+	// It returns ErrNotFound for a member of another household, or one removed.
+	GetWithHousehold(ctx context.Context, id uuid.UUID) (Member, Household, error)
 	// List returns the household's members, the oldest first.
 	List(ctx context.Context) ([]Member, error)
 	// UpdatePreferences changes the member's own settings: each one given

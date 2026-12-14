@@ -178,6 +178,10 @@ func (m signInMembers) Get(ctx context.Context, _ uuid.UUID) (store.Member, erro
 	return store.Member{ID: signInMemberID}, step(ctx, m.f.load)
 }
 
+func (m signInMembers) GetWithHousehold(ctx context.Context, _ uuid.UUID) (store.Member, store.Household, error) {
+	return store.Member{ID: signInMemberID}, store.Household{ID: signInHousehold}, step(ctx, m.f.load)
+}
+
 type signInSessions struct {
 	store.SessionRepository
 	f *signInMember
