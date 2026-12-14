@@ -95,6 +95,7 @@ type Member struct {
 	TimeFormat  *string
 	DeletedAt   *time.Time
 	DeletedBy   *uuid.UUID
+	Version     int64
 }
 
 type Occurrence struct {

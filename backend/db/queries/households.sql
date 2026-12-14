@@ -82,9 +82,19 @@ INSERT INTO members (id, household_id, name, colour, language, owner, created_at
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7);
 
 -- name: GetMember :one
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: GetMemberWithHousehold :one
+-- The member and the household's time zone, in one statement: one snapshot, so
+-- that the member's version (which goes up when either changes, 00024) names
+-- exactly what is read here.
+SELECT m.id, m.household_id, m.name, m.colour, m.language, m.owner, m.created_at, m.updated_at, m.time_format, m.version,
+    h.time_zone, h.created_at AS household_created_at
+FROM members AS m
+JOIN households AS h ON h.id = m.household_id
+WHERE m.household_id = @household_id AND m.id = @id AND m.deleted_at IS NULL;
 
 -- name: UpdateMemberPreferences :one
 -- The member's own settings: each one given (not NULL) is written, the
@@ -93,11 +103,11 @@ WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL;
 UPDATE members SET language = coalesce(sqlc.narg(language), language),
     time_format = coalesce(sqlc.narg(time_format), time_format), updated_at = @updated_at
 WHERE household_id = @household_id AND id = @id AND deleted_at IS NULL
-RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format;
+RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version;
 
 -- name: ListMembers :many
 -- The oldest first.
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND deleted_at IS NULL
 ORDER BY created_at, id;

@@ -104,7 +104,7 @@ func (q *Queries) GetHousehold(ctx context.Context, id uuid.UUID) (GetHouseholdR
 }
 
 const getMember = `-- name: GetMember :one
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND id = $2 AND deleted_at IS NULL
 `
@@ -124,6 +124,7 @@ type GetMemberRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	TimeFormat  *string
+	Version     int64
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -139,6 +140,58 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TimeFormat,
+		&i.Version,
+	)
+	return i, err
+}
+
+const getMemberWithHousehold = `-- name: GetMemberWithHousehold :one
+SELECT m.id, m.household_id, m.name, m.colour, m.language, m.owner, m.created_at, m.updated_at, m.time_format, m.version,
+    h.time_zone, h.created_at AS household_created_at
+FROM members AS m
+JOIN households AS h ON h.id = m.household_id
+WHERE m.household_id = $1 AND m.id = $2 AND m.deleted_at IS NULL
+`
+
+type GetMemberWithHouseholdParams struct {
+	HouseholdID uuid.UUID
+	ID          uuid.UUID
+}
+
+type GetMemberWithHouseholdRow struct {
+	ID                 uuid.UUID
+	HouseholdID        uuid.UUID
+	Name               string
+	Colour             string
+	Language           string
+	Owner              bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	TimeFormat         *string
+	Version            int64
+	TimeZone           string
+	HouseholdCreatedAt time.Time
+}
+
+// The member and the household's time zone, in one statement: one snapshot, so
+// that the member's version (which goes up when either changes, 00024) names
+// exactly what is read here.
+func (q *Queries) GetMemberWithHousehold(ctx context.Context, arg GetMemberWithHouseholdParams) (GetMemberWithHouseholdRow, error) {
+	row := q.db.QueryRow(ctx, getMemberWithHousehold, arg.HouseholdID, arg.ID)
+	var i GetMemberWithHouseholdRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdID,
+		&i.Name,
+		&i.Colour,
+		&i.Language,
+		&i.Owner,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TimeFormat,
+		&i.Version,
+		&i.TimeZone,
+		&i.HouseholdCreatedAt,
 	)
 	return i, err
 }
@@ -171,7 +224,7 @@ func (q *Queries) HouseholdsToRollForward(ctx context.Context) ([]uuid.UUID, err
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+SELECT id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 FROM members
 WHERE household_id = $1 AND deleted_at IS NULL
 ORDER BY created_at, id
@@ -187,6 +240,7 @@ type ListMembersRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	TimeFormat  *string
+	Version     int64
 }
 
 // The oldest first.
@@ -209,6 +263,7 @@ func (q *Queries) ListMembers(ctx context.Context, householdID uuid.UUID) ([]Lis
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TimeFormat,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -328,7 +383,7 @@ const updateMemberPreferences = `-- name: UpdateMemberPreferences :one
 UPDATE members SET language = coalesce($1, language),
     time_format = coalesce($2, time_format), updated_at = $3
 WHERE household_id = $4 AND id = $5 AND deleted_at IS NULL
-RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format
+RETURNING id, household_id, name, colour, language, owner, created_at, updated_at, time_format, version
 `
 
 type UpdateMemberPreferencesParams struct {
@@ -349,6 +404,7 @@ type UpdateMemberPreferencesRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	TimeFormat  *string
+	Version     int64
 }
 
 // The member's own settings: each one given (not NULL) is written, the
@@ -373,6 +429,7 @@ func (q *Queries) UpdateMemberPreferences(ctx context.Context, arg UpdateMemberP
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TimeFormat,
+		&i.Version,
 	)
 	return i, err
 }
