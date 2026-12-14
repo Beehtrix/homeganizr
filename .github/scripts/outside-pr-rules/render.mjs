@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { COULD_NOT_REASONS, parseStrictJson, renderComment, renderCouldNotCheck, verdictFromModelOutput } from "./comment.mjs";
+import { isManualDryRun, DRY_RUN_OUTCOMES } from "./finish.mjs";
 import { isRepo, isSha, parsePullNumber, resolveRunMode, validateFacts } from "./rules.mjs";
 
 const readOrNull = (dir, name) => {
@@ -16,18 +17,26 @@ const readOrNull = (dir, name) => {
   }
 };
 
-// The four outcomes. finish.mjs prints a sentence for each. The value never decides the exit code.
+// The four outcomes. finish.mjs prints a sentence for each. The value decides the exit code of a manual dry run only (finish.mjs).
 export const OUTCOMES = ["pull_request", "not_checked", "nothing_to_change", "check_failed"];
 
 // The heading at the top of the job summary (not of the comment). It is built from fixed sentences, chosen by the run mode,
 // the validated pull request number and the outcome. It holds no text of the pull request and no text of the model.
-export function renderHeading({ mode, number, outcome, reason, post, unchecked }) {
+export function renderHeading({ mode, number, outcome, reason, post, unchecked, dryGreen }) {
   const lines = ["## About this run", ""];
   const pr = Number.isInteger(number) ? ` for pull request \`#${number}\`` : "";
   if (mode?.dryRun) lines.push(`This was a manual dry run${pr}. Nothing was posted.`);
   else if (mode && mode.event === "workflow_dispatch") lines.push(`This was a manual run${pr} that is not a dry run. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
   else if (mode) lines.push(`This run was started by an event of a pull request${pr}. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
-  if (outcome === "pull_request") {
+  // A manual dry run whose check ran to the end is green, whatever the verdict for the pull request is (finish.mjs decides).
+  const dryNote = "The job is green because this is a dry run and the check ran to the end. A dry run reports on the check, not on the pull request.";
+  if (dryGreen && outcome === "pull_request") {
+    lines.push("", `Verdict for the pull request: a rule is broken.${unchecked ? " A part of the pull request was also not checked, by design. The comment below says which part." : ""} ${dryNote}`);
+  } else if (dryGreen && outcome === "not_checked") {
+    lines.push("", `Verdict for the pull request: no checked rule is broken, but a part of the pull request was not checked, by design. The comment below says which part. ${dryNote}`);
+  } else if (dryGreen && outcome === "nothing_to_change") {
+    lines.push("", `Verdict for the pull request: nothing to change. This is not a review, and not a statement that every rule is met. ${dryNote}`);
+  } else if (outcome === "pull_request") {
     lines.push("", `The check ran to the end. The pull request breaks a rule. The job is red because of the pull request. The workflow did not fail.${unchecked ? " A part of the pull request was also not checked. The comment below says which part." : ""}`);
   } else if (outcome === "not_checked") {
     lines.push("", "No checked rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked.");
@@ -43,6 +52,9 @@ export function renderHeading({ mode, number, outcome, reason, post, unchecked }
 // Returns { body, result: "green" | "red", post: boolean, outcome, heading }. Never throws: an unknown state is red.
 export function evaluate(env) {
   const out = evaluateRun(env);
+  // Is every unchecked part by design? Unknown is "no": a not_checked outcome with no named part is not proven to be by design.
+  const uncheckedError = out.outcome === "nothing_to_change" ? false : out.outcome === "check_failed" || (out.uncheckedError ?? 1) > 0 || (out.outcome === "not_checked" && !(out.unchecked > 0));
+  const dryGreen = isManualDryRun(env) && DRY_RUN_OUTCOMES.includes(out.outcome) && !uncheckedError;
   // The heading uses only the validated number and the run mode. Each one that cannot be read is left out.
   let number;
   let mode;
@@ -52,7 +64,7 @@ export function evaluate(env) {
   try {
     mode = { ...resolveRunMode(env.EVENT_NAME, env.INPUT_DRY_RUN, env.INPUT_ASK_MODEL), event: env.EVENT_NAME };
   } catch {}
-  return { body: out.body, result: out.result, post: out.post, outcome: out.outcome, heading: renderHeading({ ...out, mode, number }) };
+  return { body: out.body, result: out.result, post: out.post, outcome: out.outcome, uncheckedError, dryRun: isManualDryRun(env), heading: renderHeading({ ...out, mode, number, dryGreen }) };
 }
 
 function evaluateRun(env) {
@@ -115,7 +127,7 @@ function main() {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "comment.md"), out.body);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${out.heading}\n\n${out.body}\n`);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `result=${out.result}\npost=${out.post}\noutcome=${out.outcome}\n`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `result=${out.result}\npost=${out.post}\noutcome=${out.outcome}\n${out.dryRun ? `unchecked_error=${out.uncheckedError}\n` : ""}`);
   console.log(`result=${out.result} post=${out.post} outcome=${out.outcome}`);
 }
 
