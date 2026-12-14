@@ -332,6 +332,9 @@ func (s *AccountService) signInRemembered(ctx context.Context, email, password s
 	ok, err := s.Passwords.Verify(ctx, password, cred.PasswordHash)
 	release()
 	if err != nil {
+		// The password was never compared (a wait for a hashing slot that
+		// timed out): the try is given back, as a refusal by the queue's is.
+		s.giveBackDeviceUnchecked(ctx, cred, hashes, dev.ID, before, after, now)
 		return SignedIn{}, true, err
 	}
 	if !ok {
@@ -399,6 +402,18 @@ const hashingDevice = "hashing_per_device"
 // the failure at Warn (the try then stays counted) without failing anything.
 func (s *AccountService) settleDeviceRight(ctx context.Context, cred store.Credential, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time) {
 	if err := s.settleDeviceBounded(ctx, hashes, id, before, after, now, true); err != nil {
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back",
+			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
+			slog.String(observability.KeyDeviceID, id.String()), observability.Err(err))
+	}
+}
+
+// giveBackDeviceUnchecked gives back the try counted on a device when the
+// password check ended in an error, so that the password was never compared.
+// It runs even when the request's context is done; a failure is logged at
+// Warn (the try then stays counted) and fails nothing.
+func (s *AccountService) giveBackDeviceUnchecked(ctx context.Context, cred store.Credential, hashes [][]byte, id uuid.UUID, before, after store.Throttle, now time.Time) {
+	if err := s.settleDeviceBounded(ctx, hashes, id, before, after, now, false); err != nil {
 		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back",
 			slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()),
 			slog.String(observability.KeyDeviceID, id.String()), observability.Err(err))

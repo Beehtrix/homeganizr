@@ -141,10 +141,21 @@ func forgetTries(t store.Throttle) store.Throttle {
 // saved, after), the throttle goes back to exactly what it was before it
 // (before): count, time of the last wrong try and any pause the try started.
 // Otherwise other tries were counted in between, and only the count is
-// lowered.
+// lowered, never below zero, and any pause stays.
+//
+// The count is lowered only while the row still holds the try that is taken
+// back: the count's start (CountingSince) is still the one the try saw after
+// it was counted. A count that started again since (the window ended, the
+// ForgetAfter quiet time passed, a right password cleared it, or the row was
+// swept and made again) holds only the tries counted in its own window, and
+// this try is not one of them: taking it back would remove another try's
+// count and give its sender a free guess. Such a row is left as it is.
 func giveBack(current, before, after store.Throttle) store.Throttle {
 	if sameThrottle(current, after) {
 		return before
+	}
+	if !sameTime(current.CountingSince, after.CountingSince) {
+		return current
 	}
 	current.Failures = max(0, current.Failures-1)
 	return current

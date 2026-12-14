@@ -132,6 +132,13 @@ func (s *AccountService) ConfirmPassword(ctx context.Context, password string) e
 	okPassword, err := s.Passwords.Verify(ctx, password, cred.PasswordHash)
 	release()
 	if err != nil {
+		// The password was never compared (a wait for a hashing slot that
+		// timed out): the try is given back, as a refusal by the queue's is.
+		// A failure is logged and the try stays counted.
+		if gerr := s.settleOwnDevice(ctx, id.MemberID, dev.ID, before, after, false); gerr != nil {
+			observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "password try not given back",
+				slog.String(observability.KeyMemberID, id.MemberID.String()), slog.String(observability.KeyDeviceID, dev.ID.String()), observability.Err(gerr))
+		}
 		return err
 	}
 	if !okPassword {
