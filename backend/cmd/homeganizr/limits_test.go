@@ -419,9 +419,12 @@ func TestServeWarnsWhenAHouseholdMailLimitIsNotBelowTheDeploymentsLimit(t *testi
 		warn                  bool
 	}{
 		"defaults":           {20, 30, 100, false},
-		"hour equal":         {100, 30, 100, true},
-		"hour above":         {200, 30, 100, true},
-		"day above":          {20, 150, 100, true},
+		"hour equal":         {100, 30, 100, false},
+		"hour above":         {200, 30, 100, false},
+		"day above":          {20, 150, 100, false},
+		"hour equal day above": {100, 150, 100, true},
+		"both equal":         {100, 100, 100, true},
+		"day equal hour above": {150, 100, 100, true},
 		"both just below":    {99, 99, 100, false},
 		"deployment too low": {20, 30, 20, true},
 	} {

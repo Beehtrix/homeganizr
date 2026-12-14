@@ -569,13 +569,14 @@ const (
 )
 
 // warnInviteMailLimits writes one Warn when a household's invite mail limit
-// (the hour's or the day's) is not below the deployment's: that household's
-// own limit then never refuses before the deployment's does, and one
+// is not below the deployment's: a household is capped by the lower of its
+// hour's and its day's limit, so when both reach the deployment's, that
+// household's own limit never refuses before the deployment's does, and one
 // household can use up the deployment's hour and pause invite mail for every
 // other. It does not refuse to start, so that an existing deployment gains no
 // required setting.
 func warnInviteMailLimits(ctx context.Context, c config.InvitesConfig) {
-	if c.HouseholdMailLimit < c.DeploymentMailLimit && c.HouseholdDailyMailLimit < c.DeploymentMailLimit {
+	if min(c.HouseholdMailLimit, c.HouseholdDailyMailLimit) < c.DeploymentMailLimit {
 		return
 	}
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn,
