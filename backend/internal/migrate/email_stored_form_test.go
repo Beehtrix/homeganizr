@@ -248,7 +248,8 @@ func TestLiveCredentialsNeverStopTheMigration(t *testing.T) {
 		notValid = append(notValid, n)
 	}
 	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{"credentials_email_nfkc", "credentials_email_unicode_domain"}, notValid, "only the credentials' checks leave old rows unchecked")
+	assert.Equal(t, []string{"credentials_email_nfkc", "credentials_email_unicode_domain", "invites_email_nfkc", "invites_email_unicode_domain"}, notValid,
+		"the checks of credentials and invites leave old rows unchecked")
 
 	// Up, down, up with the kept credentials in place.
 	rollBackEmailStoredForm(t, url)
@@ -438,4 +439,87 @@ func TestAnASCIIAddressThatWorkedDoesNotStopTheMigration(t *testing.T) {
 	var waiting bool
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT deleted_at IS NULL FROM invites WHERE id = $1`, inviteOther).Scan(&waiting))
 	assert.True(t, waiting, "the invite still waits")
+}
+
+// A domain with a final sigma is a domain of its own: the migration keeps it,
+// for the mail of that member goes there, not to the domain with the other
+// sigma.
+func TestAFinalSigmaDomainKeepsItsSigma(t *testing.T) {
+	url, db := beforeEmailStoredForm(t)
+	exec(t, db,
+		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
+			('`+emailOwner+`', '`+emailHousehold+`', 'v@`+"αλς"+`.example', '$argon2id$x'),
+			('`+emailMember+`', '`+emailHousehold+`', 'w@xn--mxauv.example', '$argon2id$x')`,
+	)
+	run(t, url, migrate.Up)
+	const credential = `SELECT email FROM credentials WHERE member_id = $1`
+	assert.Equal(t, "v@αλς.example", emailOf(t, db, credential, emailOwner))
+	assert.Equal(t, "w@αλς.example", emailOf(t, db, credential, emailMember), "the punycode spelling of the same domain")
+}
+
+// The reset links of a credential that keeps an old email are deleted with
+// the migration, so that one sent before it answers as an unknown link; the
+// links of every other member stay.
+func TestTheResetLinksOfAKeptCredentialAreDeleted(t *testing.T) {
+	url, db := withKeptCredentials(t)
+	exec(t, db, `INSERT INTO password_resets (token_hash, member_id, household_id, expires_at) VALUES
+		(sha256('r1'::bytea), '`+emailMember+`', '`+emailHousehold+`', now() + interval '1 hour'),
+		(sha256('r2'::bytea), '`+emailGone+`', '`+emailHousehold+`', now() + interval '1 hour'),
+		(sha256('r3'::bytea), '`+emailFifth+`', '`+emailHousehold+`', now() + interval '1 hour'),
+		(sha256('r4'::bytea), '`+emailOwner+`', '`+emailHousehold+`', now() + interval '1 hour')`)
+	rec := run(t, url, migrate.Up)
+	assert.InDelta(t, 2, rec.One("emails put in their stored form").Attrs["password_resets_deleted"], 0)
+	var members []string
+	rows, err := db.QueryContext(t.Context(), `SELECT member_id::text FROM password_resets ORDER BY member_id`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var m string
+		require.NoError(t, rows.Scan(&m))
+		members = append(members, m)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{emailOwner, emailFifth}, members)
+	var forced bool
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public.password_resets'::regclass`).Scan(&forced))
+	assert.True(t, forced, "row-level security is forced again")
+}
+
+// A waiting invite to withdraw in a household with no live owner, which only
+// a hand edit can make, does not stop the migration: it is left as it is and
+// logged by its id, and so is the invite that shares its stored form.
+func TestAnInviteWithNoOwnerToWithdrawItIsLeft(t *testing.T) {
+	url, db := beforeEmailStoredForm(t)
+	const household = "0193a000-0000-7000-8000-0000000000a3"
+	exec(t, db,
+		`INSERT INTO households (id, time_zone) VALUES ('`+household+`', 'UTC')`,
+		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at) VALUES
+			('`+inviteEarlier+`', '`+household+`', sha256('e'::bytea), 'zo`+"é"+`@example.com', 'Zo', now() - interval '2 hours', now() - interval '2 hours', now() + interval '1 day'),
+			('`+inviteLater+`', '`+household+`', sha256('l'::bytea), 'zoe`+"́"+`@example.com', 'Zoe', now() - interval '1 hour', now() - interval '1 hour', now() + interval '1 day'),
+			('`+inviteHidden+`', '`+household+`', sha256('h'::bytea), 'ne`+"ㅤ"+`d@example.com', 'Ned', now(), now(), now() + interval '1 day'),
+			('`+inviteOther+`', '`+household+`', sha256('o'::bytea), 'sam@`+"\uff45"+`xample.com', 'Sam', now(), now(), now() + interval '1 day')`,
+	)
+	ctx, rec := logtest.Context(t, t.Context())
+	require.NoError(t, migrate.Run(ctx, cfg(url), migrate.Up, io.Discard))
+	line := rec.One("emails put in their stored form")
+	assert.InDelta(t, 2, line.Attrs["invites_left"], 0)
+	assert.InDelta(t, 0, line.Attrs["invites_withdrawn"], 0)
+	var ids []string
+	for _, l := range rec.Find("a waiting invite is left as it is: its household has no live owner") {
+		assert.Equal(t, "WARN", l.Level)
+		ids = append(ids, l.Str("invite_id"))
+	}
+	assert.ElementsMatch(t, []string{inviteEarlier, inviteHidden}, ids)
+	assert.NotContains(t, rec.Text(), "example", "no email in the log")
+	for id, email := range map[string]string{
+		inviteEarlier: "zoé@example.com",
+		inviteLater:   "zoé@example.com",
+		inviteHidden:  "neㅤd@example.com",
+		inviteOther:   "sam@example.com",
+	} {
+		var kept string
+		var waiting bool
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT email, deleted_at IS NULL FROM invites WHERE id = $1`, id).Scan(&kept, &waiting))
+		assert.Equal(t, email, kept, id)
+		assert.True(t, waiting, id)
+	}
 }

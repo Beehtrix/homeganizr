@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/idna"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/homeganizr/homeganizr/backend/internal/mail"
@@ -39,8 +40,8 @@ func TestStoredEmailGivesOneFormForEverySpelling(t *testing.T) {
 	}
 }
 
-// Invisible characters are refused, before and after the fold, and so is
-// anything that is not an address once folded.
+// Invisible characters are refused, before and after NFKC, and so is
+// anything that is not an address once in its stored form.
 func TestStoredEmailRefuses(t *testing.T) {
 	for _, raw := range []string{
 		"", " ", "ada", "@example.com", "ada@", "ada lovelace@example.com", "ada@exa\tmple.com",
@@ -120,8 +121,8 @@ func TestStoredEmailKeepsTheRuleOfAnASCIIAddress(t *testing.T) {
 }
 
 // Dots, plus tags and letters that only look alike are not folded, and
-// neither are the letters only full or Turkic case folding joins: those are
-// different mailboxes.
+// neither are the letters a case rule wider than strings.ToLower joins:
+// those are different mailboxes.
 func TestStoredEmailKeepsDifferentAddressesApart(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"ada@example.com", "аda@example.com"}, // Cyrillic а
@@ -134,16 +135,55 @@ func TestStoredEmailKeepsDifferentAddressesApart(t *testing.T) {
 		{"stra\u00dfe@example.com", "strasse@example.com"}, // sharp s
 		{"STRA\u1e9eE@example.com", "STRASSE@example.com"},
 		{"ada@stra\u00dfe.de", "ada@strasse.de"},
+		{"k\u03c2m@example.com", "k\u03c3m@example.com"}, // final sigma
+		{"ada@\u03b1\u03bb\u03c2.example", "ada@\u03b1\u03bb\u03c3.example"},
+		{"\u1c80a@example.com", "\u0432a@example.com"}, // a variant of a Cyrillic letter
 	} {
 		assert.NotEqual(t, stored(t, pair[0]), stored(t, pair[1]), "%q %q", pair[0], pair[1])
 	}
 }
 
-// Over every code point, in the local part and in the domain: the stored
-// form is a fixed point, is NFKC, can be mailed, and holds no refused
-// character and no punycode label; and every code point simple case
-// folding joins with it gives the same stored form, or is refused with it.
-func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
+// lowerNFKC is the rule the local part keeps: strings.ToLower and NFKC
+// until the text no longer changes.
+func lowerNFKC(s string) string {
+	for {
+		next := norm.NFKC.String(strings.ToLower(s))
+		if next == s {
+			return s
+		}
+		s = next
+	}
+}
+
+// asciiDomain is the domain mail goes to: the ASCII spelling the SMTP sender
+// puts on the wire (wireAddress in the mail package), or false when it has
+// none.
+func asciiDomain(domain string) (string, bool) {
+	if !strings.ContainsFunc(domain, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return domain, true
+	}
+	ascii, err := idna.Lookup.ToASCII(domain)
+	return ascii, err == nil
+}
+
+// domainOf is the part after the last @.
+func domainOf(email string) string { return email[strings.LastIndexByte(email, '@')+1:] }
+
+// Over every code point: the stored form is a fixed point, is NFKC, passes
+// the database's checks and can be mailed. In the local part, the stored
+// form is the lower-case and NFKC fixed point of what main stored, or the
+// address is refused. In a domain label, the domain mail goes to is the one
+// the IDNA lookup rules give for the domain typed, and the one main sent to
+// when main accepted the address, or the address is refused: no other
+// person's domain or mailbox gets the mail. The exceptions are listed, each
+// with its reason.
+func TestStoredEmailKeepsTheMailboxForEveryCodePoint(t *testing.T) {
+	// The domain mail now goes to differs from the one main sent to, for
+	// these code points in a label. Each follows the IDNA lookup rules,
+	// which main did not apply before lower-casing.
+	mainDomainExceptions := map[rune]string{
+		'İ': "İ: main lower-cased it to the ASCII i; the IDNA rules map it to i and a combining dot",
+	}
 	check := func(raw string) {
 		email, err := StoredEmail(raw)
 		if err != nil {
@@ -158,43 +198,108 @@ func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
 		if !mail.ValidAddress(email) {
 			t.Errorf("%q: %q cannot be mailed", raw, email)
 		}
+		// The checks of the database: lower case in ASCII, trimmed, NFKC
+		// (above), no punycode label in the domain.
+		if email != asciiLower(email) || email != strings.TrimSpace(email) {
+			t.Errorf("%q: %q fails the lower-case or trim check", raw, email)
+		}
+		if domain := domainOf(email); strings.HasPrefix(domain, "xn--") || strings.Contains(domain, ".xn--") {
+			t.Errorf("%q: %q has a punycode label", raw, email)
+		}
 		again, err := StoredEmail(email)
 		if err != nil || again != email {
 			t.Errorf("%q: %q is not a fixed point (%q, %v)", raw, email, again, err)
 		}
-		if domain := email[strings.LastIndexByte(email, '@')+1:]; strings.HasPrefix(domain, "xn--") || strings.Contains(domain, ".xn--") {
-			t.Errorf("%q: %q has a punycode label", raw, email)
-		}
 	}
+	seen := map[rune]bool{}
 	for r := rune(0); r <= unicode.MaxRune; r++ {
 		if !utf8.ValidRune(r) {
 			continue
 		}
 		c := string(r)
-		for _, at := range []func(string) string{
-			func(c string) string { return "a" + c + "@example.com" },
-			func(c string) string { return c + "@example.com" },
-			func(c string) string { return "a@ex" + c + "ample.com" },
-		} {
-			check(at(c))
-			// Every letter simple case folding joins with c (its orbit) is
-			// the same address as c, or all are refused.
-			want, wantErr := StoredEmail(at(c))
-			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-				got, err := StoredEmail(at(string(f)))
-				if (err == nil) != (wantErr == nil) || got != want {
-					t.Errorf("%U: %q gives %q (%v), %U gives %q (%v)", r, at(c), want, wantErr, f, got, err)
+		for _, raw := range []string{"a" + c + "@example.com", c + "@example.com"} {
+			check(raw)
+			email, err := StoredEmail(raw)
+			if err != nil {
+				continue
+			}
+			before := strings.ToLower(strings.TrimSpace(raw))
+			want := lowerNFKC(before[:strings.LastIndexByte(before, '@')])
+			if got := email[:strings.LastIndexByte(email, '@')]; got != want {
+				t.Errorf("%U: %q has the local part %q, not %q", r, raw, got, want)
+			}
+			if domainOf(email) != "example.com" {
+				t.Errorf("%U: %q has the domain %q", r, raw, domainOf(email))
+			}
+		}
+
+		typed := "ex" + c + "ample.com"
+		raw := "a@" + typed
+		check(raw)
+		email, err := StoredEmail(raw)
+		if err != nil || strings.Contains(norm.NFKC.String(typed), "@") {
+			continue
+		}
+		got, ok := asciiDomain(domainOf(email))
+		if !ok {
+			t.Errorf("%U: %q has no ASCII domain", r, email)
+			continue
+		}
+		var want string
+		if nfkc := norm.NFKC.String(typed); !punycodeOrUnicode(nfkc) {
+			want = strings.ToLower(nfkc)
+		} else if want, err = idna.Lookup.ToASCII(typed); err != nil {
+			t.Errorf("%U: %q is stored though the IDNA rules refuse its domain (%v)", r, raw, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%U: %q is mailed at %q, the IDNA rules give %q", r, raw, got, want)
+		}
+		if before, accepted := mainAccepts(raw); accepted {
+			if was, ok := asciiDomain(domainOf(before)); ok && was != got {
+				if _, listed := mainDomainExceptions[r]; !listed {
+					t.Errorf("%U: %q is mailed at %q, main sent to %q", r, raw, got, was)
 				}
+				seen[r] = true
 			}
 		}
 		if t.Failed() {
 			return
 		}
 	}
+	for r, why := range mainDomainExceptions {
+		assert.True(t, seen[r], "%U is listed as an exception and is none: %s", r, why)
+	}
 }
 
-// The mail counters key a mailbox by its stored form, without its plus tag.
+// asciiLower is lower(email COLLATE "C") of PostgreSQL: ASCII letters only.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// The final and the other sigma are two addresses, in the local part and in
+// the domain: a provider or a registry may give them to two people.
+func TestTheFinalSigmaIsNotTheOtherSigma(t *testing.T) {
+	assert.Equal(t, "vς@example.com", stored(t, "vς@example.com"))
+	assert.NotEqual(t, stored(t, "vς@example.com"), stored(t, "vσ@example.com"))
+	assert.Equal(t, "v@αλς.example", stored(t, "v@αλς.example"))
+	assert.Equal(t, "v@αλς.example", stored(t, "v@xn--mxauv.example"))
+	assert.NotEqual(t, stored(t, "v@αλς.example"), stored(t, "v@αλσ.example"))
+	assert.Equal(t, "v@αλσ.example", stored(t, "v@ΑΛΣ.example"), "the IDNA rules lower-case a capital sigma to the other sigma")
+}
+
+// The mail counters key a mailbox by its stored form, without its plus tag,
+// with the letters simple case folding joins as one.
 func TestMailboxKeyOfTheStoredForm(t *testing.T) {
+	nikos := mailboxKey(stored(t, "\u039d\u0399\u039a\u039f\u03a3@x.com"))
+	assert.Equal(t, nikos, mailboxKey(stored(t, "\u03bd\u03b9\u03ba\u03bf\u03c2@x.com")))
+	assert.Equal(t, nikos, mailboxKey(stored(t, "\u03bd\u03b9\u03ba\u03bf\u03c3+tag@x.com")))
+	assert.NotEqual(t, stored(t, "\u03bd\u03b9\u03ba\u03bf\u03c2@x.com"), stored(t, "\u03bd\u03b9\u03ba\u03bf\u03c3@x.com"), "two stored forms")
 	assert.Equal(t, mailboxKey(stored(t, "kim@x.com")), mailboxKey(stored(t, "ｋim+1@x.com")))
 	assert.Equal(t, mailboxKey(stored(t, "kim@bücher.de")), mailboxKey(stored(t, "Kim+2@xn--bcher-kva.de")))
 }
@@ -223,15 +328,18 @@ func TestStoredFormsArePinned(t *testing.T) {
 		"a@My_Host.LAN":                  "a@my_host.lan",
 		"a@[127.0.0.1]":                  "a@[127.0.0.1]",
 		"ada@例え.jp":                      "ada@例え.jp",
-		"k\u03f2m@example.com":           "k\u03c3m@example.com",
-		"K\u03f9M@example.com":           "k\u03c3m@example.com",
-		"k\u03c2m@example.com":           "k\u03c3m@example.com",
+		"k\u03f2m@example.com":           "k\u03c2m@example.com",
+		"K\u03f9M@example.com":           "k\u03c2m@example.com",
+		"k\u03c2m@example.com":           "k\u03c2m@example.com",
 		"K\u03a3M@example.com":           "k\u03c3m@example.com",
 		"k\u0131m@example.com":           "k\u0131m@example.com",
 		"K\u0130M@example.com":           "kim@example.com",
-		"k\u0345m@example.com":           "k\u03b9m@example.com",
-		"\u1c80a@example.com":            "\u0432a@example.com",
-		"\u1c88a@example.com":            "\ua64ba@example.com",
+		"k\u0345m@example.com":           "k\u0345m@example.com",
+		"\u1c80a@example.com":            "\u1c80a@example.com",
+		"\u1c88a@example.com":            "\u1c88a@example.com",
+		"v@\u03b1\u03bb\u03c2.example":   "v@\u03b1\u03bb\u03c2.example",
+		"V@\u0391\u039b\u03a3.EXAMPLE":   "v@\u03b1\u03bb\u03c3.example",
+		"kim@ex\u0130ample.com":          "kim@exi\u0307ample.com",
 		"STRASSE@example.com":            "strasse@example.com",
 		"STRA\u1e9eE@example.com":        "stra\u00dfe@example.com",
 		"KIM@EXAMPLE.COM":                "kim@example.com",
