@@ -50,7 +50,8 @@ type RowKey = { row: string; key: string; order: string[] };
 type FocusTarget = { row: string; key: string } | "add";
 
 /** What a request about an invite said when it did not work. */
-type ListNote = { kind: "gone" | "wait" | "failed" } | { kind: "server"; message: string } | null;
+type ListNote =
+  { kind: "gone" | "wait" | "dayLimit" | "mailPaused" | "failed" } | { kind: "server"; message: string } | null;
 
 /**
  * "Try again" for a list that could not be read. It stays in the page, focusable, while the new read is on its way
@@ -200,6 +201,8 @@ export function MembersPanel() {
     const { reason, message } = inviteRefusalOf(error);
     if (reason === "invite_not_found") return { kind: "gone" };
     if (reason === "too_many_requests") return { kind: "wait" };
+    if (reason === "invite_daily_limit") return { kind: "dayLimit" };
+    if (reason === "invite_mail_paused") return { kind: "mailPaused" };
     if (reason === "unavailable") return { kind: "server", message };
     return { kind: "failed" };
   }
@@ -410,6 +413,8 @@ export function MembersPanel() {
             <p className={`${rooms.fieldNote} ${rooms.listNote}`}>
               {note.kind === "gone" ? t("members.noteGone") : null}
               {note.kind === "wait" ? t("members.noteWait") : null}
+              {note.kind === "dayLimit" ? t("members.noteDayLimit") : null}
+              {note.kind === "mailPaused" ? t("members.noteMailPaused") : null}
               {note.kind === "failed" ? t("members.noteFailed") : null}
               {note.kind === "server" ? note.message : null}
             </p>

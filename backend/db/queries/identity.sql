@@ -258,14 +258,53 @@ WHERE key = ANY(ARRAY(
     FOR UPDATE SKIP LOCKED
 ));
 
+-- name: ListRateLimitEndNamespaces :many
+-- The namespaces that have a counter with an end, read from the head of
+-- rate_limits_evict_idx one namespace at a time (a loose index scan by
+-- hand: PostgreSQL before 18 cannot skip on the first column of an index),
+-- so it costs one probe per namespace and never reads the table.
+WITH RECURSIVE ns AS (
+    (SELECT r.namespace FROM rate_limits r WHERE r.ends_at IS NOT NULL ORDER BY r.namespace LIMIT 1)
+    UNION ALL
+    SELECT (
+        SELECT r.namespace FROM rate_limits r
+        WHERE r.ends_at IS NOT NULL AND r.namespace > ns.namespace
+        ORDER BY r.namespace LIMIT 1
+    ) FROM ns WHERE ns.namespace IS NOT NULL
+)
+SELECT namespace::text AS namespace FROM ns WHERE namespace IS NOT NULL;
+
 -- name: DeleteStaleRateLimits :execrows
--- A counter whose window started before before counts nothing any more. At
--- most max_rows at a time, passing over any row a household creation holds
--- (SKIP LOCKED), as for the throttles.
+-- A counter counts nothing any more once its window is over: a counter that
+-- knows its end (ends_at) is deleted when that end has passed, whatever its
+-- window was, so a counter with a long window (the household's invite day)
+-- lives its whole window and one with a short window goes at its own end.
+-- For one namespace and ordered by the end, so that the planner reads the
+-- head of rate_limits_evict_idx (namespace, ends_at) and stops after
+-- max_rows: without the order it chooses a scan of the whole table whenever
+-- many rows are over, and reads all of it when none is. At most max_rows at
+-- a time, passing over any row a household creation holds (SKIP LOCKED), as
+-- for the throttles.
 DELETE FROM rate_limits
 WHERE key IN (
     SELECT r.key FROM rate_limits r
-    WHERE r.window_start < sqlc.arg(before)
+    WHERE r.namespace = sqlc.arg(namespace) AND r.ends_at IS NOT NULL AND r.ends_at <= sqlc.arg(now)
+    ORDER BY r.ends_at
+    LIMIT sqlc.arg(max_rows)
+    FOR UPDATE SKIP LOCKED
+);
+
+-- name: DeleteStaleRateLimitsWithoutEnd :execrows
+-- A counter without ends_at (made by a version before the column) goes when
+-- its window started before before. No index serves it: the planner reads
+-- the whole table (rate_limits_evict_idx holds no row without an end, and
+-- the plan of rate_limits_window_start_idx is never chosen), so the caller
+-- runs it while the process starts and then once a day, not on every sweep:
+-- no counter is made without an end any more.
+DELETE FROM rate_limits
+WHERE key IN (
+    SELECT r.key FROM rate_limits r
+    WHERE r.ends_at IS NULL AND r.window_start < sqlc.arg(before)
     LIMIT sqlc.arg(max_rows)
     FOR UPDATE SKIP LOCKED
 );

@@ -202,7 +202,19 @@ type RateLimitRepository interface {
 	// and waits for none.
 	// It runs under the same short statement timeout as the throttles'.
 	Evict(ctx context.Context, namespace string, keep [][]byte, now time.Time, limit int) (int64, error)
-	// DeleteStale removes at most limit counters whose window started before
-	// before, passing over any a transaction holds locked.
-	DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error)
+	// EndNamespaces lists the namespaces that have a counter with an end,
+	// read from the head of the index on the end.
+	EndNamespaces(ctx context.Context) ([]string, error)
+	// DeleteStale removes at most limit counters of one namespace that know
+	// their end (HitRateLimit sets it) and whose end is not after now, the
+	// one that ended first first, passing over any a transaction holds
+	// locked. It reads the head of the index on the end, so a namespace with
+	// nothing over costs one probe.
+	DeleteStale(ctx context.Context, namespace string, now time.Time, limit int) (int64, error)
+	// DeleteStaleWithoutEnd removes at most limit counters without an end
+	// (written by a version before it was kept) whose window started before
+	// before, passing over any a transaction holds locked. Nothing indexes
+	// them, so it reads every counter older than before: run it once for
+	// each start of the process.
+	DeleteStaleWithoutEnd(ctx context.Context, before time.Time, limit int) (int64, error)
 }

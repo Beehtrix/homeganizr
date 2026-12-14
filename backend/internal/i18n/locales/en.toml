@@ -1142,6 +1142,14 @@ other = "Already invited. Use Send again on their invite."
 description = "House screen, Members panel, add a member: the household already holds five people, members and waiting invites together, one for each colour marker."
 other = "A household holds up to five people, counting invites still waiting."
 
+["error.invite_daily_limit.today"]
+description = "House screen, Members panel, add a member or Send again: the household has sent all the invite emails it may send in a day, a day that starts at its first email. Nothing was sent or changed. It names no number."
+other = "No more invites can be sent from this household today. Try again tomorrow."
+
+["error.invite_mail_paused.hour"]
+description = "House screen, Members panel, add a member or Send again: invite emails are paused for everyone on this server until the hour is over. The same for every household. Nothing was sent or changed. It names no number and no household."
+other = "Invite emails are paused for a little while. Try again in an hour."
+
 ["error.invite.delivery_unavailable"]
 description = "House screen, Members panel: an invite could not be accepted for sending right now because many emails are waiting to go out. Nothing changed."
 other = "We couldn't send the invite right now. Nothing changed. Wait a little and try again."

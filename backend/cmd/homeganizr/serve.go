@@ -92,6 +92,8 @@ func serve(ctx context.Context, cfg config.Config, version string) error {
 		log.LogAttrs(ctx, slog.LevelWarn, "session cookie is not secure: serve the app over HTTPS and keep session.cookie-secure on outside development")
 	}
 
+	warnInviteMailLimits(ctx, cfg.Invites)
+
 	metrics := observability.NewMetrics()
 	observability.RegisterDBPoolMetrics(metrics.Registerer(), pool)
 	mailCtx, stopMail := context.WithCancel(ctx)
@@ -449,6 +451,7 @@ func wireApp(ctx context.Context, w wiring) (app, error) {
 	confirmations := service.NewConfirmations(ctx, accounts, w.confirmationSender, w.publicOrigin)
 	membership := service.NewMembershipService(accounts, confirmations, invites, tasks, householdTx, hub, service.MembershipConfig{
 		InviteLifetime: cfg.Invites.Lifetime, HouseholdMailLimit: cfg.Invites.HouseholdMailLimit,
+		HouseholdDailyMailLimit: cfg.Invites.HouseholdDailyMailLimit, DeploymentMailLimit: cfg.Invites.DeploymentMailLimit,
 	})
 	resets := service.NewPasswordResetService(accounts, confirmations, passwordResets, householdTx, service.PasswordResetConfig{
 		Lifetime: cfg.PasswordResets.Lifetime, RequestLimit: cfg.PasswordResets.RequestLimit,
@@ -556,4 +559,29 @@ func waitForRollForward(ctx context.Context, log *slog.Logger, done <-chan struc
 		log.LogAttrs(ctx, slog.LevelError, "the roll-forward job did not stop in time: shutting down without it",
 			observability.Millis(observability.KeyTimeoutMS, bound))
 	}
+}
+
+// Keys of the invite mail limits' start-up line: the settings' values.
+const (
+	keyHouseholdMailLimit      = "household_mail_limit"
+	keyHouseholdDailyMailLimit = "household_daily_mail_limit"
+	keyDeploymentMailLimit     = "deployment_mail_limit"
+)
+
+// warnInviteMailLimits writes one Warn when a household's invite mail limit
+// is not below the deployment's: a household is capped by the lower of its
+// hour's and its day's limit, so when both reach the deployment's, that
+// household's own limit never refuses before the deployment's does, and one
+// household can use up the deployment's hour and pause invite mail for every
+// other. It does not refuse to start, so that an existing deployment gains no
+// required setting.
+func warnInviteMailLimits(ctx context.Context, c config.InvitesConfig) {
+	if min(c.HouseholdMailLimit, c.HouseholdDailyMailLimit) < c.DeploymentMailLimit {
+		return
+	}
+	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"invite mail limits: a household's limit is not below the deployment's, so one household can pause invite mail for all",
+		slog.Int(keyHouseholdMailLimit, c.HouseholdMailLimit),
+		slog.Int(keyHouseholdDailyMailLimit, c.HouseholdDailyMailLimit),
+		slog.Int(keyDeploymentMailLimit, c.DeploymentMailLimit))
 }

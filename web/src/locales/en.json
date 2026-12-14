@@ -757,6 +757,8 @@
     "noteAlreadyInvited": "Already invited. Use Send again on their invite.",
     "noteFull": "A household holds up to five people for now.",
     "noteWait": "Too many invites sent just now. Wait a little and try again.",
+    "noteDayLimit": "No more invites can be sent from this household today. Try again tomorrow.",
+    "noteMailPaused": "Invite emails are paused for a little while. Try again in an hour.",
     "noteGone": "That invite isn't waiting anymore.",
     "noteFailed": "That did not work. Try again in a moment.",
     "invited": "{{name}} invited. An email with a link is on its way.",

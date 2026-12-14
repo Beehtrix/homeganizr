@@ -125,6 +125,27 @@ func signupRefusal(err error) (refusal, bool) {
 	}
 }
 
+// inviteMailTooMany is the answer to an invite message a limit refuses: the
+// short wait (too_many_requests), the household's day (invite_daily_limit)
+// or the whole deployment's hour (invite_mail_paused). It is the same
+// whether or not the address has an account.
+func inviteMailTooMany(ctx context.Context, e *service.TooManyError) gen.InviteMailLimitedJSONResponse {
+	return gen.InviteMailLimitedJSONResponse{
+		Body:    refuse(ctx, inviteMailRefusal(e)),
+		Headers: gen.InviteMailLimitedResponseHeaders{RetryAfter: retryAfter(e.RetryAfter)},
+	}
+}
+
+func inviteMailRefusal(e *service.TooManyError) refusal {
+	switch e.Limit {
+	case service.LimitInviteDaily:
+		return refusal{status: http.StatusTooManyRequests, code: codeInviteDailyLimit, id: i18n.ErrorInviteDailyLimit}
+	case service.LimitInviteMailPaused:
+		return refusal{status: http.StatusTooManyRequests, code: codeInviteMailPaused, id: i18n.ErrorInviteMailPaused}
+	}
+	return refusal{status: http.StatusTooManyRequests, code: codeTooManyRequests, id: i18n.ErrorTooManyRequests}
+}
+
 func confirmationTooMany(ctx context.Context, err *service.TooManyError) gen.TooManyRequestsJSONResponse {
 	return gen.TooManyRequestsJSONResponse{
 		Body:    refuse(ctx, refusal{status: http.StatusTooManyRequests, code: codeTooManyRequests, id: i18n.ErrorTooManyRequests}),

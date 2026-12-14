@@ -53,3 +53,13 @@ func parentRequestIDFrom(ctx context.Context) string {
 	id, _ := ctx.Value(parentRequestIDKey{}).(string)
 	return id
 }
+
+// WithoutRequest returns ctx with the request id, the parent request id and
+// the household id blanked, so that a line logged with it names none of
+// them. It is for a line about the deployment as a whole, which must not
+// point at the request or household that happened to trigger it.
+func WithoutRequest(ctx context.Context) context.Context {
+	ctx = context.WithValue(ctx, requestIDKey{}, "")
+	ctx = context.WithValue(ctx, parentRequestIDKey{}, "")
+	return context.WithValue(ctx, householdIDKey{}, "")
+}

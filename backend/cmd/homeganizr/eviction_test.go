@@ -200,7 +200,7 @@ func TestSignInsAtTheCeilingAtOnce(t *testing.T) {
 // rows driven by other households' invitations.
 func TestAHouseholdsInviteMailLimitSurvivesATurnover(t *testing.T) {
 	cfg := appConfig(testHTTPConfig())
-	cfg.Counters.MaxRows = 10 // a household's own rows count too, so the ceiling leaves room for four
+	cfg.Counters.MaxRows = 12 // the households' own protected rows count too: each has its minute, hour and day, and the deployment has one
 	cfg.Invites.HouseholdMailLimit = 2
 	s := newInviteAppStack(t, cfg)
 	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
@@ -215,7 +215,7 @@ func TestAHouseholdsInviteMailLimitSurvivesATurnover(t *testing.T) {
 		s.mailbox.receive(t)
 	}
 	assert.Less(t, s.namespaceUnprotectedRows(t, "invites"), 5, "the flow turned over: five addresses were counted")
-	assert.LessOrEqual(t, s.namespaceRows(t, "invites"), cfg.Counters.MaxRows+1)
+	assert.LessOrEqual(t, s.namespaceRows(t, "invites"), s.protectedNamespaceRows(t, "invites")+1, "the protected counters and the newest address")
 	requireRefusal(t, ada.do(t, http.MethodPost, "/api/v1/invites", inviteBody(t, "Max", "max@example.com")), http.StatusTooManyRequests, "too_many_requests")
 	noMail(t, s.mailbox)
 }
@@ -244,9 +244,10 @@ func TestWhichCountersAreProtected(t *testing.T) {
 	s.completeSignup(t, "Bea", "bea@example.com", testPassword, "Europe/Paris", "en")
 	assert.Zero(t, s.protectedNamespaceRows(t, "request_household_confirmation"))
 	assert.Equal(t, 2, s.protectedNamespaceRows(t, "confirm_household"), "the live link of each of the two households, and nothing else")
-	// An invite: the household's two, not the deployment-wide address.
+	// An invite: the household's minute with the mailbox, its hour and its
+	// day, and the deployment's hour, not the deployment-wide mailbox.
 	ada.invite(t, "Kim", "kim@example.com")
-	assert.Equal(t, 2, s.protectedNamespaceRows(t, "invites"))
+	assert.Equal(t, 4, s.protectedNamespaceRows(t, "invites"))
 	assert.Equal(t, 1, s.namespaceUnprotectedRows(t, "invites"))
 }
 
@@ -382,7 +383,7 @@ func TestASignInTryLeavesTheSameCountForAMemberAndAnUnknownEmail(t *testing.T) {
 // are evicted like any other, so another household's invite still goes out.
 func TestProtectedInviteCountersWhoseWindowIsOverDoNotFillTheFlow(t *testing.T) {
 	cfg := appConfig(testHTTPConfig())
-	cfg.Counters.MaxRows = 13
+	cfg.Counters.MaxRows = 20
 	s := newInviteAppStack(t, cfg)
 	victim := membersAPI{s, s.createHousehold(t, "victim@example.com", "en")}
 	attackers := make([]membersAPI, 3)
@@ -397,7 +398,7 @@ func TestProtectedInviteCountersWhoseWindowIsOverDoNotFillTheFlow(t *testing.T) 
 		attackers[1].invite(t, "G", fmt.Sprintf("e%d@catch.example", i))
 	}
 	attackers[2].invite(t, "G", "e1@catch.example")
-	require.Equal(t, 12, s.protectedNamespaceRows(t, "invites"), "the flow is nearly all protected counters")
+	require.Equal(t, 16, s.protectedNamespaceRows(t, "invites"), "the flow is nearly all protected counters")
 
 	s.clock.Advance(2*time.Minute + 11*time.Second) // every minute window is over; the ceiling counts again
 	victim.invite(t, "Kim", "kim@example.com")

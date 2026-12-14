@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -218,6 +219,13 @@ type AccountService struct {
 	// hashingWarn keeps the hashing queue's refusals to a few Warns, however
 	// many there are.
 	hashingWarn *warnLimiter
+	// legacySweptAt is when the counters without an end were last swept
+	// (nanoseconds since the Unix epoch; 0 for not yet in this process).
+	legacySweptAt atomic.Int64
+	// firstSweepAt is when this process first swept (nanoseconds since the
+	// Unix epoch; 0 for not yet), and sweeps how many it has run.
+	firstSweepAt atomic.Int64
+	sweeps       atomic.Int64
 }
 
 // NewAccountService returns the service.
@@ -1040,6 +1048,19 @@ type SweepResult struct {
 	Sessions, Throttles, RateLimits, Confirmations, PasswordResets, Devices int64
 }
 
+// legacySweepEvery is how often the counters without an end are swept once
+// the process is past its start-up (legacySweepStartup, legacySweepStarts).
+const legacySweepEvery = 24 * time.Hour
+
+// While the process is younger than legacySweepStartup or has run fewer than
+// legacySweepStarts sweeps, every sweep also sweeps the counters without an
+// end, so one made by the previous version leaves within about two sweep
+// intervals of the upgrade, as one with an end does.
+const (
+	legacySweepStartup = 3 * time.Hour
+	legacySweepStarts  = 3
+)
+
 // sweepBatch is how many stale counters one sweep transaction deletes.
 const sweepBatch = 1000
 
@@ -1052,7 +1073,8 @@ const sweepBatch = 1000
 // never waits for one. Expired sessions are passed over the same way when
 // another transaction holds them (a removal, a sign-out, a password reset,
 // a renewal), and a later run deletes any that are left. serve runs it on a
-// ticker (Sweeper); it logs nothing itself.
+// ticker (Sweeper); it logs only the failure of the sweep of counters
+// without an end, which it survives.
 func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 	now := s.now()
 	var r SweepResult
@@ -1083,19 +1105,33 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 			break
 		}
 	}
-	for {
-		var n int64
-		err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
-			var err error
-			n, err = s.RateLimits.DeleteStale(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow, passwordResetWindow)), sweepBatch)
-			return err
-		})
-		if err != nil {
-			return SweepResult{}, err
-		}
-		r.RateLimits += n
-		if n < sweepBatch {
-			break
+	// One flow at a time, each in batches of its own, so that a flow with
+	// nothing left over is read once and the rows a batch deletes are
+	// unlocked by its commit before the next batch runs.
+	var namespaces []string
+	err = s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		namespaces, err = s.RateLimits.EndNamespaces(ctx)
+		return err
+	})
+	if err != nil {
+		return SweepResult{}, err
+	}
+	for _, namespace := range namespaces {
+		for {
+			var n int64
+			err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+				var err error
+				n, err = s.RateLimits.DeleteStale(ctx, namespace, now, sweepBatch)
+				return err
+			})
+			if err != nil {
+				return SweepResult{}, err
+			}
+			r.RateLimits += n
+			if n < sweepBatch {
+				break
+			}
 		}
 	}
 	for s.PendingConfirmations != nil {
@@ -1141,6 +1177,39 @@ func (s *AccountService) Sweep(ctx context.Context) (SweepResult, error) {
 		r.Devices += n
 		if n < sweepBatch {
 			break
+		}
+	}
+	// Counters without an end come from a version before the column. Nothing
+	// indexes them, so reading them costs every counter older than the
+	// window. It runs last, so that its failure skips no other sweep, and it runs at each sweep while the process starts up, which makes
+	// them leave as fast as the others after an upgrade, and then once a day,
+	// the longest window, which catches those an older instance makes while
+	// an upgrade rolls out.
+	first := s.firstSweepAt.Load()
+	if first == 0 {
+		s.firstSweepAt.CompareAndSwap(0, now.UnixNano())
+		first = s.firstSweepAt.Load()
+	}
+	starting := s.sweeps.Add(1) <= legacySweepStarts || now.Sub(time.Unix(0, first)) < legacySweepStartup
+	if last := s.legacySweptAt.Load(); starting || last == 0 || now.Sub(time.Unix(0, last)) >= legacySweepEvery {
+		for {
+			var n int64
+			err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+				var err error
+				n, err = s.RateLimits.DeleteStaleWithoutEnd(ctx, now.Add(-max(s.cfg.CreationWindow, recipientCooldown, confirmationAttemptWindow, inviteMailWindow, agentTokenFailureWindow, passwordResetWindow)), sweepBatch)
+				return err
+			})
+			if err != nil {
+				// Last of the sweep and the slowest to read: its failure
+				// costs the others nothing, and the next sweep tries again.
+				observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sweep of counters without an end failed", observability.Err(err))
+				break
+			}
+			r.RateLimits += n
+			if n < sweepBatch {
+				s.legacySweptAt.Store(now.UnixNano())
+				break
+			}
 		}
 	}
 	return r, nil

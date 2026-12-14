@@ -338,6 +338,8 @@ const (
 	ErrorInviteNotFound       MessageID = "error.invite_not_found.missing"
 	ErrorAlreadyInvited       MessageID = "error.already_invited.waiting"
 	ErrorHouseholdFull        MessageID = "error.household_full.limit"
+	ErrorInviteDailyLimit     MessageID = "error.invite_daily_limit.today"
+	ErrorInviteMailPaused     MessageID = "error.invite_mail_paused.hour"
 	ErrorInviteDelivery       MessageID = "error.invite.delivery_unavailable"
 	ErrorInviteLink           MessageID = "error.invite.link_unusable"
 	ErrorInviteSignedIn       MessageID = "error.invite.already_signed_in"

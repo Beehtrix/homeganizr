@@ -186,6 +186,12 @@ type InvitesConfig struct {
 	// HouseholdMailLimit invite emails (new invites and sending again) one
 	// household may send per hour.
 	HouseholdMailLimit int `mapstructure:"household-mail-limit"`
+	// HouseholdDailyMailLimit invite emails one household may send in the 24
+	// hours that start at its first message.
+	HouseholdDailyMailLimit int `mapstructure:"household-daily-mail-limit"`
+	// DeploymentMailLimit invite emails all households together may send in
+	// the hour that starts at the first message.
+	DeploymentMailLimit int `mapstructure:"deployment-mail-limit"`
 }
 
 // PasswordResetsConfig is how long a password reset link lasts and how
@@ -299,7 +305,8 @@ type Switch struct {
 // Bounds Validate holds some settings to.
 const (
 	// MinSweepInterval is the shortest sweep.interval: each sweep runs
-	// several transactions, and rows only go stale after an hour.
+	// several transactions, and most counters only go stale after an hour (a
+	// household's invite day counter after 24).
 	MinSweepInterval = time.Minute
 	// MinLiveInterval is the shortest live.ping-interval and
 	// live.session-check-interval: each tick costs every connection a frame
@@ -387,6 +394,8 @@ func (c Config) Validate() error {
 		"tasks.write-rate-per-minute":           c.Tasks.WriteRatePerMinute,
 		"tasks.write-burst":                     c.Tasks.WriteBurst,
 		"invites.household-mail-limit":          c.Invites.HouseholdMailLimit,
+		"invites.household-daily-mail-limit":    c.Invites.HouseholdDailyMailLimit,
+		"invites.deployment-mail-limit":         c.Invites.DeploymentMailLimit,
 		"password-resets.request-limit":         c.PasswordResets.RequestLimit,
 		"password-resets.request-network-limit": c.PasswordResets.RequestNetworkLimit,
 		"password-resets.recipient-limit":       c.PasswordResets.RecipientLimit,
@@ -490,6 +499,8 @@ func AddFlags(fs *pflag.FlagSet) {
 	fs.Duration("tasks.roll-forward-interval", time.Minute, "how often to bring up to date the tasks of households whose day has turned (also done at start-up)")
 	fs.Duration("invites.lifetime", 7*24*time.Hour, "how long an invite link works after it was sent or sent again")
 	fs.Int("invites.household-mail-limit", 20, "invite emails (new invites and sending again) one household may send per hour")
+	fs.Int("invites.household-daily-mail-limit", 30, "invite emails (new invites and sending again) one household may send in the 24 hours that start at its first message")
+	fs.Int("invites.deployment-mail-limit", 100, "invite emails all households together may send in the hour that starts at the first message; past it nobody's invite mail is sent until the hour is over")
 	fs.Duration("password-resets.lifetime", time.Hour, "how long a password reset link works after it was sent (whole minutes, 5m to 24h)")
 	fs.Int("password-resets.request-limit", 5, "password reset links that may be asked for from one network address (an IPv6 /64) per hour")
 	fs.Int("password-resets.request-network-limit", 50, "password reset links that may be asked for from one IPv6 /48, whatever the /64, per hour")

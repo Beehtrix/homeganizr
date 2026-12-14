@@ -403,12 +403,28 @@ func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep 
 	return removed + more, err
 }
 
-func (r *RateLimitRepository) DeleteStale(ctx context.Context, before time.Time, limit int) (int64, error) {
+func (r *RateLimitRepository) EndNamespaces(ctx context.Context) ([]string, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return q.ListRateLimitEndNamespaces(ctx)
+}
+
+func (r *RateLimitRepository) DeleteStale(ctx context.Context, namespace string, now time.Time, limit int) (int64, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return q.DeleteStaleRateLimits(ctx, gen.DeleteStaleRateLimitsParams{Before: before, MaxRows: clampInt32(limit)})
+	return q.DeleteStaleRateLimits(ctx, gen.DeleteStaleRateLimitsParams{Namespace: namespace, Now: &now, MaxRows: clampInt32(limit)})
+}
+
+func (r *RateLimitRepository) DeleteStaleWithoutEnd(ctx context.Context, before time.Time, limit int) (int64, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return q.DeleteStaleRateLimitsWithoutEnd(ctx, gen.DeleteStaleRateLimitsWithoutEndParams{Before: before, MaxRows: clampInt32(limit)})
 }
 
 // clampInt32 keeps a counter within the column's range.

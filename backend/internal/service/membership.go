@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,13 +47,29 @@ const (
 	// LimitAcceptInvite names the limits on joining with a link.
 	LimitAcceptInvite = "accept_invite"
 
+	// LimitInviteDaily and LimitInviteMailPaused name the two refusals that
+	// are not a short wait (TooManyError.Limit): the household's day, and
+	// the whole deployment's hour.
+	LimitInviteDaily      = "invite_daily"
+	LimitInviteMailPaused = "invite_mail_paused"
+
 	limitInviteHousehold   = "invite_household"
+	limitInviteDaily       = "invite_household_daily"
+	limitInviteDeployment  = "invite_deployment"
 	limitInviteRecipient   = "invite_household_recipient"
 	limitInviteDelivery    = "invite_recipient"
 	limitAcceptInviteToken = "accept_invite_token"
 
 	inviteMailWindow        = time.Hour
+	inviteMailDay           = 24 * time.Hour
+	inviteDeploymentWindow  = time.Hour
 	inviteRecipientCooldown = time.Minute
+
+	// DefaultHouseholdDailyMailLimit and DefaultDeploymentMailLimit are the
+	// defaults of invites.household-daily-mail-limit and
+	// invites.deployment-mail-limit.
+	DefaultHouseholdDailyMailLimit = 30
+	DefaultDeploymentMailLimit     = 100
 )
 
 // MembershipConfig is what the operator decides about invites.
@@ -61,6 +78,12 @@ type MembershipConfig struct {
 	InviteLifetime time.Duration
 	// HouseholdMailLimit invite emails one household may send per hour.
 	HouseholdMailLimit int
+	// HouseholdDailyMailLimit invite emails one household may send in the 24
+	// hours that start at its first message.
+	HouseholdDailyMailLimit int
+	// DeploymentMailLimit invite emails all households together may send in
+	// the hour that starts at the first message.
+	DeploymentMailLimit int
 }
 
 // InviteRedemptionTransactor scopes a join and its claim to one transaction.
@@ -396,50 +419,99 @@ type mailCount struct {
 // household's limits refuses.
 var errMailRefused = errors.New("invite email refused by a limit")
 
-// mailLimits counts one invite email against the household's limits: at
-// most HouseholdMailLimit an hour, and one a minute to one address. Beyond
-// either it returns a *TooManyError, nothing is sent and nothing is counted.
-// Both are the household's own counts, keyed by the household, so a refusal
-// says nothing about any other household nor about whether the address has
-// an account. It is called once every refusal that needs only the request is
-// past; a refusal after it gives the count back (giveBack).
+// mailboxKey is the value the two recipient counters are keyed by: the
+// address with the tag after the first plus sign of its local part cut off,
+// so that kim+home@x and kim+work@x are one mailbox for counting mail. It
+// serves only those counters: the invite keeps the address as typed, and
+// "Already invited" compares it whole. A local part that is empty once cut
+// (+tag@x) leaves the address as it is.
+func mailboxKey(email string) string {
+	local, domain, ok := strings.Cut(email, "@")
+	if !ok {
+		return email
+	}
+	base, _, _ := strings.Cut(local, "+")
+	if base == "" {
+		return email
+	}
+	return base + "@" + domain
+}
+
+// mailLimits counts one invite email against the limits, in this order, the
+// same for an invite and for sending again, so that two requests never lock
+// the counters' rows in opposite orders:
 //
-// A third count, one email a minute to one address from the whole
-// deployment, protects the recipient from several households at once. It
-// never refuses: past it, or when the counters are at their ceiling, no room
-// can be made and no one has mailed the address lately, deliver is false and
-// the email is silently not sent, as signup does, so an owner learns nothing of another
-// household's invites; they can send again a minute later. At the ceiling,
-// room is made for that third count by evicting the flow's old counters, and
-// only when none can be made is the email not delivered.
+//  1. the household and the mailbox: one a minute;
+//  2. the household's hour: at most HouseholdMailLimit;
+//  3. the household's day (24 hours from its first message): at most
+//     HouseholdDailyMailLimit;
+//  4. the whole deployment's hour (from its first message): at most
+//     DeploymentMailLimit;
+//  5. the mailbox for the deployment: one a minute, which never refuses.
+//
+// Beyond one of the first four it returns a *TooManyError, nothing is sent
+// and nothing stays counted: the transaction rolls back. The first three
+// are the household's own counts, keyed by the household, and the fourth
+// has one key for the deployment, so a refusal says nothing about any other
+// household's mailboxes nor about whether the address has an account, and
+// the limits run before anything looks the address up. The fourth is the
+// same answer for every household. It is called once every refusal that
+// needs only the request is past; a refusal after it gives the count back
+// (giveBack).
+//
+// The fifth count protects the recipient from several households at once.
+// It never refuses: past it, or when the counters are at their ceiling,
+// no room can be made and no one has mailed the address lately, deliver is
+// false and the email is silently not sent, as signup does, so an owner
+// learns nothing of another household's invites; they can send again a
+// minute later. At the ceiling, room is made for that count by evicting the
+// flow's old counters, and only when none can be made is the email not
+// delivered. Two mailbox spellings that differ by a plus tag are one
+// mailbox for the first and the fifth.
 func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID, email string) (mailCount, error) {
 	a := s.accounts
 	now := a.now()
-	// The address's minute first: a retry it refuses then does not reach
-	// the household's hour. The two are the household's own, keyed by a
-	// household that exists, whose signed-in owner is asking: protected. The
-	// deployment-wide minute of the address is not.
-	refusing := []confirmationLimit{
-		{key: rateLimitKey(limitInviteRecipient, household.String()+"\x00"+email), max: 1, window: inviteRecipientCooldown, protected: true},
-		{key: rateLimitKey(limitInviteHousehold, household.String()), max: s.cfg.HouseholdMailLimit, window: inviteMailWindow, protected: true},
+	mailbox := mailboxKey(email)
+	// The mailbox's minute first: a retry it refuses then does not reach the
+	// household's hour. The first four are the household's own, or the
+	// deployment's, whose signed-in owner is asking: protected, so that
+	// flooding the flow never erases them while their window runs. The
+	// mailbox's count for the deployment is not.
+	type refusing struct {
+		confirmationLimit
+		// limit is what the answer names when this one refuses.
+		limit string
 	}
-	recipient := confirmationLimit{key: rateLimitKey(limitInviteDelivery, email), max: 1, window: inviteRecipientCooldown}
-	full, err := a.roomFor(ctx, LimitInvites, now, append(slices.Clone(refusing), recipient))
+	chain := []refusing{
+		{confirmationLimit{key: rateLimitKey(limitInviteRecipient, household.String()+"\x00"+mailbox), max: 1, window: inviteRecipientCooldown, protected: true}, LimitInvites},
+		{confirmationLimit{key: rateLimitKey(limitInviteHousehold, household.String()), max: s.cfg.HouseholdMailLimit, window: inviteMailWindow, protected: true}, LimitInvites},
+		{confirmationLimit{key: rateLimitKey(limitInviteDaily, household.String()), max: s.cfg.HouseholdDailyMailLimit, window: inviteMailDay, protected: true}, LimitInviteDaily},
+		{confirmationLimit{key: rateLimitKey(limitInviteDeployment, ""), max: s.cfg.DeploymentMailLimit, window: inviteDeploymentWindow, protected: true}, LimitInviteMailPaused},
+	}
+	limits := make([]confirmationLimit, 0, len(chain)+1)
+	for _, l := range chain {
+		limits = append(limits, l.confirmationLimit)
+	}
+	recipient := confirmationLimit{key: rateLimitKey(limitInviteDelivery, mailbox), max: 1, window: inviteRecipientCooldown}
+	full, err := a.roomFor(ctx, LimitInvites, now, append(slices.Clone(limits), recipient))
 	if err != nil {
 		return mailCount{}, err
 	}
-	var retry time.Duration
-	var created int64
-	var count mailCount
+	var (
+		retry   time.Duration
+		refused string
+		created int64
+		count   mailCount
+	)
 	err = a.IdentityTx.Do(ctx, func(ctx context.Context) error {
-		count, created = mailCount{}, 0
-		for _, l := range refusing {
-			wait, start, err := a.hitLimit(ctx, LimitInvites, l, now, full, &created)
+		count, created, retry, refused = mailCount{}, 0, 0, ""
+		for _, l := range chain {
+			wait, start, err := a.hitLimit(ctx, LimitInvites, l.confirmationLimit, now, full, &created)
 			if err != nil {
 				return err
 			}
 			if wait > 0 {
-				retry = wait
+				retry, refused = wait, l.limit
 				return errMailRefused
 			}
 			count.hits = append(count.hits, rateLimitHit{l.key, start})
@@ -460,7 +532,10 @@ func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID,
 		return nil
 	})
 	if errors.Is(err, errMailRefused) {
-		return mailCount{}, &TooManyError{Limit: LimitInvites, RetryAfter: retry}
+		if refused == LimitInviteMailPaused {
+			a.ceiling.mailPaused(ctx, now, s.cfg.DeploymentMailLimit)
+		}
+		return mailCount{}, &TooManyError{Limit: refused, RetryAfter: retry}
 	}
 	if err != nil {
 		return mailCount{}, err
@@ -471,9 +546,9 @@ func (s *MembershipService) mailLimits(ctx context.Context, household uuid.UUID,
 
 // giveBack takes back what mailLimits counted for a request refused after
 // it (the household's lock was busy, the household was full, the address
-// was already invited, the invite was gone): the household's hour, the
-// address's minute and the deployment-wide minute are as if the request had
-// not come. It runs even when the request has been cancelled; a failure is
+// was already invited, the invite was gone): every count, the household's
+// minute, hour and day, the deployment's hour and the mailbox's minute, is
+// as if the request had not come. It runs even when the request has been cancelled; a failure is
 // logged, and the request keeps its own answer.
 func (s *MembershipService) giveBack(ctx context.Context, count mailCount) {
 	if len(count.hits) == 0 {

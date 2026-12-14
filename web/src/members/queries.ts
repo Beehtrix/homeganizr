@@ -81,6 +81,8 @@ export type InviteRefusal =
   | "household_full"
   | "invite_not_found"
   | "too_many_requests"
+  | "invite_daily_limit"
+  | "invite_mail_paused"
   | "wrong_password"
   | "too_many_attempts"
   | "unavailable"
@@ -93,6 +95,8 @@ const inviteRefusals: readonly string[] = [
   "household_full",
   "invite_not_found",
   "too_many_requests",
+  "invite_daily_limit",
+  "invite_mail_paused",
   "wrong_password",
   "too_many_attempts",
   "unavailable",
@@ -103,6 +107,8 @@ export function inviteRefusalOf(error: unknown): { reason: InviteRefusal; messag
   if (error instanceof ServerMessage && error.code && inviteRefusals.includes(error.code)) {
     return { reason: error.code as InviteRefusal, message: error.message };
   }
+  // Any other 429 is a wait, as before the two limits existed.
+  if (error instanceof ServerMessage && error.status === 429) return { reason: "too_many_requests", message: "" };
   return { reason: "failed", message: "" };
 }
 

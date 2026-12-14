@@ -780,6 +780,8 @@
     "noteAlreadyInvited": "Esta dirección ya tiene una invitación. Usa Reenviar en la invitación pendiente.",
     "noteFull": "Por ahora, un hogar admite hasta cinco personas.",
     "noteWait": "Se enviaron demasiadas invitaciones hace un momento. Espera un poco e inténtalo de nuevo.",
+    "noteDayLimit": "Hoy no se pueden enviar más invitaciones desde este hogar. Inténtalo de nuevo mañana.",
+    "noteMailPaused": "Los correos de invitación están en pausa por un rato. Inténtalo de nuevo en una hora.",
     "noteGone": "Esa invitación ya no está pendiente.",
     "noteFailed": "No ha funcionado. Inténtalo de nuevo en un momento.",
     "invited": "Invitación enviada a {{name}}. Un correo con un enlace está en camino.",

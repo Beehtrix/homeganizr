@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/homeganizr/homeganizr/backend/internal/auth"
 	"github.com/homeganizr/homeganizr/backend/internal/lookup"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
+	"github.com/homeganizr/homeganizr/backend/internal/store/postgres/gen"
 	"github.com/homeganizr/homeganizr/backend/internal/tenant"
 )
 
@@ -452,7 +456,7 @@ func TestRateLimitRepository(t *testing.T) {
 			require.NoError(t, limits.GiveBack(ctx, missing, start), "never below zero (the table refuses it)")
 		}
 
-		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), 100)
+		gone, err := sweepNamespaces(ctx, limits, at.Add(3*time.Hour), 100)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), gone)
 		return nil
@@ -466,7 +470,7 @@ func TestRateLimitRepository(t *testing.T) {
 			_, err := limits.Hit(ctx, k, "agent_tokens", false, at, time.Hour)
 			require.NoError(t, err)
 		}
-		n, err := limits.DeleteStale(ctx, at.Add(time.Second), 2)
+		n, err := limits.DeleteStale(ctx, "agent_tokens", at.Add(2*time.Hour), 2)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), n)
 		return nil
@@ -522,7 +526,7 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	held, other := make([]byte, 32), make([]byte, 32)
 	held[0], other[0] = 1, 2
 	for _, k := range [][]byte{held, other} {
-		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, k, at.Add(-2*time.Hour))
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits, ends_at) VALUES ($1, $2, 1, $3)`, k, at.Add(-2*time.Hour), at.Add(-time.Hour))
 		require.NoError(t, err)
 	}
 
@@ -546,11 +550,151 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	var n int64
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		var err error
-		n, err = limits.DeleteStale(ctx, at.Add(-time.Hour), 100)
+		n, err = sweepNamespaces(ctx, limits, at, 100)
 		return err
 	}), "the sweep finishes while the creation holds its row")
 	close(swept)
 	assert.Equal(t, int64(1), n, "the held row is passed over, the other deleted")
 	require.NoError(t, <-creation)
 	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+}
+
+// The sweep deletes a counter at the end of its own window, so a counter
+// with a window of a day lives the day while one of an hour goes after its
+// hour, in whichever namespace it is. A counter without an end is a separate
+// sweep.
+func TestTheRateLimitSweepUsesEachCountersOwnEnd(t *testing.T) {
+	d := newTenancyDB(t)
+	limits := NewRateLimitRepository()
+	key := func(n byte) []byte { k := make([]byte, 32); k[0] = n; return k }
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		_, err := limits.Hit(ctx, key(1), "invites", true, at, 24*time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(2), "invites", true, at, time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(3), "agent_tokens", false, at, time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(4), "agent_tokens", false, at, 3*time.Hour)
+		return err
+	}))
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, key(5), at)
+	require.NoError(t, err)
+
+	sweep := func(now time.Time) int64 {
+		var n int64
+		require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+			var err error
+			n, err = sweepNamespaces(ctx, limits, now, 100)
+			return err
+		}))
+		return n
+	}
+	assert.Equal(t, int64(0), sweep(at.Add(30*time.Minute)), "nothing is over yet")
+	assert.Equal(t, int64(2), sweep(at.Add(2*time.Hour)), "the hour's counters of both namespaces go")
+	assert.Equal(t, int64(0), sweep(at.Add(2*time.Hour+time.Minute)), "a counter with a longer window stays")
+	assert.Equal(t, int64(1), sweep(at.Add(4*time.Hour)), "the three-hour counter goes at its own end")
+	assert.Equal(t, int64(0), sweep(at.Add(23*time.Hour)), "the day's counter lives its whole window")
+	assert.Equal(t, int64(1), sweep(at.Add(25*time.Hour)), "and goes when it is over")
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`), "the counter without an end is left to its own sweep")
+
+	var n int64
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		var err error
+		n, err = limits.DeleteStaleWithoutEnd(ctx, at.Add(-time.Hour), 100)
+		require.NoError(t, err)
+		assert.Equal(t, int64(0), n, "its window did not start before before")
+		n, err = limits.DeleteStaleWithoutEnd(ctx, at.Add(time.Hour), 100)
+		return err
+	}))
+	assert.Equal(t, int64(1), n)
+	assert.Equal(t, 0, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+}
+
+// sweepNamespaces deletes what is over in every namespace, as the service's
+// sweep does, up to limit rows in each.
+func sweepNamespaces(ctx context.Context, limits *RateLimitRepository, now time.Time, limit int) (int64, error) {
+	namespaces, err := limits.EndNamespaces(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, namespace := range namespaces {
+		n, err := limits.DeleteStale(ctx, namespace, now, limit)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
+// sqlRecorder is a gen.DBTX that keeps the statement a generated query sends
+// and runs nothing.
+type sqlRecorder struct {
+	sql  string
+	args []any
+}
+
+func (r *sqlRecorder) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	r.sql, r.args = sql, args
+	return pgconn.CommandTag{}, nil
+}
+
+func (r *sqlRecorder) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	r.sql, r.args = sql, args
+	return nil, errors.New("not run")
+}
+
+func (r *sqlRecorder) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+
+// The sweep of a flow reads the head of the index on the end and never the
+// whole table, with the planner's own settings: on a table of many rows in
+// several flows, after one flow's finished rows are gone (its statistics are
+// those of before), the plan of the generated statement names the index and
+// no sequential scan. Without the order on the end the planner chooses a
+// sequential scan, which reads the whole table when nothing is over.
+func TestTheRateLimitSweepReadsTheIndexOnTheEnd(t *testing.T) {
+	d := newTenancyDB(t)
+	ctx := t.Context()
+	_, err := d.superuser.Exec(ctx, `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
+		SELECT decode(lpad(to_hex(i), 64, '0'), 'hex'), 'ns' || (i % 5), now() - interval '1 hour', 1,
+			now() + ((i::bigint * 7919) % 20000 - 10000) * interval '1 minute'
+		FROM generate_series(1, 300000) i`)
+	require.NoError(t, err)
+	_, err = d.superuser.Exec(ctx, `ANALYZE rate_limits`)
+	require.NoError(t, err)
+	// One flow's finished rows are swept; the statistics stay as they were.
+	_, err = d.superuser.Exec(ctx, `DELETE FROM rate_limits WHERE namespace = 'ns0' AND ends_at <= now()`)
+	require.NoError(t, err)
+
+	explain := func(rec *sqlRecorder) string {
+		rows, err := d.superuser.Query(ctx, "EXPLAIN "+rec.sql, rec.args...)
+		require.NoError(t, err)
+		defer rows.Close()
+		var out strings.Builder
+		for rows.Next() {
+			var line string
+			require.NoError(t, rows.Scan(&line))
+			out.WriteString(line + "\n")
+		}
+		require.NoError(t, rows.Err())
+		return out.String()
+	}
+	now := time.Now()
+	rec := &sqlRecorder{}
+	_, err = gen.New(rec).DeleteStaleRateLimits(ctx, gen.DeleteStaleRateLimitsParams{Namespace: "ns0", Now: &now, MaxRows: 1000})
+	require.NoError(t, err)
+	p := explain(rec)
+	t.Log(p)
+	assert.Contains(t, p, "rate_limits_evict_idx")
+	assert.NotContains(t, p, "Seq Scan", "a flow with nothing over must not read the table")
+	assert.NotContains(t, p, "rate_limits_window_start_idx")
+
+	rec = &sqlRecorder{}
+	_, err = gen.New(rec).ListRateLimitEndNamespaces(ctx)
+	require.Error(t, err, "the recorder runs no query")
+	p = explain(rec)
+	t.Log(p)
+	assert.Contains(t, p, "rate_limits_evict_idx")
+	assert.NotContains(t, p, "Seq Scan")
 }

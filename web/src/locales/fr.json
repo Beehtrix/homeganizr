@@ -780,6 +780,8 @@
     "noteAlreadyInvited": "Cette adresse est déjà invitée. Utilise Renvoyer sur l'invitation en attente.",
     "noteFull": "Un foyer compte jusqu'à cinq personnes pour l'instant.",
     "noteWait": "Trop d'invitations envoyées à l'instant. Attends un peu, puis réessaie.",
+    "noteDayLimit": "Plus aucune invitation ne peut être envoyée depuis ce foyer aujourd'hui. Réessaie demain.",
+    "noteMailPaused": "Les e-mails d'invitation sont en pause pour un moment. Réessaie dans une heure.",
     "noteGone": "Cette invitation n'est plus en attente.",
     "noteFailed": "Ça n'a pas marché. Réessaie dans un instant.",
     "invited": "Invitation envoyée à {{name}} : un e-mail avec un lien est en route.",
