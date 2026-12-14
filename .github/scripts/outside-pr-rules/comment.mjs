@@ -194,7 +194,9 @@ const HOURLY_TEXT = "Too many checks ran this hour. Please wait one hour before 
 export const zeroSha = "0".repeat(40);
 
 // state: "ok" with a verdict, "failed", or "not_asked".
-// Returns { body, result: "green" | "red", broken, unchecked } (the two counts of items).
+// Returns { body, result: "green" | "red", broken, unchecked, uncheckedError } (the counts of items). uncheckedError is the
+// number of unchecked parts that are NOT by design: a file that the check cannot read, or a model step that gave no valid answer.
+// The by-design parts are the hourly limit, a pull request that waits, and a pull request over a size limit.
 // Green has one path: no script check failed, nothing is left unchecked, and the model answer is valid and not confidently
 // against the change. A doubtful model answer is an open item for a person. Green never says that every rule is met.
 // A line labelled "Passed" says what the script did, in its own terms: the action and the scope, and nothing more. It never
@@ -241,6 +243,7 @@ export function renderComment(facts, model, repo) {
 
   const items = []; // { kind: "pass" | "broken" | "open" | "model", text, list?: string[] }
   const unchecked = []; // reasons why the change was not fully checked
+  let uncheckedError = 0; // how many of them are not by design (see above)
   const add = (kind, text, list) => items.push({ kind, text, list });
 
   const issue = lit(`#${f.fixes.issue}`);
@@ -283,6 +286,7 @@ export function renderComment(facts, model, repo) {
       unchecked.push(
         `This pull request has ${lit(f.numbers.unread)} ${f.numbers.unread === 1 ? "file" : "files"} that the automated check cannot read, for example an image. The numbers in ${f.numbers.unread === 1 ? "its" : "their"} lines were not checked. A person on the team looks at ${f.numbers.unread === 1 ? "it" : "them"}.`,
       );
+      uncheckedError += 1;
     }
 
     const prot = f.protected;
@@ -332,6 +336,7 @@ export function renderComment(facts, model, repo) {
       else add("open", "It flagged some text that may address an AI agent or a reviewer.");
     } else {
       unchecked.push("The change could not be checked against the issue. A person on the team will look.");
+      uncheckedError += 1;
     }
   }
 
@@ -355,7 +360,7 @@ export function renderComment(facts, model, repo) {
   }
   for (const u of unchecked) lines.push(`- **Not checked:** ${u}`);
   lines.push("", footer(repo), "");
-  return finish(lines, green, broken, unchecked.length);
+  return finish(lines, green, broken, unchecked.length, uncheckedError);
 }
 
 const marker = (sha) => `${MARKER_PREFIX}${isSha(sha) ? sha : zeroSha} -->`;
@@ -390,8 +395,9 @@ function footer(repo) {
   return `${link} says what we ask of a contribution. A person on the team reviews this pull request afterwards.`;
 }
 
-// broken: the number of "Please change" items. unchecked: the number of parts that were not checked. Render.mjs reads both.
-function finish(lines, green, broken = 0, unchecked = 0) {
+// broken: the number of "Please change" items. unchecked: the number of parts that were not checked. uncheckedError: how many of
+// those are not by design. Render.mjs reads the three.
+function finish(lines, green, broken = 0, unchecked = 0, uncheckedError = 0) {
   const body = lines.join("\n").slice(0, COMMENT_MAX_CHARS);
-  return { body, result: green ? "green" : "red", broken, unchecked };
+  return { body, result: green ? "green" : "red", broken, unchecked, uncheckedError };
 }

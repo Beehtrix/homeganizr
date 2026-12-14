@@ -26,6 +26,14 @@ name: outside-pr-rules
 #    agent statement) can remain on that path, and the comment says so. Every other state, an unknown one included, ends red
 #    ("could not check"). A run whose facts are about another commit than the run's own ends red and posts nothing. Red, not
 #    neutral: a job cannot end neutral without the checks: write permission, which this workflow does not have.
+#  * One more path ends green, for a manual dry run only (workflow_dispatch with dry_run or ask_model_anyway exactly "true"). A dry run
+#    reports on the check, not on the pull request. It is green whenever the check ran to the end, whatever the verdict for the pull
+#    request is: a broken rule, nothing to change, or a part that was not checked by design (the pull request waits, it is too large,
+#    the hourly limit). The verdict stays at the top of the job summary. It is still red when the check could not run to the end, and
+#    when a part was not checked because of an error (the model step failed or gave an invalid answer, a file could not be read,
+#    an unknown state). finish.mjs reads the event name and the two inputs from `github.event_name` and `inputs.*` in its own env
+#    lines, never from the facts, the model output or a step output. A run for a pull request event, and a manual run that is not a
+#    dry run, are not changed by this path.
 #  * Do not name any job `ci`: that is the name of the required check of ci.yml.
 on:
   pull_request_target:
@@ -259,13 +267,18 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
           OUT_DIR: ${{ runner.temp }}/outside-pr-rules/render
         run: node .github/scripts/outside-pr-rules/post.mjs
-      # Starts from red. Green only when render said green and the post step did what render asked.
+      # Starts from red. Green only when render said green and the post step did what render asked. One more green exists, for a manual
+      # dry run only (see the header). EVENT_NAME and the two inputs come from the GitHub context, never from a step output.
       - name: Result
         if: ${{ always() }}
         env:
           RESULT: ${{ steps.render.outputs.result }}
           POST: ${{ steps.render.outputs.post }}
           OUTCOME: ${{ steps.render.outputs.outcome }}
+          UNCHECKED_ERROR: ${{ steps.render.outputs.unchecked_error }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ASK_MODEL: ${{ inputs.ask_model_anyway }}
           RENDER_OUTCOME: ${{ steps.render.outcome }}
           POST_OUTCOME: ${{ steps.post.outcome }}
         run: node .github/scripts/outside-pr-rules/finish.mjs
