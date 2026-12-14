@@ -31,7 +31,7 @@ const (
 	KeyServer           = "server"             // which listener: api or metrics
 	KeyAddr             = "addr"               // a listen address
 	KeyVersion          = "version"            // the build version
-	KeyPanic            = "panic"              // a recovered panic value
+	KeyPanic            = "panic"              // the Go type of a recovered panic value
 	KeyStack            = "stack"              // the stack of a recovered panic
 	KeyAttempt          = "attempt"            // the number of a retried attempt, from 1
 	KeyCount            = "count"              // how many items a summary line covers

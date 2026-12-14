@@ -106,7 +106,8 @@ func TestPanicIsLoggedCountedAndAnswered(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "secret")
 	assert.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
 	assert.Contains(t, buf.String(), `"msg":"panic in handler"`)
-	assert.Contains(t, buf.String(), `secret internal detail`)
+	assert.NotContains(t, buf.String(), `secret internal detail`, "a panic value can carry household content")
+	assert.Contains(t, buf.String(), `"panic":"string"`)
 	assert.Contains(t, buf.String(), `"msg":"request"`, "the request line is still written")
 	assert.Contains(t, buf.String(), `"status":500`)
 	out := scrape(t, m)
@@ -261,7 +262,8 @@ func TestPanicLineCarriesTheStack(t *testing.T) {
 	errs := rec.AtLevel("ERROR")
 	require.Len(t, errs, 1)
 	assert.Equal(t, "panic in handler", errs[0].Message)
-	assert.Equal(t, "kaboom", errs[0].Str(observability.KeyPanic))
+	assert.Equal(t, "string", errs[0].Str(observability.KeyPanic))
+	assert.NotContains(t, errs[0].Str(observability.KeyPanic), "kaboom")
 	assert.Contains(t, errs[0].Str(observability.KeyStack), "http_test.go")
 	assert.Equal(t, res.Header().Get(observability.HeaderRequestID), errs[0].Str(observability.KeyRequestID))
 }
@@ -301,4 +303,20 @@ func TestPanicAnswerFollowsTheLanguage(t *testing.T) {
 		assert.Equal(t, "internal", e.Code)
 		assert.Equal(t, i18n.Render(lang, i18n.ErrorInternalUnexpected, nil), e.Message, header)
 	}
+}
+
+// #152: a panic value can carry household content, so only its type is logged.
+func TestPanicLineKeepsTheRecoveredValueOut(t *testing.T) {
+	logger, rec := logtest.New(t)
+	m := observability.NewMetrics()
+	r := chi.NewRouter()
+	r.Use(observability.RequestID, m.Middleware(logger), m.Recoverer())
+	r.Get("/boom", func(http.ResponseWriter, *http.Request) { panic("household secret: 42 Oak Street") })
+	res := httptest.NewRecorder()
+	r.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/boom", nil))
+
+	errs := rec.AtLevel("ERROR")
+	require.Len(t, errs, 1)
+	assert.Equal(t, "string", errs[0].Str(observability.KeyPanic))
+	assert.NotContains(t, errs[0].Str(observability.KeyStack), "Oak Street")
 }
