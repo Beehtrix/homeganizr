@@ -16,21 +16,23 @@ const readOrNull = (dir, name) => {
   }
 };
 
-// The three outcomes. finish.mjs prints a sentence for each. The value never decides the exit code.
-export const OUTCOMES = ["pull_request", "nothing_to_change", "check_failed"];
+// The four outcomes. finish.mjs prints a sentence for each. The value never decides the exit code.
+export const OUTCOMES = ["pull_request", "not_checked", "nothing_to_change", "check_failed"];
 
 // The heading at the top of the job summary (not of the comment). It is built from fixed sentences, chosen by the run mode,
 // the validated pull request number and the outcome. It holds no text of the pull request and no text of the model.
-export function renderHeading({ mode, number, outcome, reason, post }) {
+export function renderHeading({ mode, number, outcome, reason, post, unchecked }) {
   const lines = ["## About this run", ""];
   const pr = Number.isInteger(number) ? ` for pull request \`#${number}\`` : "";
   if (mode?.dryRun) lines.push(`This was a manual dry run${pr}. Nothing was posted.`);
   else if (mode && mode.event === "workflow_dispatch") lines.push(`This was a manual run${pr} that is not a dry run. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
   else if (mode) lines.push(`This run was started by an event of a pull request${pr}. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
   if (outcome === "pull_request") {
-    lines.push("", "The check ran to the end. The pull request breaks a rule, or it has a part that was not checked. The job is red because of the pull request. The workflow did not fail.");
+    lines.push("", `The check ran to the end. The pull request breaks a rule. The job is red because of the pull request. The workflow did not fail.${unchecked ? " A part of the pull request was also not checked. The comment below says which part." : ""}`);
+  } else if (outcome === "not_checked") {
+    lines.push("", "The check ran to the end. No rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked.");
   } else if (outcome === "nothing_to_change") {
-    lines.push("", "The check ran to the end and found nothing to change. This is not a review, and not a statement that every rule is met. The job is green.");
+    lines.push("", "The check ran to the end and found nothing to change. This is not a review, and not a statement that every rule is met.");
   } else {
     lines.push("", `The check could not run to the end. This is a failure of the check, not a verdict on the pull request.${reason ? ` ${reason}` : ""}`);
   }
@@ -100,7 +102,7 @@ function evaluateRun(env) {
       model = verdict.ok ? { state: "ok", verdict: verdict.verdict } : { state: "failed" };
     }
     const comment = renderComment(facts, model, repo);
-    return { ...comment, post: !mode.dryRun, outcome: comment.result === "green" ? "nothing_to_change" : "pull_request" };
+    return { ...comment, post: !mode.dryRun, outcome: comment.result === "green" ? "nothing_to_change" : comment.broken > 0 ? "pull_request" : "not_checked" };
   } catch {
     return couldNot("unknown");
   }

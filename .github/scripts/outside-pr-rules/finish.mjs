@@ -14,7 +14,8 @@ export function isGreen(env) {
 // One fixed sentence for each outcome that render.mjs names. The value is used for this sentence only: it has no effect on isGreen
 // or on the exit code. A missing or unknown value gets the generic sentence.
 export const RED_SENTENCES = {
-  pull_request: "outside-pr-rules: red because of the pull request. The check ran to the end. A rule is broken or a part was not checked. The workflow did not fail.",
+  pull_request: "outside-pr-rules: red because of the pull request. The check ran to the end. A rule is broken. The workflow did not fail.",
+  not_checked: "outside-pr-rules: red because a part was not checked. The check ran to the end and no rule is broken. The check never reports that the rules are met when a part is not checked.",
   nothing_to_change: "outside-pr-rules: red. The check found nothing to change, but a step did not end as expected.",
   check_failed: "outside-pr-rules: red because the check could not run to the end. This is a failure of the check, not a verdict on the pull request.",
 };

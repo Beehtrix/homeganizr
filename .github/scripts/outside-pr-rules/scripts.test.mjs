@@ -278,25 +278,33 @@ test("heading: a dry run with a broken rule says the check worked and the pull r
       "",
       "This was a manual dry run for pull request `#5`. Nothing was posted.",
       "",
-      "The check ran to the end. The pull request breaks a rule, or it has a part that was not checked. The job is red because of the pull request. The workflow did not fail.",
+      "The check ran to the end. The pull request breaks a rule. The job is red because of the pull request. The workflow did not fail.",
       "",
       "The comment that a live run would post follows below.",
     ].join("\n"),
   );
 });
 
-test("heading: the three outcomes", () => {
+test("heading: the four outcomes", () => {
   const green = run({ factsText: JSON.stringify(facts()), modelText: modelOutput() });
   assert.equal(green.outcome, "nothing_to_change");
-  assert.match(green.heading, /found nothing to change\. This is not a review, and not a statement that every rule is met\. The job is green\./);
+  assert.match(green.heading, /found nothing to change\. This is not a review, and not a statement that every rule is met\./);
+  assert.doesNotMatch(green.heading, /job is green/);
   assert.doesNotMatch(green.heading, /rules are met|all rules/);
   const broken = run({ factsText: JSON.stringify(brokenFacts()), modelText: modelOutput() });
   assert.equal(broken.outcome, "pull_request");
   assert.match(broken.heading, /red because of the pull request\. The workflow did not fail\./);
-  // a part that was not checked (the model gave no answer) is a part of the comment, so the job is red because of the pull request
+  assert.doesNotMatch(broken.heading, /also not checked/);
+  // a part that was not checked and no rule broken (the model gave no answer): its own outcome, and no "workflow did not fail"
   const unchecked = run({ factsText: JSON.stringify(facts()) });
   assert.equal(unchecked.result, "red");
-  assert.equal(unchecked.outcome, "pull_request");
+  assert.equal(unchecked.outcome, "not_checked");
+  assert.ok(unchecked.heading.endsWith("The check ran to the end. No rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked."), unchecked.heading);
+  assert.doesNotMatch(unchecked.heading, /workflow did not fail|because of the pull request/);
+  // a broken rule and a part not checked: pull_request, with one more sentence
+  const both = run({ factsText: JSON.stringify(brokenFacts()) });
+  assert.equal(both.outcome, "pull_request");
+  assert.match(both.heading, /breaks a rule\. The job is red because of the pull request\. The workflow did not fail\. A part of the pull request was also not checked\. The comment below says which part\./);
   const gather = run({ factsText: JSON.stringify(facts()), modelText: modelOutput(), env: { GATHER_RESULT: "failure" } });
   assert.equal(gather.outcome, "check_failed");
   assert.ok(gather.heading.includes(`This is a failure of the check, not a verdict on the pull request. ${COULD_NOT_REASONS.gather}`));
@@ -369,20 +377,24 @@ test("heading: no text of the pull request or of the model is in the heading", (
   assert.doesNotMatch(badNumber.heading, /Ignore/);
 });
 
+test("finish: the line of not_checked", () => {
+  assert.equal(RED_SENTENCES.not_checked, "outside-pr-rules: red because a part was not checked. The check ran to the end and no rule is broken. The check never reports that the rules are met when a part is not checked.");
+});
+
 test("finish: a different sentence for each outcome, the generic one otherwise, and the exit code never depends on it", () => {
   const script = path.join(HERE, "finish.mjs");
   const go = (env) => spawnSync(process.execPath, [script], { env, encoding: "utf8" });
   const base = { RESULT: "red", POST: "false", RENDER_OUTCOME: "success", POST_OUTCOME: "skipped" };
   const seen = new Set();
-  for (const outcome of ["pull_request", "nothing_to_change", "check_failed"]) {
+  for (const outcome of ["pull_request", "not_checked", "nothing_to_change", "check_failed"]) {
     const r = go({ ...base, OUTCOME: outcome });
     assert.equal(r.status, 1, outcome);
     assert.equal(r.stderr.trim(), RED_SENTENCES[outcome]);
     assert.notEqual(r.stderr.trim(), GENERIC_RED_SENTENCE);
     seen.add(r.stderr.trim());
   }
-  assert.equal(seen.size, 3);
-  assert.equal(go({ ...base, OUTCOME: "pull_request" }).stderr.trim(), "outside-pr-rules: red because of the pull request. The check ran to the end. A rule is broken or a part was not checked. The workflow did not fail.");
+  assert.equal(seen.size, 4);
+  assert.equal(go({ ...base, OUTCOME: "pull_request" }).stderr.trim(), "outside-pr-rules: red because of the pull request. The check ran to the end. A rule is broken. The workflow did not fail.");
   for (const outcome of [undefined, "", "unknown", "toString", "__proto__", "PULL_REQUEST", "pull_request\nextra"]) {
     const r = go(outcome === undefined ? base : { ...base, OUTCOME: outcome });
     assert.equal(r.status, 1);
@@ -399,7 +411,7 @@ test("finish: a different sentence for each outcome, the generic one otherwise, 
   ];
   for (const env of envs) {
     const expected = isGreen(env) ? 0 : 1;
-    for (const outcome of [undefined, "pull_request", "nothing_to_change", "check_failed", "junk"]) {
+    for (const outcome of [undefined, "pull_request", "not_checked", "nothing_to_change", "check_failed", "junk"]) {
       const r = go(outcome === undefined ? env : { ...env, OUTCOME: outcome });
       assert.equal(r.status, expected, JSON.stringify({ env, outcome }));
       if (expected === 0) assert.equal(r.stdout.trim(), "outside-pr-rules: green");
@@ -1023,33 +1035,79 @@ test("workflow: the step that calls the model has no GitHub token, and the model
   assert.doesNotMatch(ask, /GITHUB_TOKEN/);
 });
 
-test("workflow: the model has no tools", () => {
-  // Only the command lines count: a flag that exists only in a comment must not satisfy or fail the test.
-  const ask = stepText(job("model"), "Ask Haiku").split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+// The problems of the text of the step that calls the model. An empty list means the step is as expected.
+const MODEL_FLAG_ALLOW_LIST = ["--disable-slash-commands", "--json-schema", "--max-budget-usd", "--model", "--no-session-persistence", "--output-format", "--restricted", "--strict-mcp-config", "--system-prompt", "--tools"];
+// The only expansions in the lines of the claude command, exactly as written now.
+const MODEL_COMMAND_EXPANSIONS = ['"$RUNNER_TEMP/claude-bin/claude"', '"$(cat "$rules/system.txt")"', '"$(cat "$rules/verdict.schema.json")"', '"$RUNNER_TEMP/outside-pr-rules/in/prompt.txt"', '"$raw/model-output.json"', '"$raw/stderr.txt"', "$?"];
+function modelStepProblems(stepTextWhole) {
+  const problems = [];
+  // Only the command lines count: a flag that exists only in a comment must not satisfy or fail the check.
+  const lines = stepTextWhole.split("\n").filter((l) => !l.trim().startsWith("#"));
+  const ask = lines.join("\n");
   for (const flag of ['--tools ""', "--strict-mcp-config", "--restricted", "--disable-slash-commands", "--no-session-persistence", "--output-format json", "--json-schema", "--max-budget-usd 0.50", "timeout 180"]) {
-    assert.ok(ask.includes(flag), flag);
+    if (!ask.includes(flag)) problems.push(`missing: ${flag}`);
   }
-  const flags = [...ask.matchAll(/(?:^|\s)(--[A-Za-z][\w-]*)/g)].map((m) => m[1]);
-  // --tools "" is the only flag that removes the tools: it occurs once, with an empty value.
-  assert.equal(flags.filter((f) => f === "--tools").length, 1, "--tools occurs exactly once");
-  assert.equal([...ask.matchAll(/--tools(?!\w|-)/g)].length, 1);
-  assert.match(ask, /--tools ""(\s|$)/, '--tools has the empty value ""');
-  assert.ok(!flags.includes("--disallowedTools") && !flags.includes("--disallowed-tools"), '--disallowedTools "*" denies StructuredOutput, and then the command returns no answer');
-  for (const flag of [
-    "--allowedTools", "--allowed-tools", "--mcp-config", "--settings", "--setting-sources", "--plugin-dir", "--plugin-url", "--agents", "--agent",
-    "--chrome", "--add-dir", "--bare", "--permission-mode", "--continue", "--resume", "--ide",
-  ]) {
-    assert.ok(!flags.includes(flag), `${flag} can add tools, settings or code`);
+  // Every --flag token, wherever it stands (after a space, a quote, a parenthesis, an equals sign, or at the start of a line).
+  const flags = [...ask.matchAll(/--[A-Za-z][\w-]*/g)].map((m) => m[0]);
+  if (flags.filter((f) => f === "--tools").length !== 1) problems.push("--tools does not occur exactly once");
+  if (!/--tools ""(\s|$)/.test(ask)) problems.push('--tools has no empty value ""');
+  for (const f of flags) if (/^--dangerously/.test(f)) problems.push(`dangerous flag: ${f}`);
+  if (ask.includes("--max-turns")) problems.push("--max-turns is not in claude --help of the pinned version");
+  const unknown = [...new Set(flags)].filter((f) => !MODEL_FLAG_ALLOW_LIST.includes(f));
+  if (unknown.length > 0) problems.push(`flags not on the allow list: ${unknown.join(" ")}`);
+  // The lines of the claude command itself: from the line with claude-bin/claude to the line with the redirect of stdin.
+  const start = lines.findIndex((l) => l.includes("claude-bin/claude"));
+  const end = lines.findIndex((l, i) => i >= start && /<\s*"\$RUNNER_TEMP\/outside-pr-rules\/in\/prompt\.txt"/.test(l));
+  if (start < 0 || end < 0) {
+    problems.push("the lines of the claude command were not found");
+    return problems;
   }
-  assert.ok(!flags.some((f) => f.startsWith("--dangerously")), "no --dangerously flag");
-  assert.ok(!ask.includes("--max-turns"), "the flag is not in claude --help of the pinned version");
-  // An exact allow list: a new flag fails here until a person adds it on purpose.
-  assert.deepEqual(
-    [...new Set(flags)].sort(),
-    ["--disable-slash-commands", "--json-schema", "--max-budget-usd", "--model", "--no-session-persistence", "--output-format", "--restricted", "--strict-mcp-config", "--system-prompt", "--tools"],
-    "the flags of the model command are exactly the allow list",
-  );
-  assert.match(ask, /< "\$RUNNER_TEMP\/outside-pr-rules\/in\/prompt\.txt"/, "the prompt arrives on stdin");
+  const command = lines.slice(start, end + 1).join("\n");
+  // Short flags: a token of one dash and letters. A dash inside a word, or inside a quoted value, is not one (a value is read by its quotes).
+  const stripped = command.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const shorts = [...stripped.matchAll(/(?:^|[\s(=])(-[A-Za-z][\w-]*)(?=$|[\s)"'])/g)].map((m) => m[1]);
+  if (shorts.length !== 1 || shorts[0] !== "-p") problems.push(`short flags of the claude command: ${shorts.join(" ") || "none"} (only -p is allowed)`);
+  // A $ that is not inside one of the expected pieces is a new expansion.
+  let rest = command;
+  for (const e of MODEL_COMMAND_EXPANSIONS) rest = rest.split(e).join("");
+  if (rest.includes("$")) problems.push(`an expansion that is not expected: ${rest.slice(rest.indexOf("$"), rest.indexOf("$") + 30)}`);
+  if (!/< "\$RUNNER_TEMP\/outside-pr-rules\/in\/prompt\.txt"/.test(command)) problems.push("the prompt does not arrive on stdin");
+  return problems;
+}
+
+test("workflow: the model has no tools", () => {
+  const text = stepText(job("model"), "Ask Haiku");
+  assert.deepEqual(modelStepProblems(text), []);
+  // --tools "" is the only flag that removes the tools; --disallowedTools "*" denies StructuredOutput, and then the command returns no answer.
+  for (const flag of ["--allowedTools", "--allowed-tools", "--mcp-config", "--settings", "--setting-sources", "--plugin-dir", "--agents", "--chrome", "--add-dir", "--bare", "--permission-mode", "--disallowed-tools", "--disallowedTools"]) {
+    assert.ok(!text.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n").includes(flag), flag);
+  }
+});
+
+test("workflow: the check of the model step can fail", () => {
+  const text = stepText(job("model"), "Ask Haiku");
+  const lineOf = (needle) => text.split("\n").find((l) => l.includes(needle));
+  const after = (needle, extra) => text.replace(lineOf(needle), `${lineOf(needle)}\n${extra}`);
+  const bad = {
+    "--settings after a quote": after("--max-budget-usd 0.50", '              "x" --settings x \\'),
+    "--settings right after a quote": after("--max-budget-usd 0.50", '              --restricted"--settings" \\'),
+    'quoted "--agents"': after("--max-budget-usd 0.50", '              "--agents" \\'),
+    "(--chrome)": after("--max-budget-usd 0.50", "              (--chrome) \\"),
+    "-c": after("--max-budget-usd 0.50", "              -c \\"),
+    "-c on the claude line": text.replace('claude" -p', 'claude" -p -c'),
+    "a new $EVIL expansion": after("--max-budget-usd 0.50", '              --model "$EVIL" \\'),
+    "a bare $EVIL": after("--max-budget-usd 0.50", "              $EVIL \\"),
+    '--disallowed-tools "*"': after("--max-budget-usd 0.50", '              --disallowed-tools "*" \\'),
+    'a second --tools "Bash"': after("--max-budget-usd 0.50", '              --tools "Bash" \\'),
+    "--dangerously-skip-permissions": after("--max-budget-usd 0.50", "              --dangerously-skip-permissions \\"),
+    "no -p": text.replace('claude" -p', 'claude"'),
+  };
+  for (const [name, t] of Object.entries(bad)) {
+    assert.notDeepEqual(t, text, `${name}: the change was applied`);
+    assert.ok(modelStepProblems(t).length > 0, name);
+  }
+  // a flag in a comment is not a flag
+  assert.deepEqual(modelStepProblems(after("--max-budget-usd 0.50", "              # --settings x")), []);
 });
 
 test("workflow: every third-party action is pinned to a full commit SHA, and the binary to a version and a hash", () => {
