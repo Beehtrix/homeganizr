@@ -1567,3 +1567,66 @@ test("workflow: every mise-action step pins the mise version that setup-tools us
     assert.equal(withBlock.match(/^\s+version: (\S+)/m)?.[1], wanted);
   }
 });
+
+// Text of a workflow without its comments: whole comment lines and the part of a line after " #".
+function withoutComments(text) {
+  return text
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("#"))
+    .map((l) => {
+      const i = l.indexOf(" #");
+      return i === -1 ? l : l.slice(0, i);
+    })
+    .join("\n");
+}
+
+function usesPullRequestTarget(text) {
+  return withoutComments(text).includes("pull_request_target");
+}
+
+// The sorted keys of the top-level on: block (keys indented by exactly two spaces).
+function triggerKeys(text) {
+  const lines = text.split("\n");
+  const start = lines.indexOf("on:");
+  if (start === -1) return [];
+  const keys = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^[^\s#]/.test(lines[i])) break;
+    const m = /^  ([A-Za-z_]+):/.exec(lines[i]);
+    if (m) keys.push(m[1]);
+  }
+  return keys.sort();
+}
+
+test("workflows: only outside-pr-rules.yml uses the pull_request_target trigger", () => {
+  const dir = path.join(HERE, "../../workflows");
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
+  assert.ok(files.includes("outside-pr-rules.yml"), "the workflow directory lists outside-pr-rules.yml");
+  for (const f of files) {
+    if (f === "outside-pr-rules.yml") continue;
+    const text = fs.readFileSync(path.join(dir, f), "utf8");
+    assert.equal(
+      usesPullRequestTarget(text),
+      false,
+      `${f}: GitHub blocks pull_request_target on this repository except for outside-pr-rules.yml (an Actions policy in the repository settings). Another workflow with this trigger would not start, or would run with secrets on outside code.`,
+    );
+  }
+});
+
+test("workflow: outside-pr-rules.yml starts on pull_request_target and workflow_dispatch only", () => {
+  assert.equal(workflow.split("\n").filter((l) => l === "on:").length, 1, "the file has exactly one on: line");
+  assert.deepEqual(
+    triggerKeys(workflow),
+    ["pull_request_target", "workflow_dispatch"],
+    "The Actions policy in the repository settings allows these two events only. Another event would not start the workflow.",
+  );
+});
+
+test("workflows: the trigger checks can fail", () => {
+  assert.equal(usesPullRequestTarget("on:\n  pull_request_target:\n"), true);
+  assert.equal(usesPullRequestTarget("on:\n  push:\n# pull_request_target is blocked here\n"), false);
+  assert.deepEqual(
+    triggerKeys("on:\n  push:\n  pull_request_target:\n  workflow_dispatch:\njobs:\n  test:\n    runs-on: ubuntu-latest\n"),
+    ["pull_request_target", "push", "workflow_dispatch"],
+  );
+});
