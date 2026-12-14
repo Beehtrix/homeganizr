@@ -132,8 +132,26 @@ func TestTheCounterCeilingFailsClosedForHouseholdCreation(t *testing.T) {
 	s.clock.Advance(2 * time.Hour)
 	_, err = s.sweeper.Accounts.Sweep(t.Context())
 	require.NoError(t, err)
+	assert.Zero(t, s.rows(t, "rate_limits"), "the sweep made room")
 	acceptedSignup(t, signup(home, "a@example.com"))
 	confirmationToken(t, s.mailbox.receive(t))
+}
+
+// A counter without an end, made by the previous version and 10 minutes old
+// at the first sweep of the process, is deleted by the sweep that follows its
+// first hour, not a day later.
+func TestCountersWithoutAnEndLeaveWithinTwoSweepIntervalsOfAnUpgrade(t *testing.T) {
+	s := newAppStack(t, proxiedConfig())
+	_, err := s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits)
+		VALUES (sha256(convert_to('previous version', 'UTF8')), 'request_household_confirmation', $1, 1)`, s.clock.Now().Add(-10*time.Minute))
+	require.NoError(t, err)
+	_, err = s.sweeper.Accounts.Sweep(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, s.rows(t, "rate_limits"), "not yet past its window")
+	s.clock.Advance(time.Hour)
+	_, err = s.sweeper.Accounts.Sweep(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, s.rows(t, "rate_limits"))
 }
 
 // At the ceiling, household creation from a new address is served, not

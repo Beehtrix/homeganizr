@@ -403,12 +403,35 @@ func (r *RateLimitRepository) Evict(ctx context.Context, namespace string, keep 
 	return removed + more, err
 }
 
-func (r *RateLimitRepository) DeleteStale(ctx context.Context, before, now time.Time, limit int) (int64, error) {
+func (r *RateLimitRepository) DeleteStale(ctx context.Context, now time.Time, limit int) (int64, error) {
 	q, err := identityQueries(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return q.DeleteStaleRateLimits(ctx, gen.DeleteStaleRateLimitsParams{Before: before, Now: &now, MaxRows: clampInt32(limit)})
+	namespaces, err := q.ListRateLimitEndNamespaces(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var removed int64
+	for _, namespace := range namespaces {
+		if removed >= int64(limit) {
+			break
+		}
+		n, err := q.DeleteStaleRateLimits(ctx, gen.DeleteStaleRateLimitsParams{Namespace: namespace, Now: &now, MaxRows: clampInt32(limit - int(removed))})
+		if err != nil {
+			return removed, err
+		}
+		removed += n
+	}
+	return removed, nil
+}
+
+func (r *RateLimitRepository) DeleteStaleWithoutEnd(ctx context.Context, before time.Time, limit int) (int64, error) {
+	q, err := identityQueries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return q.DeleteStaleRateLimitsWithoutEnd(ctx, gen.DeleteStaleRateLimitsWithoutEndParams{Before: before, MaxRows: clampInt32(limit)})
 }
 
 // clampInt32 keeps a counter within the column's range.

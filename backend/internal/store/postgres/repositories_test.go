@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -452,7 +453,7 @@ func TestRateLimitRepository(t *testing.T) {
 			require.NoError(t, limits.GiveBack(ctx, missing, start), "never below zero (the table refuses it)")
 		}
 
-		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), at.Add(3*time.Hour), 100)
+		gone, err := limits.DeleteStale(ctx, at.Add(3*time.Hour), 100)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), gone)
 		return nil
@@ -466,7 +467,7 @@ func TestRateLimitRepository(t *testing.T) {
 			_, err := limits.Hit(ctx, k, "agent_tokens", false, at, time.Hour)
 			require.NoError(t, err)
 		}
-		n, err := limits.DeleteStale(ctx, at.Add(time.Second), at.Add(2*time.Hour), 2)
+		n, err := limits.DeleteStale(ctx, at.Add(2*time.Hour), 2)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), n)
 		return nil
@@ -522,7 +523,7 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	held, other := make([]byte, 32), make([]byte, 32)
 	held[0], other[0] = 1, 2
 	for _, k := range [][]byte{held, other} {
-		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, k, at.Add(-2*time.Hour))
+		_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits, ends_at) VALUES ($1, $2, 1, $3)`, k, at.Add(-2*time.Hour), at.Add(-time.Hour))
 		require.NoError(t, err)
 	}
 
@@ -546,7 +547,7 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 	var n int64
 	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 		var err error
-		n, err = limits.DeleteStale(ctx, at.Add(-time.Hour), at, 100)
+		n, err = limits.DeleteStale(ctx, at, 100)
 		return err
 	}), "the sweep finishes while the creation holds its row")
 	close(swept)
@@ -557,7 +558,8 @@ func TestTheRateLimitSweepPassesOverWhatACreationHolds(t *testing.T) {
 
 // The sweep deletes a counter at the end of its own window, so a counter
 // with a window of a day lives the day while one of an hour goes after its
-// hour; a counter without an end goes by the start of its window.
+// hour, in whichever namespace it is. A counter without an end is a separate
+// sweep.
 func TestTheRateLimitSweepUsesEachCountersOwnEnd(t *testing.T) {
 	d := newTenancyDB(t)
 	limits := NewRateLimitRepository()
@@ -566,23 +568,83 @@ func TestTheRateLimitSweepUsesEachCountersOwnEnd(t *testing.T) {
 		_, err := limits.Hit(ctx, key(1), "invites", true, at, 24*time.Hour)
 		require.NoError(t, err)
 		_, err = limits.Hit(ctx, key(2), "invites", true, at, time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(3), "agent_tokens", false, at, time.Hour)
+		require.NoError(t, err)
+		_, err = limits.Hit(ctx, key(4), "agent_tokens", false, at, 3*time.Hour)
 		return err
 	}))
-	_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, key(3), at)
+	_, err := d.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, window_start, hits) VALUES ($1, $2, 1)`, key(5), at)
 	require.NoError(t, err)
 
 	sweep := func(now time.Time) int64 {
 		var n int64
 		require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
 			var err error
-			n, err = limits.DeleteStale(ctx, now.Add(-time.Hour), now, 100)
+			n, err = limits.DeleteStale(ctx, now, 100)
 			return err
 		}))
 		return n
 	}
 	assert.Equal(t, int64(0), sweep(at.Add(30*time.Minute)), "nothing is over yet")
-	assert.Equal(t, int64(2), sweep(at.Add(2*time.Hour)), "the hour's counter and the one without an end go, and the day's stays")
-	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+	assert.Equal(t, int64(2), sweep(at.Add(2*time.Hour)), "the hour's counters of both namespaces go")
+	assert.Equal(t, int64(0), sweep(at.Add(2*time.Hour+time.Minute)), "a counter with a longer window stays")
+	assert.Equal(t, int64(1), sweep(at.Add(4*time.Hour)), "the three-hour counter goes at its own end")
 	assert.Equal(t, int64(0), sweep(at.Add(23*time.Hour)), "the day's counter lives its whole window")
 	assert.Equal(t, int64(1), sweep(at.Add(25*time.Hour)), "and goes when it is over")
+	assert.Equal(t, 1, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`), "the counter without an end is left to its own sweep")
+
+	var n int64
+	require.NoError(t, d.inIdentity(t, func(ctx context.Context) error {
+		var err error
+		n, err = limits.DeleteStaleWithoutEnd(ctx, at.Add(-time.Hour), 100)
+		require.NoError(t, err)
+		assert.Equal(t, int64(0), n, "its window did not start before before")
+		n, err = limits.DeleteStaleWithoutEnd(ctx, at.Add(time.Hour), 100)
+		return err
+	}))
+	assert.Equal(t, int64(1), n)
+	assert.Equal(t, 0, count(t, t.Context(), d.superuser, `SELECT count(*) FROM rate_limits`))
+}
+
+// The sweep reads each namespace through the index on the end of the window,
+// and never the whole table: the plan of its two statements names no
+// sequential scan and no scan of the window start index, whatever the
+// PostgreSQL version.
+func TestTheRateLimitSweepReadsTheIndexOnTheEnd(t *testing.T) {
+	d := newTenancyDB(t)
+	ctx := t.Context()
+	_, err := d.superuser.Exec(ctx, `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
+		SELECT decode(lpad(to_hex(i), 64, '0'), 'hex'), 'ns' || (i % 3), now() - interval '1 hour', 1,
+			now() + (i % 5000) * interval '1 minute'
+		FROM generate_series(1, 20000) i`)
+	require.NoError(t, err)
+	_, err = d.superuser.Exec(ctx, `ANALYZE rate_limits`)
+	require.NoError(t, err)
+
+	plan := func(sql string, args ...any) string {
+		conn, err := d.superuser.Acquire(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		_, err = conn.Exec(ctx, `SET enable_seqscan = off`)
+		require.NoError(t, err)
+		rows, err := conn.Query(ctx, "EXPLAIN "+sql, args...)
+		require.NoError(t, err)
+		defer rows.Close()
+		var out strings.Builder
+		for rows.Next() {
+			var line string
+			require.NoError(t, rows.Scan(&line))
+			out.WriteString(line + "\n")
+		}
+		require.NoError(t, rows.Err())
+		return out.String()
+	}
+	p := plan(`DELETE FROM rate_limits WHERE key IN (SELECT r.key FROM rate_limits r WHERE r.namespace = $1 AND r.ends_at IS NOT NULL AND r.ends_at <= $2 LIMIT 100 FOR UPDATE SKIP LOCKED)`, "ns1", at)
+	t.Log(p)
+	assert.Contains(t, p, "rate_limits_evict_idx")
+	assert.NotContains(t, p, "rate_limits_window_start_idx")
+	p = plan(`WITH RECURSIVE ns AS ((SELECT r.namespace FROM rate_limits r WHERE r.ends_at IS NOT NULL ORDER BY r.namespace LIMIT 1) UNION ALL SELECT (SELECT r.namespace FROM rate_limits r WHERE r.ends_at IS NOT NULL AND r.namespace > ns.namespace ORDER BY r.namespace LIMIT 1) FROM ns WHERE ns.namespace IS NOT NULL) SELECT namespace FROM ns WHERE namespace IS NOT NULL`)
+	t.Log(p)
+	assert.Contains(t, p, "rate_limits_evict_idx")
 }

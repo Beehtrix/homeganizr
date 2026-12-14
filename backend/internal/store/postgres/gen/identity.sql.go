@@ -267,30 +267,57 @@ const deleteStaleRateLimits = `-- name: DeleteStaleRateLimits :execrows
 DELETE FROM rate_limits
 WHERE key IN (
     SELECT r.key FROM rate_limits r
-    WHERE (r.ends_at IS NOT NULL AND r.ends_at <= $1)
-        OR (r.ends_at IS NULL AND r.window_start < $2)
+    WHERE r.namespace = $1 AND r.ends_at IS NOT NULL AND r.ends_at <= $2
     LIMIT $3
     FOR UPDATE SKIP LOCKED
 )
 `
 
 type DeleteStaleRateLimitsParams struct {
-	Now     *time.Time
-	Before  time.Time
-	MaxRows int32
+	Namespace string
+	Now       *time.Time
+	MaxRows   int32
 }
 
 // A counter counts nothing any more once its window is over: a counter that
 // knows its end (ends_at) is deleted when that end has passed, whatever its
 // window was, so a counter with a long window (the household's invite day)
-// lives its whole window and one with a short window goes at its own end. A
-// counter without one (made by an earlier version) goes when its window
-// started before before. At most max_rows at a time, passing over any row a
-// household creation holds (SKIP LOCKED), as for the throttles. It reads the
-// whole table, as it did when it filtered on window_start alone: no index
-// serves it, and the sweep runs once an interval.
+// lives its whole window and one with a short window goes at its own end.
+// For one namespace, so that the planner reads rate_limits_evict_idx
+// (namespace, ends_at) over the range of expired ends and nothing else: with
+// an OR on another column it would read the whole table on PostgreSQL before
+// 18, while holding the row locks. At most max_rows at a time, passing over
+// any row a household creation holds (SKIP LOCKED), as for the throttles.
 func (q *Queries) DeleteStaleRateLimits(ctx context.Context, arg DeleteStaleRateLimitsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteStaleRateLimits, arg.Now, arg.Before, arg.MaxRows)
+	result, err := q.db.Exec(ctx, deleteStaleRateLimits, arg.Namespace, arg.Now, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStaleRateLimitsWithoutEnd = `-- name: DeleteStaleRateLimitsWithoutEnd :execrows
+DELETE FROM rate_limits
+WHERE key IN (
+    SELECT r.key FROM rate_limits r
+    WHERE r.ends_at IS NULL AND r.window_start < $1
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+)
+`
+
+type DeleteStaleRateLimitsWithoutEndParams struct {
+	Before  time.Time
+	MaxRows int32
+}
+
+// A counter without ends_at (made by a version before the column) goes when
+// its window started before before. No index serves it (rate_limits_window_start_idx
+// reads every row older than before, the day counters too, and drops them on
+// the heap), so the caller runs it once for each start of the process, not on
+// every sweep: no counter is made without an end any more.
+func (q *Queries) DeleteStaleRateLimitsWithoutEnd(ctx context.Context, arg DeleteStaleRateLimitsWithoutEndParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleRateLimitsWithoutEnd, arg.Before, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -780,6 +807,43 @@ func (q *Queries) HoldSessionLive(ctx context.Context, arg HoldSessionLiveParams
 	var token_hash []byte
 	err := row.Scan(&token_hash)
 	return token_hash, err
+}
+
+const listRateLimitEndNamespaces = `-- name: ListRateLimitEndNamespaces :many
+WITH RECURSIVE ns AS (
+    (SELECT r.namespace FROM rate_limits r WHERE r.ends_at IS NOT NULL ORDER BY r.namespace LIMIT 1)
+    UNION ALL
+    SELECT (
+        SELECT r.namespace FROM rate_limits r
+        WHERE r.ends_at IS NOT NULL AND r.namespace > ns.namespace
+        ORDER BY r.namespace LIMIT 1
+    ) FROM ns WHERE ns.namespace IS NOT NULL
+)
+SELECT namespace::text AS namespace FROM ns WHERE namespace IS NOT NULL
+`
+
+// The namespaces that have a counter with an end, read from the head of
+// rate_limits_evict_idx one namespace at a time (a loose index scan by
+// hand: PostgreSQL before 18 cannot skip on the first column of an index),
+// so it costs one probe per namespace and never reads the table.
+func (q *Queries) ListRateLimitEndNamespaces(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRateLimitEndNamespaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var namespace string
+		if err := rows.Scan(&namespace); err != nil {
+			return nil, err
+		}
+		items = append(items, namespace)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const peekRateLimits = `-- name: PeekRateLimits :many
