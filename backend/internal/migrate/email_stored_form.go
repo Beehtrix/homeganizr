@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -47,21 +46,21 @@ const (
 	keyEmailsRewritten      = "emails_rewritten"
 	keyInvitesWithdrawn     = "invites_withdrawn"
 	keyConfirmationsDeleted = "confirmations_deleted"
+	keyCredentialsKept      = "credentials_kept"
 	keyReason               = "reason"
-	keySameEmailAs          = "same_email_as"
+	keyStoredFormKeptBy     = "stored_form_kept_by"
 )
 
-// Why a live credential stops the migration (the reason of its line).
+// Why a live credential keeps its old email (the reason of its line).
 const (
-	reasonSharedStoredForm = "shares_its_stored_form_with_another_live_credential"
+	reasonSharedStoredForm = "another_live_credential_has_its_stored_form"
 	reasonNoStoredForm     = "email_has_no_stored_form"
 )
 
-// errLiveCredentials is the one error of a stopped migration. The rows are
-// in the Error lines logged just before it, by member id: the error itself
-// names none, so that nothing in it is hidden from the operator, and holds no
-// email.
-var errLiveCredentials = errors.New("live credentials whose email cannot be put in its stored form: each is logged above with its member id and the reason; change their email or remove them, then migrate again")
+// errNotUTF8 stops the migration before it changes anything: the checks it
+// adds need a UTF-8 database, and an email in any other encoding could not
+// be checked at all.
+var errNotUTF8 = errors.New("the database is not in the UTF8 server encoding, which the emails need: create it with ENCODING 'UTF8' (see docs/deployment.md), then migrate again")
 
 // The checks, on the live rows only: the scope of the unique indexes. A
 // retired credential or a withdrawn invite keeps whatever email it had when
@@ -70,31 +69,53 @@ var errLiveCredentials = errors.New("live credentials whose email cannot be put 
 // "xn--". They do not compute the form: Go is the only authority on it, and
 // nothing here depends on the database's locale. The lower-case checks of
 // 00003, 00005 and 00008 stay.
-var emailStoredFormChecks = []struct{ table, name, check string }{
-	{"public.credentials", "credentials_email_nfkc", `retired_at IS NOT NULL OR email IS NFKC NORMALIZED`},
-	{"public.credentials", "credentials_email_unicode_domain", `retired_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`},
-	{"public.invites", "invites_email_nfkc", `deleted_at IS NOT NULL OR email IS NFKC NORMALIZED`},
-	{"public.invites", "invites_email_unicode_domain", `deleted_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`},
-	{"public.pending_household_confirmations", "pending_household_confirmations_email_nfkc", `email IS NFKC NORMALIZED`},
-	{"public.pending_household_confirmations", "pending_household_confirmations_email_unicode_domain", `email !~ '@([^@.]*\.)*xn--[^@]*$'`},
+//
+// The two checks on credentials are added NOT VALID: the rows that exist are
+// not checked, every row inserted or updated from now on is. That is how a
+// live credential that keeps an old email (emailStoredForm) stays: without
+// a new column, a grant or a trigger, and without a list of exempt rows that
+// a later change could forget. The cost falls on that row alone: an update
+// of it that keeps the old email is refused, for it is checked like any
+// other. Retiring it passes (retired_at is set), and so does giving it an
+// email in its stored form; the one update of the application that keeps
+// the email is a new password from a reset link, which such a member cannot
+// ask for any more (the address they type finds no credential, or the other
+// one). Invites and pending confirmations keep no old email, so their checks
+// are validated.
+var emailStoredFormChecks = []struct {
+	table, name, check string
+	notValid           bool
+}{
+	{"public.credentials", "credentials_email_nfkc", `retired_at IS NOT NULL OR email IS NFKC NORMALIZED`, true},
+	{"public.credentials", "credentials_email_unicode_domain", `retired_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`, true},
+	{"public.invites", "invites_email_nfkc", `deleted_at IS NOT NULL OR email IS NFKC NORMALIZED`, false},
+	{"public.invites", "invites_email_unicode_domain", `deleted_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`, false},
+	{"public.pending_household_confirmations", "pending_household_confirmations_email_nfkc", `email IS NFKC NORMALIZED`, false},
+	{"public.pending_household_confirmations", "pending_household_confirmations_email_unicode_domain", `email !~ '@([^@.]*\.)*xn--[^@]*$'`, false},
 }
 
 // emailStoredForm rewrites the email of every row of credentials, invites
 // and pending_household_confirmations, retired and withdrawn rows included,
 // into its stored form, then adds the checks. In one transaction, with the
 // tables locked from the first statement, so that no other instance writes
-// an old form between the rewrite and the checks; it changes nothing when it
-// stops.
+// an old form between the rewrite and the checks.
 //
-// Only a live credential stops it, since only a person can decide about an
-// account:
-//   - two live credentials whose emails get one stored form;
-//   - a live credential whose email has no stored form (StoredEmail refuses
-//     it): that member could no longer sign in.
+// No row stops it: anyone who can receive mail can create rows of every
+// kind, so a row that stopped the migration would let one person hold back
+// the upgrade of every household. It stops only for what the operator
+// controls: a database that is not UTF-8 (errNotUTF8), before any change.
 //
-// Every such credential is logged at Error with its member id and the
-// reason, all of them in one run, then the migration stops with
-// errLiveCredentials. No other row can stop it:
+//   - A live credential whose email has no stored form (StoredEmail refuses
+//     it) keeps its email; that member can no longer sign in with it.
+//   - Live credentials whose emails get one stored form: one gets it, the
+//     one whose email is that form already or, when none is, the oldest
+//     (created_at, then member id). Each other keeps its email: two people
+//     are never merged, and the address they type now reaches the one kept.
+//
+// Each credential that keeps an old email is logged at Warn with its member
+// id, the reason and, for a shared form, the member id that has it; never an
+// email. An operator can then give it an address (docs/deployment.md).
+//
 //   - A retired credential or a withdrawn invite gets its stored form, or
 //     keeps its email when it has none.
 //   - Waiting invites of one household whose emails get one form: the one
@@ -105,14 +126,19 @@ var emailStoredFormChecks = []struct{ table, name, check string }{
 //   - Pending household confirmations may share an email (00005), so none
 //     is dropped for that; one whose email has no stored form is deleted, and
 //     its person can ask again.
-//
-// No error and no log line holds an email.
 func emailStoredForm(ctx context.Context, tx *sql.Tx) error {
+	var encoding string
+	if err := tx.QueryRowContext(ctx, `SELECT pg_catalog.current_setting('server_encoding')`).Scan(&encoding); err != nil {
+		return fmt.Errorf("read the server encoding: %w", err)
+	}
+	if encoding != "UTF8" {
+		return errNotUTF8
+	}
 	tables, err := openEmailTables(ctx, tx)
 	if err != nil {
 		return err
 	}
-	rewritten, err := storeCredentialEmails(ctx, tx)
+	rewritten, kept, err := storeCredentialEmails(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -127,7 +153,11 @@ func emailStoredForm(ctx context.Context, tx *sql.Tx) error {
 	}
 	rewritten += n
 	for _, c := range emailStoredFormChecks {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD CONSTRAINT `+c.name+` CHECK (`+c.check+`)`); err != nil {
+		add := `ALTER TABLE ` + c.table + ` ADD CONSTRAINT ` + c.name + ` CHECK (` + c.check + `)`
+		if c.notValid {
+			add += ` NOT VALID`
+		}
+		if _, err := tx.ExecContext(ctx, add); err != nil {
 			return fmt.Errorf("add a check of the stored form: %w", err)
 		}
 	}
@@ -135,7 +165,8 @@ func emailStoredForm(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "emails put in their stored form",
-		slog.Int(keyEmailsRewritten, rewritten), slog.Int(keyInvitesWithdrawn, withdrawn), slog.Int(keyConfirmationsDeleted, deleted))
+		slog.Int(keyEmailsRewritten, rewritten), slog.Int(keyCredentialsKept, kept),
+		slog.Int(keyInvitesWithdrawn, withdrawn), slog.Int(keyConfirmationsDeleted, deleted))
 	return nil
 }
 
@@ -185,73 +216,94 @@ func closeEmailTables(ctx context.Context, tx *sql.Tx, tables []string) error {
 	return nil
 }
 
-func storeCredentialEmails(ctx context.Context, tx *sql.Tx) (int, error) {
-	type row struct {
-		member, email, form string
-		live, ok            bool
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT member_id::text, email, retired_at IS NULL FROM public.credentials ORDER BY member_id`)
+// storeCredentialEmails gives each credential its stored form, and returns
+// how many it rewrote and how many live ones keep an old email.
+func storeCredentialEmails(ctx context.Context, tx *sql.Tx) (rewritten, kept int, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT member_id::text, email, retired_at IS NULL, created_at FROM public.credentials ORDER BY member_id`)
 	if err != nil {
-		return 0, fmt.Errorf("read the credentials: %w", err)
+		return 0, 0, fmt.Errorf("read the credentials: %w", err)
 	}
-	var all []row
+	var all []credentialRow
 	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.member, &r.email, &r.live); err != nil {
+		var r credentialRow
+		if err := rows.Scan(&r.member, &r.email, &r.live, &r.created); err != nil {
 			_ = rows.Close()
-			return 0, fmt.Errorf("read the credentials: %w", err)
+			return 0, 0, fmt.Errorf("read the credentials: %w", err)
 		}
 		all = append(all, r)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, fmt.Errorf("read the credentials: %w", err)
+		return 0, 0, fmt.Errorf("read the credentials: %w", err)
 	}
 	log := observability.FromContext(ctx)
-	stopped := false
-	live := map[string][]string{}
+	// The live credential that gets each stored form, by index.
+	winner := map[string]int{}
 	for i := range all {
 		r := &all[i]
 		form, err := service.StoredEmail(r.email)
 		r.form, r.ok = form, err == nil
 		switch {
-		case r.ok && r.live:
-			live[form] = append(live[form], r.member)
-		case r.live:
-			stopped = true
-			log.LogAttrs(ctx, slog.LevelError, "a live credential stops the migration",
+		case !r.live:
+			// A retired credential with no stored form keeps its email.
+		case !r.ok:
+			r.keep = true
+			log.LogAttrs(ctx, slog.LevelWarn, "a live credential keeps an email that has no stored form",
 				slog.String(observability.KeyMemberID, r.member), slog.String(keyReason, reasonNoStoredForm))
+		default:
+			j, taken := winner[form]
+			if !taken || r.wins(all[j]) {
+				winner[form] = i
+			}
 		}
 	}
-	groups := make([][]string, 0, len(live))
-	for _, members := range live {
-		if len(members) > 1 {
-			groups = append(groups, members)
+	for i := range all {
+		r := &all[i]
+		if !r.live || !r.ok {
+			continue
+		}
+		if w := winner[r.form]; w != i {
+			r.keep = true
+			log.LogAttrs(ctx, slog.LevelWarn, "a live credential keeps an email whose stored form another has",
+				slog.String(observability.KeyMemberID, r.member), slog.String(keyReason, reasonSharedStoredForm),
+				slog.String(keyStoredFormKeptBy, all[w].member))
 		}
 	}
-	slices.SortFunc(groups, func(a, b []string) int { return strings.Compare(a[0], b[0]) })
-	for _, members := range groups {
-		stopped = true
-		for _, member := range members {
-			log.LogAttrs(ctx, slog.LevelError, "a live credential stops the migration",
-				slog.String(observability.KeyMemberID, member), slog.String(keyReason, reasonSharedStoredForm),
-				slog.String(keySameEmailAs, strings.Join(slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == member }), ",")))
-		}
-	}
-	if stopped {
-		return 0, errLiveCredentials
-	}
-	n := 0
 	for _, r := range all {
-		// A retired credential with no stored form keeps its email.
+		if r.keep {
+			kept++
+			continue
+		}
 		if !r.ok || r.form == r.email {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE public.credentials SET email = $1 WHERE member_id = $2`, r.form, r.member); err != nil {
-			return 0, fmt.Errorf("store a credential's email: %w", err)
+			return 0, 0, fmt.Errorf("store a credential's email: %w", err)
 		}
-		n++
+		rewritten++
 	}
-	return n, nil
+	return rewritten, kept, nil
+}
+
+// credentialRow is one credential as the migration reads it: form is the
+// stored form of email when ok, and keep marks a live one that keeps its
+// email.
+type credentialRow struct {
+	member, email, form string
+	live, ok, keep      bool
+	created             time.Time
+}
+
+// wins tells whether r, rather than other, gets the stored form both live
+// credentials share: the one whose email is that form already, otherwise the
+// oldest, then the smaller member id.
+func (r credentialRow) wins(other credentialRow) bool {
+	if (r.email == r.form) != (other.email == other.form) {
+		return r.email == r.form
+	}
+	if !r.created.Equal(other.created) {
+		return r.created.Before(other.created)
+	}
+	return r.member < other.member
 }
 
 func storeInviteEmails(ctx context.Context, tx *sql.Tx) (rewritten, withdrawn int, err error) {

@@ -160,79 +160,177 @@ func TestEmailsAreRewrittenInTheirStoredForm(t *testing.T) {
 	check()
 }
 
-// stopLines are the Error lines of a stopped migration, by member id: the
-// reason, and the other members of the same email.
-func stopLines(t *testing.T, rec *logtest.Recorder) map[string][2]string {
+// keptLines are the Warn lines of the live credentials that keep an old
+// email, by member id: the reason, and the member that has the stored form.
+func keptLines(t *testing.T, rec *logtest.Recorder) map[string][2]string {
 	t.Helper()
 	out := map[string][2]string{}
-	for _, l := range rec.Find("a live credential stops the migration") {
-		assert.Equal(t, "ERROR", l.Level)
-		out[l.Str("member_id")] = [2]string{l.Str("reason"), l.Str("same_email_as")}
+	for _, msg := range []string{"a live credential keeps an email that has no stored form", "a live credential keeps an email whose stored form another has"} {
+		for _, l := range rec.Find(msg) {
+			assert.Equal(t, "WARN", l.Level)
+			out[l.Str("member_id")] = [2]string{l.Str("reason"), l.Str("stored_form_kept_by")}
+		}
 	}
 	return out
 }
 
-// Live credentials stop the migration: two whose emails become one, and one
-// whose email has no stored form, all reported in the same run, each by its
-// member id on a line of its own. The error says where to look and is shown
-// whole in the log; neither holds an email; nothing changes. The SQL the
-// operator runs as the migration role then lets the migration pass.
-func TestLiveCredentialsStopTheMigrationAndAreAllNamed(t *testing.T) {
+const (
+	emailFifth = "0193a000-0000-7000-8000-0000000000b5"
+	emailSixth = "0193a000-0000-7000-8000-0000000000b6"
+	// An ASCII address main accepts, at a domain whose mail its person may
+	// well receive (a wildcard MX), that has no stored form.
+	attackerEmail = "me@xn--zz.attacker.example"
+)
+
+// withKeptCredentials seeds, at version 22, live credentials the migration
+// cannot all give a stored form: one with no stored form, two pairs that
+// share one. Kim's is newer but already in the stored form; of Ivy's two,
+// neither is, and the older is Ivy's own.
+func withKeptCredentials(t *testing.T) (string, *sql.DB) {
+	t.Helper()
 	url, db := beforeEmailStoredForm(t)
 	exec(t, db,
-		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
-			('`+emailOwner+`', '`+emailHousehold+`', 'zo`+"\u00e9"+`@example.com', '$argon2id$x'),
-			('`+emailMember+`', '`+emailHousehold+`', 'zoe`+"\u0301"+`@example.com', '$argon2id$x'),
-			('`+emailFormer+`', '`+emailHousehold+`', 'lo`+"\u034f"+`u@xn--bcher-kva.de', '$argon2id$x')`,
-		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at) VALUES
-			('`+inviteOther+`', '`+emailHousehold+`', sha256('o'::bytea), 'sam@xn--bcher-kva.de', 'Sam', now(), now(), now() + interval '1 day')`,
+		`INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
+			('`+emailGone+`', '`+emailHousehold+`', 'Gus', 'violet', 'en', false),
+			('`+emailFifth+`', '`+emailHousehold+`', 'Ivy', 'sky', 'en', false)`,
+		`INSERT INTO credentials (member_id, household_id, email, password_hash, created_at) VALUES
+			('`+emailOwner+`', '`+emailHousehold+`', 'ada@example.com', '$argon2id$x', now() - interval '9 days'),
+			('`+emailMember+`', '`+emailHousehold+`', 'zoe`+"\u0301"+`@example.com', '$argon2id$x', now() - interval '8 days'),
+			('`+emailFormer+`', '`+emailHousehold+`', 'zo`+"\u00e9"+`@example.com', '$argon2id$x', now() - interval '1 day'),
+			('`+emailGone+`', '`+emailHousehold+`', '`+attackerEmail+`', '$argon2id$x', now() - interval '7 days'),
+			('`+emailFifth+`', '`+emailHousehold+`', '`+"\uff49"+`vy@example.com', '$argon2id$x', now() - interval '6 days')`,
 	)
+	// A second household for Ivy's other spelling, newer.
+	exec(t, db,
+		`INSERT INTO households (id, time_zone) VALUES ('0193a000-0000-7000-8000-0000000000a2', 'UTC')`,
+		`INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
+			('`+emailSixth+`', '0193a000-0000-7000-8000-0000000000a2', 'Ivy', 'magenta', 'en', true)`,
+		`INSERT INTO credentials (member_id, household_id, email, password_hash, created_at) VALUES
+			('`+emailSixth+`', '0193a000-0000-7000-8000-0000000000a2', 'i`+"\uff56"+`y@example.com', '$argon2id$x', now() - interval '2 days')`,
+	)
+	return url, db
+}
 
+// No live credential stops the migration, not even one a person made to
+// stop it. One with no stored form keeps its email; of credentials that
+// share a stored form, the one already in it, or else the oldest, gets it,
+// and the others keep their email. Each is named at Warn by member id, never
+// by email, and the checks are in place.
+func TestLiveCredentialsNeverStopTheMigration(t *testing.T) {
+	url, db := withKeptCredentials(t)
+	ctx, rec := logtest.Context(t, t.Context())
+	require.NoError(t, migrate.Run(ctx, cfg(url), migrate.Up, io.Discard))
+	assert.InDelta(t, 3, rec.One("emails put in their stored form").Attrs["credentials_kept"], 0)
+	assert.Equal(t, map[string][2]string{
+		emailGone:   {"email_has_no_stored_form", ""},
+		emailMember: {"another_live_credential_has_its_stored_form", emailFormer},
+		emailSixth:  {"another_live_credential_has_its_stored_form", emailFifth},
+	}, keptLines(t, rec))
+	for _, part := range []string{"example", "attacker", "xn--", "zo\u00e9", "@"} {
+		assert.NotContains(t, rec.Text(), part, "no email in the log")
+	}
+
+	const credential = `SELECT email FROM credentials WHERE member_id = $1`
+	assert.Equal(t, attackerEmail, emailOf(t, db, credential, emailGone), "no stored form: kept")
+	assert.Equal(t, "zo\u00e9@example.com", emailOf(t, db, credential, emailFormer), "already in the stored form: it has it, though newer")
+	assert.Equal(t, "zoe\u0301@example.com", emailOf(t, db, credential, emailMember), "kept as it was")
+	assert.Equal(t, "ivy@example.com", emailOf(t, db, credential, emailFifth), "the older gets the stored form")
+	assert.Equal(t, "i\uff56y@example.com", emailOf(t, db, credential, emailSixth), "kept as it was")
+	var version int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&version))
+	assert.Equal(t, 23, version)
+	var notValid []string
+	rows, err := db.QueryContext(t.Context(), `SELECT conname FROM pg_constraint WHERE conname LIKE '%\_email\_%' AND contype = 'c' AND NOT convalidated ORDER BY conname`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var n string
+		require.NoError(t, rows.Scan(&n))
+		notValid = append(notValid, n)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"credentials_email_nfkc", "credentials_email_unicode_domain"}, notValid, "only the credentials' checks leave old rows unchecked")
+
+	// Up, down, up with the kept credentials in place.
+	rollBackEmailStoredForm(t, url)
+	run(t, url, migrate.Up)
+	assert.Equal(t, attackerEmail, emailOf(t, db, credential, emailGone))
+}
+
+// After the migration, a credential that kept an old email: the app removes
+// its member; the operator's SQL gives another one an address; an update that
+// keeps the old email is refused for that row alone; and a new row in an old
+// form is refused, as is a changed email in an old form.
+func TestAKeptCredentialAfterTheMigration(t *testing.T) {
+	url, db := withKeptCredentials(t)
+	run(t, url, migrate.Up)
+	const credential = `SELECT email FROM credentials WHERE member_id = $1`
+
+	// The owner removes Gus through the app's own function, as the app role.
+	app, err := migrate.OpenDB(testdb.AppURL(t, url), migrate.LockTimeout)
+	require.NoError(t, err)
+	defer func() { _ = app.Close() }()
+	tx, err := app.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(t.Context(), `SELECT set_config('app.household_id', $1, true)`, emailHousehold)
+	require.NoError(t, err)
+	var removed bool
+	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT public.remove_member($1, $2, $3, now())`, emailHousehold, emailGone, emailOwner).Scan(&removed))
+	require.NoError(t, tx.Commit())
+	assert.True(t, removed)
+	var retired bool
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT retired_at IS NOT NULL FROM credentials WHERE member_id = $1`, emailGone).Scan(&retired))
+	assert.True(t, retired)
+	assert.Equal(t, attackerEmail, emailOf(t, db, credential, emailGone), "retired with its email")
+
+	// The operator gives Kim an address, with the SQL of docs/deployment.md,
+	// as the migration role.
+	owner, err := migrate.OpenDB(url, migrate.LockTimeout)
+	require.NoError(t, err)
+	defer func() { _ = owner.Close() }()
+	_, err = owner.ExecContext(t.Context(), `
+		BEGIN;
+		ALTER TABLE public.credentials NO FORCE ROW LEVEL SECURITY;
+		UPDATE public.credentials SET email = 'kim@example.com' WHERE member_id = '`+emailMember+`' AND retired_at IS NULL;
+		ALTER TABLE public.credentials FORCE ROW LEVEL SECURITY;
+		COMMIT;`)
+	require.NoError(t, err)
+	assert.Equal(t, "kim@example.com", emailOf(t, db, credential, emailMember))
+
+	// An update of a kept row that keeps its old email is refused, for that
+	// row alone; another member's update passes.
+	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET password_hash = '$argon2id$y' WHERE member_id = $1`, emailSixth)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET password_hash = '$argon2id$y' WHERE member_id = $1`, emailFifth)
+	require.NoError(t, err)
+
+	// New rows and changed emails are checked.
+	exec(t, db, `INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
+		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', 'Ned', 'lime', 'en', false)`)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
+		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', '`+"\uff4e"+`ed@example.com', '$argon2id$x')`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+	_, err = db.ExecContext(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
+		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', 'me@xn--zz.other.example', '$argon2id$x')`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "credentials_email_unicode_domain")
+	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET email = 'iv`+"\uff59"+`@example.com' WHERE member_id = $1`, emailFifth)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+}
+
+// A database that is not UTF-8 is stopped before the migration changes
+// anything, with an error that says what to do.
+func TestADatabaseNotInUTF8StopsTheMigration(t *testing.T) {
+	url := testdb.NewEncoded(t, "SQL_ASCII")
+	testdb.AppURL(t, url)
 	ctx, rec := logtest.Context(t, t.Context())
 	err := migrate.Run(ctx, cfg(url), migrate.Up, io.Discard)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "00023_email_stored_form.go")
-	assert.Contains(t, observability.Err(err).Value.String(),
-		"live credentials whose email cannot be put in its stored form: each is logged above with its member id",
-		"the log shows the error's text, not a hidden value")
-	assert.Equal(t, map[string][2]string{
-		emailOwner:  {"shares_its_stored_form_with_another_live_credential", emailMember},
-		emailMember: {"shares_its_stored_form_with_another_live_credential", emailOwner},
-		emailFormer: {"email_has_no_stored_form", ""},
-	}, stopLines(t, rec), "every kind of stop in one run")
-	for _, part := range []string{"zo\u00e9", "zoe", "example", "@", "lo\u034f", "b\u00fccher", "xn--"} {
-		assert.NotContains(t, err.Error(), part, "no email in the error")
-	}
-	for _, part := range []string{"example.com", "b\u00fccher", "xn--"} {
-		assert.NotContains(t, rec.Text(), part, "no email in the log")
-	}
-
-	assert.Equal(t, "sam@xn--bcher-kva.de", emailOf(t, db, `SELECT email FROM invites WHERE id = $1`, inviteOther), "nothing changed")
-	var version, forced, checks int
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&version))
-	assert.Equal(t, 22, version)
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_class WHERE relforcerowsecurity AND oid = 'public.credentials'::regclass`).Scan(&forced))
-	assert.Equal(t, 1, forced)
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_constraint WHERE conname LIKE '%email_nfkc'`).Scan(&checks))
-	assert.Zero(t, checks)
-
-	// What the operator runs, as the migration role, once a person has
-	// chosen the new address of each member named.
-	owner, err := migrate.OpenDB(url, migrate.LockTimeout)
-	require.NoError(t, err)
-	defer func() { _ = owner.Close() }()
-	for member, email := range map[string]string{emailMember: "zoe@example.com", emailFormer: "lou@example.com"} {
-		_, err := owner.ExecContext(t.Context(), `
-			BEGIN;
-			ALTER TABLE public.credentials NO FORCE ROW LEVEL SECURITY;
-			UPDATE public.credentials SET email = '`+email+`' WHERE member_id = '`+member+`' AND retired_at IS NULL;
-			ALTER TABLE public.credentials FORCE ROW LEVEL SECURITY;
-			COMMIT;`)
-		require.NoError(t, err)
-	}
-	run(t, url, migrate.Up)
-	assert.Equal(t, "zoe@example.com", emailOf(t, db, `SELECT email FROM credentials WHERE member_id = $1`, emailMember))
-	assert.Equal(t, "sam@b\u00fccher.de", emailOf(t, db, `SELECT email FROM invites WHERE id = $1`, inviteOther))
+	assert.Contains(t, observability.Err(err).Value.String(), "the database is not in the UTF8 server encoding")
+	assert.Len(t, rec.Find("migration applied"), 22, "up to 00022, then nothing")
 }
 
 // The report of review round one: on a deployment that ran the version

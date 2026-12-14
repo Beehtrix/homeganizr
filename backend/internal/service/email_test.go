@@ -119,7 +119,9 @@ func TestStoredEmailKeepsTheRuleOfAnASCIIAddress(t *testing.T) {
 	}
 }
 
-// Dots, plus tags and letters that only look alike are not folded.
+// Dots, plus tags and letters that only look alike are not folded, and
+// neither are the letters only full or Turkic case folding joins: those are
+// different mailboxes.
 func TestStoredEmailKeepsDifferentAddressesApart(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"ada@example.com", "аda@example.com"}, // Cyrillic а
@@ -127,14 +129,20 @@ func TestStoredEmailKeepsDifferentAddressesApart(t *testing.T) {
 		{"ada.lovelace@example.com", "adalovelace@example.com"},
 		{"ada+home@example.com", "ada@example.com"},
 		{"ada@example.com", "ada@example.org"},
+		{"k\u0131m@example.com", "kim@example.com"}, // dotless i
+		{"K\u0131M@example.com", "KIM@example.com"},
+		{"stra\u00dfe@example.com", "strasse@example.com"}, // sharp s
+		{"STRA\u1e9eE@example.com", "STRASSE@example.com"},
+		{"ada@stra\u00dfe.de", "ada@strasse.de"},
 	} {
 		assert.NotEqual(t, stored(t, pair[0]), stored(t, pair[1]), "%q %q", pair[0], pair[1])
 	}
 }
 
 // Over every code point, in the local part and in the domain: the stored
-// form is a fixed point, is NFKC, and holds no refused character and no
-// punycode label.
+// form is a fixed point, is NFKC, can be mailed, and holds no refused
+// character and no punycode label; and every code point simple case
+// folding joins with it gives the same stored form, or is refused with it.
 func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
 	check := func(raw string) {
 		email, err := StoredEmail(raw)
@@ -163,9 +171,22 @@ func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
 			continue
 		}
 		c := string(r)
-		check("a" + c + "@example.com")
-		check(c + "@example.com")
-		check("a@ex" + c + "ample.com")
+		for _, at := range []func(string) string{
+			func(c string) string { return "a" + c + "@example.com" },
+			func(c string) string { return c + "@example.com" },
+			func(c string) string { return "a@ex" + c + "ample.com" },
+		} {
+			check(at(c))
+			// Every letter simple case folding joins with c (its orbit) is
+			// the same address as c, or all are refused.
+			want, wantErr := StoredEmail(at(c))
+			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+				got, err := StoredEmail(at(string(f)))
+				if (err == nil) != (wantErr == nil) || got != want {
+					t.Errorf("%U: %q gives %q (%v), %U gives %q (%v)", r, at(c), want, wantErr, f, got, err)
+				}
+			}
+		}
 		if t.Failed() {
 			return
 		}
@@ -202,6 +223,18 @@ func TestStoredFormsArePinned(t *testing.T) {
 		"a@My_Host.LAN":                  "a@my_host.lan",
 		"a@[127.0.0.1]":                  "a@[127.0.0.1]",
 		"ada@例え.jp":                      "ada@例え.jp",
+		"k\u03f2m@example.com":           "k\u03c3m@example.com",
+		"K\u03f9M@example.com":           "k\u03c3m@example.com",
+		"k\u03c2m@example.com":           "k\u03c3m@example.com",
+		"K\u03a3M@example.com":           "k\u03c3m@example.com",
+		"k\u0131m@example.com":           "k\u0131m@example.com",
+		"K\u0130M@example.com":           "kim@example.com",
+		"k\u0345m@example.com":           "k\u03b9m@example.com",
+		"\u1c80a@example.com":            "\u0432a@example.com",
+		"\u1c88a@example.com":            "\ua64ba@example.com",
+		"STRASSE@example.com":            "strasse@example.com",
+		"STRA\u1e9eE@example.com":        "stra\u00dfe@example.com",
+		"KIM@EXAMPLE.COM":                "kim@example.com",
 		"ada@xn--r8jz45g.jp":             "ada@例え.jp",
 	} {
 		got, err := StoredEmail(raw)

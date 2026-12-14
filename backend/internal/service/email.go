@@ -18,12 +18,13 @@ const maxFoldRounds = 8
 
 // StoredEmail is the one form an email is stored, compared, looked up and
 // counted in, from whatever spelling a request sends: it returns that form,
-// or ErrInvalidEmail. Two spellings of one mailbox give one form:
+// or ErrInvalidEmail. Two spellings of one mailbox give one form, and so do
+// the letters that simple case folding joins (caseFold):
 //
 //   - The whole text is trimmed, then folded until it no longer changes:
 //     Unicode compatibility normalisation (NFKC, which turns full-width
-//     letters, "＠", "．" and wide spaces into their ASCII forms), lower case,
-//     NFKC again, trimmed again.
+//     letters, "＠", "．" and wide spaces into their ASCII forms), simple
+//     case folding (caseFold), NFKC again, trimmed again.
 //   - The domain, after the last @, when it holds a character outside ASCII
 //     or a label that starts with "xn--", is then put through the IDNA
 //     lookup rules and kept in its Unicode spelling: "xn--bcher-kva.de" and
@@ -70,17 +71,65 @@ func StoredEmail(raw string) (string, error) {
 	return email, nil
 }
 
-// foldEmail is NFKC, lower case, NFKC and a trim, repeated until the text no
-// longer changes. ok is false for a text that does not settle.
+// foldEmail is NFKC, the case fold (caseFold), NFKC and a trim, repeated
+// until the text no longer changes. ok is false for a text that does not
+// settle.
 func foldEmail(email string) (string, bool) {
 	for range maxFoldRounds {
-		next := strings.TrimSpace(norm.NFKC.String(strings.ToLower(norm.NFKC.String(email))))
+		next := strings.TrimSpace(norm.NFKC.String(caseFold(norm.NFKC.String(email))))
 		if next == email {
 			return email, true
 		}
 		email = next
 	}
 	return "", false
+}
+
+// caseFold puts each letter in the one case of its simple case folding
+// (foldRune). Lower case alone keeps apart letters that simple case folding
+// joins: the final and the other sigma ("ς" and "σ", both
+// "Σ"), and so the lunate sigmas once NFKC. A person who types the upper
+// case of their address, or a keyboard that does, would then reach another
+// address, or none.
+func caseFold(s string) string { return strings.Map(foldRune, s) }
+
+// foldRune is the one letter that stands for r and every letter simple case
+// folding joins with r (its orbit under unicode.SimpleFold, the statuses C
+// and S of CaseFolding.txt): the lower case of the orbit's upper case letter
+// (the smallest, when there are several, as "K" and the Kelvin sign), so
+// "Σ", "σ" and "ς" are "σ", and "Ι", "ι" and the combining "ͅ" are "ι". For a
+// letter alone in its orbit it is the lower case, as strings.ToLower gives it.
+//
+// Full case folding (status F) and the Turkic one (status T) are left out on
+// purpose: they join different mailboxes. "ß" and "ss" stay two addresses,
+// and so do the dotless "ı" and "i": joining them would send the mail of
+// one, a password reset link too, to the other. "İ" keeps the lower case
+// strings.ToLower gives it, "i".
+func foldRune(r rune) rune {
+	if unicode.SimpleFold(r) == r {
+		return unicode.ToLower(r)
+	}
+	least, upper := r, rune(-1)
+	if unicode.IsUpper(r) {
+		upper = r
+	}
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		least = min(least, f)
+		if unicode.IsUpper(f) && (upper < 0 || f < upper) {
+			upper = f
+		}
+	}
+	pick := least
+	if upper >= 0 {
+		pick = upper
+	}
+	lower := unicode.ToLower(pick)
+	for f := unicode.SimpleFold(pick); f != pick; f = unicode.SimpleFold(f) {
+		if f == lower {
+			return lower
+		}
+	}
+	return pick
 }
 
 // unicodeDomain is the Unicode spelling of domain by the IDNA lookup rules
