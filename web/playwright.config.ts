@@ -44,6 +44,9 @@ const backendEnv = {
   HOMEGANIZR_SMTP_FROM: "homeganizr@example.test",
   HOMEGANIZR_SMTP_USERNAME: "",
   HOMEGANIZR_SMTP_PASSWORD: "",
+  // The specs share one server, so the invite mail limit for the whole deployment must not make an unrelated spec fail.
+  // The limits for one household stay at their defaults.
+  HOMEGANIZR_INVITES_DEPLOYMENT_MAIL_LIMIT: "100000",
 };
 
 // Browsers live in node_modules (PLAYWRIGHT_BROWSERS_PATH=0, set by the npm scripts), never in a global location.

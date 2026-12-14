@@ -2,6 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { createMember, expect, newBrowserContext, test, uniqueEmail, words } from "./support";
 import {
   addEmail,
+  addName,
   addMember,
   addPassword,
   invite,
@@ -71,12 +72,13 @@ for (const viewport of [phone, computer]) {
         const [before] = await waitingInvites(context.request);
         await refuseInvites(page, code);
 
-        // At the form: the note, no new row, the fields keep what was typed, the password is emptied.
+        // At the form: the note, no new row, the name and the email keep what was typed.
         const email = uniqueEmail("new");
         await addMember(page, "Newcomer", email);
         await expect(panelNote(page, text)).toBeVisible();
         expect(await noteText(page)).toBe(text);
         await expect(rowOf(page, "Newcomer")).toHaveCount(0);
+        await expect(addName(page)).toHaveValue("Newcomer");
         await expect(addEmail(page)).toHaveValue(email);
         expect((await waitingInvites(context.request)).map(({ id }) => id)).toEqual([before.id]);
 
@@ -162,12 +164,19 @@ for (const language of ["fr", "es"] as const) {
       await panel(page, language)
         .getByRole("button", { name: words(language, "members.addKey"), exact: true })
         .click();
-      await expect(panel(page, language).getByRole("status").filter({ hasText: text })).toBeVisible();
+      // Each note in its own place: the form's note stays when the one under the list appears.
+      const atForm = panel(page, language).locator("form").getByRole("status").filter({ hasText: text });
+      const underList = panel(page, language)
+        .locator('[role="status"]:not(form [role="status"])')
+        .filter({ hasText: text });
+      await expect(atForm).toBeVisible();
+      await expect(underList).toHaveCount(0);
       await panel(page, language)
         .getByRole("button", { name: new RegExp(words(language, "members.resendKey")) })
         .first()
         .click();
-      await expect(panel(page, language).getByRole("status").filter({ hasText: text })).toBeVisible();
+      await expect(underList).toBeVisible();
+      await expect(atForm).toBeVisible();
       await clearRefusals(page);
     }
   });
