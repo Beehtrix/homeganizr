@@ -262,20 +262,22 @@ flowchart LR
 - **Validation is on the stored form.** The fold can turn a full-width `＠` or `．` into the real one and can make the text longer, so the shape, the length limit and the address check run after it.
 - **Refused, never removed.** Control and format characters, default-ignorable code points (zero-width characters, the soft hyphen, variation selectors), the Hangul fillers and code points that Go's Unicode tables do not assign are refused before and after the fold. A refused email is answered with `invalid_email`. At sign-in that is a 422 for any text with no stored form, counted on the network address, since there is no address to count on.
 - **Not folded.** Dots, plus tags and look-alike letters of different alphabets stay different addresses, for the reason in the product specification. The plus tag is cut only for [[#Members and invites|the mailbox counters]].
-- **Go is the authority.** The database does not compute the form. `credentials`, `invites` and `pending_household_confirmations` carry checks that the email is NFKC-normalised and has no `xn--` domain label, next to the older lower-case check. They catch a path that forgot the function. They need the UTF-8 database that [[deployment]] asks for.
+- **Go is the authority.** The database does not compute the form. Live credentials, waiting invites and pending confirmations carry checks that the email is NFKC-normalised and has no `xn--` domain label, next to the older lower-case check. That is the scope of the unique indexes: a retired credential or a withdrawn invite is compared with nothing, so it passes. The checks catch a path that forgot the function. They need the UTF-8 database that [[deployment]] asks for.
 - **Nothing depends on membership.** The function reads only its input and runs before any database work. The statements that follow are the same for an address with an account and one without.
 
-**Rows that existed before.** A Go migration rewrites the three tables with the same function, retired credentials and withdrawn invites included, and a second migration adds the checks. Going down drops the checks only.
+**Rows that existed before.** One Go migration locks the three tables, rewrites them with the same function and adds the checks, in a single transaction, so no row in an old form can be written between the rewrite and the checks. Going down drops the checks only. The migration calls the function as it is today on purpose; a test pins the stored form of a fixed list of addresses, and a change to any of them needs a new migration for the stored rows.
 
 | What the migration finds | What it does |
 |---|---|
 | Two live credentials that get the same stored form | Stops, changes nothing, and names the member ids. Only a person can say which account is right. |
 | A live credential whose email the new rules refuse | Stops, changes nothing, and names the member id. That member could no longer sign in. |
 | Two waiting invites of one household that get the same form | Keeps the most recently sent and withdraws the others. |
-| A waiting invite whose email the new rules refuse | Withdraws it. |
-| Pending confirmations that collide or are refused | Deletes them, keeping the newest of a collision. The person asks again. |
+| A waiting invite whose email the new rules refuse | Withdraws it. It keeps its email. |
+| A retired credential or a withdrawn invite | Rewrites it when it has a stored form, and leaves it alone when it has none. |
+| A pending confirmation whose email the new rules refuse | Deletes it. The person asks again. |
+| Pending confirmations that get the same form | Keeps them all, as that table always allowed several requests for one address. |
 
-The error names ids and never an email. The hashed counter keys in `sign_in_throttles` and `rate_limits` cannot be rewritten: for a spelling whose form changed, the counters start again once at the upgrade, and the old rows age out.
+Only a live credential can stop the migration. A live credential exists only after its mailbox answered a confirmation or an invite, so nobody can create such a stop with an address whose mail they do not receive. An invite, which needs no mailbox, can never stop it. The log names every stopping member in one run, by id and never by email. What the operator does then is in [[deployment#When the email migration stops]]. The hashed counter keys in `sign_in_throttles` and `rate_limits` cannot be rewritten: for a spelling whose form changed, the counters start again once at the upgrade, and the old rows age out.
 
 ### Sign-in and creation limits
 
