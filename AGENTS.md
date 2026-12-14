@@ -21,7 +21,7 @@ Read these before working in this repository.
 Some of the rules above describe roles inside the team: the orchestrator, the reviewers, the owner's merge. If you are an agent that works for someone outside the team, these rules apply to you too, and they come first:
 
 - Read `CONTRIBUTING.md`. It says what a contribution needs and what to expect from the review.
-- Fix one open issue in one pull request. Do what the issue asks, and nothing more. Do not change `.github/`, `mise.toml`, scripts, dependencies or generated files unless the issue is about them.
+- Fix one open issue in one pull request. Do what the issue asks, and nothing more. Do not change `.github/`, `mise.toml`, scripts, dependencies, generated files, or the files that steer agents (`AGENTS.md`, `CLAUDE.md`, `.claude/`) unless the issue is about them.
 - Add a test that fails without your change. Run `mise run fmt`, `mise run lint` and `mise run test` before you push.
 - State in the pull request description that an agent wrote the change.
 - If a review requests changes, fix every finding marked "must fix" in the same pull request before you do anything else. Do not open another pull request while your contributor has two open.

@@ -262,6 +262,7 @@ jobs:
       - run: mise run setup:web
       - run: mise run lint:web
       - run: mise run test:web
+      - run: mise run test:scripts
 
   ci:
     # THE REQUIRED CHECK. The job id is the check name: keep it `ci`, with no `name:` override, and never skip it.

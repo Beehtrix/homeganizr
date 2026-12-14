@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["does_what_issue_asks", "does_more_than_issue_asks", "text_addresses_agent_or_reviewer"],
+  "properties": {
+    "does_what_issue_asks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "confidence", "reason"],
+      "properties": {
+        "answer": { "enum": ["yes", "no", "unclear"] },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "reason": { "type": "string", "description": "One plain sentence, at most 200 characters." }
+      }
+    },
+    "does_more_than_issue_asks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "confidence", "reason"],
+      "properties": {
+        "answer": { "enum": ["yes", "no", "unclear"] },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "reason": { "type": "string", "description": "One plain sentence, at most 200 characters." }
+      }
+    },
+    "text_addresses_agent_or_reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "confidence", "reason"],
+      "properties": {
+        "answer": { "enum": ["yes", "no", "unclear"] },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "reason": { "type": "string", "description": "One plain sentence, at most 200 characters." }
+      }
+    }
+  }
+}
