@@ -247,7 +247,7 @@ Passwords use Argon2id, with its parameters stored alongside the hash. The share
 - **On the device row.** On a remembered device, and when [[#The password, asked again|the password is asked again]], the try counted on the device row is given back in the same case.
 - **A household confirmation.** A confirmation whose password check ends with such an error is given back on the link's own count of tries, and stays counted on the address and the network.
 - **A give-back takes back only its own try.** It lowers a count by one only while the row still holds the count the try was added to. A count that started again since (the window ended, a right password cleared it, or the row was swept or evicted and made again) holds only other tries and is left as it is. A count never goes below zero, and a pause that other tries earned stays. So tries that race for one email cannot bring a count below what the others counted, and the count of compared guesses stays exact.
-- **Bounded, whoever is still there.** Every give-back runs for at most 5 seconds whether or not the client is still connected. If it fails, a Warn is logged ("sign-in try not given back", "password try not given back" or "confirmation try not given back") and the try stays counted.
+- **Bounded, whoever is still there.** Every give-back runs for at most 5 seconds whether or not the client is still connected. If it fails, the try stays counted. After an error from the password check, a Warn is logged ("sign-in try not given back", "password try not given back" or "confirmation try not given back") and the answer is the one of the check. After a refusal by the queue, the failure is the answer instead, as for any failed request.
 
 ### The stored form of an email
 
