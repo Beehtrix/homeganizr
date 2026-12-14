@@ -12,7 +12,7 @@ name: outside-pr-rules
 #    the base branch (github.sha) with persist-credentials false.
 #  * Three jobs, each with the least permission:
 #      gather                       reads the pull request, runs the deterministic checks. No secret.
-#      model                        asks Claude Haiku, with no tools and no GitHub token. The only job with the Claude token.
+#      model                        asks Claude Haiku, with no tool but the answer tool, and no GitHub token. The only job with the Claude token.
 #      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it.
 #                                   Has the write token, no Claude token. THIS JOB NAME IS THE CHECK THAT A CONTRIBUTOR READS.
 #  * Only the `structured_output` part of the model output leaves the model job (extract.mjs, a step with no Claude token). The
@@ -162,7 +162,9 @@ jobs:
           home="$(mktemp -d)"
           cd "$work" # empty: no CLAUDE.md, .claude/ or .mcp.json can be found
           # env -i: the command sees only what is listed here, so no other variable of the runner reaches it.
-          # --tools "" and --disallowedTools "*": no tool at all. --strict-mcp-config with no --mcp-config: no MCP server.
+          # --tools "": removes every built-in tool. One tool remains, StructuredOutput. It only records the answer for --json-schema
+          # and can do nothing else. Do NOT add --disallowedTools "*": it denies StructuredOutput, and then the command returns no answer.
+          # --strict-mcp-config with no --mcp-config: no MCP server.
           # --restricted: ignores user, project and local settings. The prompt arrives on stdin, never on the command line.
           # The whole output goes to a file that is never uploaded and never printed. The error output goes to a file too, never printed.
           status=0
@@ -172,7 +174,6 @@ jobs:
             timeout 180 "$RUNNER_TEMP/claude-bin/claude" -p \
               --model claude-haiku-5-5 \
               --tools "" \
-              --disallowedTools "*" \
               --strict-mcp-config \
               --restricted \
               --disable-slash-commands \
@@ -264,6 +265,7 @@ jobs:
         env:
           RESULT: ${{ steps.render.outputs.result }}
           POST: ${{ steps.render.outputs.post }}
+          OUTCOME: ${{ steps.render.outputs.outcome }}
           RENDER_OUTCOME: ${{ steps.render.outcome }}
           POST_OUTCOME: ${{ steps.post.outcome }}
         run: node .github/scripts/outside-pr-rules/finish.mjs

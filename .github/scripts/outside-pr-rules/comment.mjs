@@ -194,7 +194,7 @@ const HOURLY_TEXT = "Too many checks ran this hour. Please wait one hour before 
 export const zeroSha = "0".repeat(40);
 
 // state: "ok" with a verdict, "failed", or "not_asked".
-// Returns { body, result: "green" | "red" }.
+// Returns { body, result: "green" | "red", broken, unchecked } (the two counts of items).
 // Green has one path: no script check failed, nothing is left unchecked, and the model answer is valid and not confidently
 // against the change. A doubtful model answer is an open item for a person. Green never says that every rule is met.
 // A line labelled "Passed" says what the script did, in its own terms: the action and the scope, and nothing more. It never
@@ -217,7 +217,7 @@ export function renderComment(facts, model, repo) {
       footer(repo),
       "",
     ];
-    return finish(lines, false);
+    return finish(lines, false, 0, 1);
   }
 
   // A pull request that waits gets a short comment: the waiting item, and the link to CONTRIBUTING.md. No preview of the rest.
@@ -236,7 +236,7 @@ export function renderComment(facts, model, repo) {
       footer(repo),
       "",
     ];
-    return finish(lines, false);
+    return finish(lines, false, 0, 1);
   }
 
   const items = []; // { kind: "pass" | "broken" | "open" | "model", text, list?: string[] }
@@ -355,18 +355,19 @@ export function renderComment(facts, model, repo) {
   }
   for (const u of unchecked) lines.push(`- **Not checked:** ${u}`);
   lines.push("", footer(repo), "");
-  return finish(lines, green);
+  return finish(lines, green, broken, unchecked.length);
 }
 
 const marker = (sha) => `${MARKER_PREFIX}${isSha(sha) ? sha : zeroSha} -->`;
 
 // The comment for every state where there are no usable facts: the check could not run to the end.
+export const COULD_NOT_REASONS = {
+  gather: "The pull request could not be read.",
+  facts: "The facts about the pull request were missing or not valid.",
+  unknown: "An unexpected state was reached.",
+};
 export function renderCouldNotCheck(repo, headSha, reasonCode) {
-  const reasons = {
-    gather: "The pull request could not be read.",
-    facts: "The facts about the pull request were missing or not valid.",
-    unknown: "An unexpected state was reached.",
-  };
+  const reasons = COULD_NOT_REASONS;
   const lines = [
     `${MARKER_PREFIX}${isSha(headSha) ? headSha : zeroSha} -->`,
     "",
@@ -389,7 +390,8 @@ function footer(repo) {
   return `${link} says what we ask of a contribution. A person on the team reviews this pull request afterwards.`;
 }
 
-function finish(lines, green) {
+// broken: the number of "Please change" items. unchecked: the number of parts that were not checked. Render.mjs reads both.
+function finish(lines, green, broken = 0, unchecked = 0) {
   const body = lines.join("\n").slice(0, COMMENT_MAX_CHARS);
-  return { body, result: green ? "green" : "red" };
+  return { body, result: green ? "green" : "red", broken, unchecked };
 }
