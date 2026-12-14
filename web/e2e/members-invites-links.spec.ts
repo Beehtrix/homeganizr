@@ -169,7 +169,9 @@ test.describe("invite links and what the owner may do with them", () => {
     await addMember(page, "Newcomer", taken.email);
     await expect(rowOf(page, "Newcomer")).toContainText("Invited");
     await expect(rowOf(page, "Newcomer")).toContainText(taken.email);
-    await expect(rowOf(page, "Newcomer")).not.toContainText(/account/i);
+    // The row shows the address, which is random and may spell anything: what the owner is told is the row without it.
+    const newcomerRow = await rowOf(page, "Newcomer").innerText();
+    expect(newcomerRow.replace(taken.email, "")).not.toMatch(/account/i);
     const mail = await waitForInviteMail(taken.email, before);
     expect(mail.link).toBeNull();
     expect(mail.text).toContain(owner.email);
@@ -287,8 +289,11 @@ test.describe("invite links and what the owner may do with them", () => {
       data: { email, password: "first password here" },
     });
     expect(oldPassword.status()).toBe(401);
-    await expect(rowOf(page, "Kit")).not.toContainText("Invited");
+    // The members and the waiting invites are read again one after the other. First the member row comes, then the
+    // waiting invite goes: wait for both before looking at what the row says.
     await expect(removeKey(page, "Kit")).toBeVisible();
+    await expect(rowOf(page, "Kit")).toHaveCount(1);
+    await expect(rowOf(page, "Kit")).not.toContainText("Invited");
     await first.close();
     await second.close();
   });
@@ -350,6 +355,10 @@ test.describe("invite links and what the owner may do with them", () => {
     await expectUnusable(await visitor.newPage(), first.link!);
     await join(await visitor.newPage(), second.link!);
     await visitor.close();
+    // The members and the waiting invites are read again one after the other. First the member row comes, then the
+    // waiting invite goes: wait for both before looking at what the row says.
+    await expect(removeKey(page, "Lou")).toBeVisible();
+    await expect(rowOf(page, "Lou")).toHaveCount(1);
     await expect(rowOf(page, "Lou")).not.toContainText("Invited");
   });
 });

@@ -90,9 +90,12 @@ for (const viewport of [phone, computer]) {
       expect(benMe.body!.household.id).toBe((await whoAmI(page)).body!.household.id);
 
       // The owner's list updated on its own: Ben is a member now, no longer waiting; the person choice has him too.
+      // The members and the waiting invites are read again one after the other. First the member row comes, then the
+      // waiting invite goes: wait for both before looking at what the row says.
+      await expect(removeKey(page, "Ben")).toBeVisible();
+      await expect(waiting).toHaveCount(1);
       await expect(waiting).not.toContainText("Invited");
       await expect(waiting).not.toContainText(benEmail);
-      await expect(removeKey(page, "Ben")).toBeVisible();
       await expect(editorPage.getByRole("radio", { name: "Ben", exact: true })).toBeAttached();
       expect(await waitingInvites(context.request)).toEqual([]);
 
