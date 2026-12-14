@@ -3137,8 +3137,16 @@ components:
             the language.
     Me:
       type: object
-      required: [member, household]
+      required: [member, household, version]
       properties:
+        version:
+          type: integer
+          minimum: 1
+          description: >-
+            Goes up each time something that Me shows changes. Two copies of
+            Me for one member with the same version are the same. A client that
+            holds a copy keeps the one with the higher version and drops an
+            older one, whichever way it arrived (an answer or a live message).
         member:
           $ref: "#/components/schemas/Member"
         household:

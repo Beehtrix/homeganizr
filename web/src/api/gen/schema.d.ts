@@ -1137,6 +1137,8 @@ export interface components {
             time_format?: components["schemas"]["TimeFormat"];
         };
         Me: {
+            /** @description Goes up each time something that Me shows changes. Two copies of Me for one member with the same version are the same. A client that holds a copy keeps the one with the higher version and drops an older one, whichever way it arrived (an answer or a live message). */
+            version: number;
             member: components["schemas"]["Member"];
             household: components["schemas"]["Household"];
         };
