@@ -1,12 +1,12 @@
 [tools]
 go = "1.27.5"
-node = "26.14.0"
+node = "26.15.0"
 "go:github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen" = "2.9.0"
-"go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
 "aqua:pressly/goose" = "3.30.2"
 "aqua:gitleaks/gitleaks" = "8.30.1"
-"aqua:golangci/golangci-lint" = "2.15.0"
+"aqua:golangci/golangci-lint" = "2.16.0"
 "aqua:gotestyourself/gotestsum" = "1.13.0"
 
 [env]
