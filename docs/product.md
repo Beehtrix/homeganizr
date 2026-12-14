@@ -686,6 +686,7 @@ The same email address can reach the app as different text: an accent typed as o
   - *Dots* (`kim.lee@…` and `kimlee@…`). Some providers ignore them, most do not.
   - *Plus tags* (`kim+home@…`). They share the [[#Members and invites|limits on mail]] of one mailbox and nothing else.
   - *Look-alike letters* from different alphabets, such as a Cyrillic "а" for a Latin "a". They are different letters, and different mailboxes.
+  - *Letters that only capitals make alike*, such as the two Greek small sigmas `σ` and `ς`, the Turkish dotless `ı` and `i`, or `ß` and `ss`. Capitals and small letters are otherwise one address.
 - **Invisible characters are refused.** An address that carries a character nobody can see (a zero-width space, a soft hyphen and the like) is answered as an address that is not valid, on every screen that takes one. The app does not remove such characters and carry on: an address is never changed into a different one without the person seeing it.
 - **Nothing new is revealed.** The form is worked out from the typed text alone, before the app looks anything up, so no answer and no delay depends on whether the address belongs to a member.
 

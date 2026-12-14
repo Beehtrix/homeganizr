@@ -91,7 +91,7 @@ The migration that puts every stored email into one form ([[tenancy#The stored f
 
 Two kinds of member keep their old address and can no longer sign in: a member whose address becomes the same as another member's, and a member whose address the app no longer accepts. For each, the migration log has one warning with the member's id, the reason and, for the first kind, the id of the member who kept the address. It never shows an address. Read the log after the upgrade.
 
-To let such a member back in, agree on an address with them and set it as the migration user. The address must already be in its stored form: lower-case, with no full-width letters, no `xn--` domain and no invisible characters, and not in use by another member. The database refuses anything else.
+To let such a member back in, agree on an address with them and set it as the migration user. Write the address the way the app stores it: small letters only, typed plainly, with no full-width letters, no `xn--` domain and no invisible characters, and not in use by another member. An ordinary address such as `kim@example.org` is always in that form. The database refuses some other spellings but not all of them, and a member whose address is not in that form still cannot sign in.
 
 ```sql
 BEGIN;
@@ -101,7 +101,7 @@ ALTER TABLE public.credentials FORCE ROW LEVEL SECURITY;
 COMMIT;
 ```
 
-The member then signs in with that address and their password, or asks for a new password. A household's owner can also remove such a member in the app and invite them again.
+The member then signs in with that address and their password, or asks for a new password. A household's owner can also remove such a member in the app and invite them again. When the member is the owner, the statement above is the only way back. A link to choose a new password that such a member received before the upgrade no longer works.
 
 Stop the old version of the app before the upgrade: once the migration has run, an old version that tries to store an address in an old form is refused by the database.
 
