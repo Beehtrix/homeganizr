@@ -36,9 +36,18 @@ type liveStack struct {
 
 func newLiveStack(t *testing.T, cfg config.Config) liveStack {
 	t.Helper()
-	s := newAppStack(t, cfg)
+	return serveLive(t, newAppStack(t, cfg), cfg.HTTP)
+}
+
+// serveLive serves the app stack s over a real HTTP server with the HTTP
+// settings given. The stack it returns has the public handler of those
+// settings too, so its calls run under the request timeout they carry; s
+// keeps its own.
+func serveLive(t *testing.T, s appStack, cfg config.HTTPConfig) liveStack {
+	t.Helper()
+	s.public = s.publicWith(cfg)
 	srv := httptest.NewUnstartedServer(s.public)
-	srv.Config = newServer(observability.WithLogger(t.Context(), logtest.Discard()), s.public, cfg.HTTP)
+	srv.Config = newServer(observability.WithLogger(t.Context(), logtest.Discard()), s.public, cfg)
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return liveStack{appStack: s, host: strings.TrimPrefix(srv.URL, "http://")}
@@ -787,13 +796,21 @@ func TestLiveShutdownDoesNotWaitForAnAnswerToItsClose(t *testing.T) {
 // minute) to be answered: the pings are not what is timed here. Only the
 // HTTP deadlines run on real time, and the connection is pinged until they
 // are well past.
+//
+// The short deadlines apply to the live connection alone. The household is
+// created, and the change that the connection must announce is made, on the
+// stack's normal settings: a signup hashes a password and writes to the
+// database, and is not what the short deadlines are about.
 func TestLiveOutlivesTheRequestTimeouts(t *testing.T) {
 	cfg := liveConfig()
-	cfg.HTTP.RequestTimeout = 100 * time.Millisecond
-	cfg.HTTP.ReadTimeout = 150 * time.Millisecond
-	cfg.HTTP.WriteTimeout = 150 * time.Millisecond
-	s := newLiveStack(t, cfg)
-	ada := s.createHousehold(t, "ada@example.com", "en")
+	normal := newAppStack(t, cfg)
+	ada := normal.createHousehold(t, "ada@example.com", "en")
+
+	short := cfg.HTTP
+	short.RequestTimeout = 100 * time.Millisecond
+	short.ReadTimeout = 150 * time.Millisecond
+	short.WriteTimeout = 150 * time.Millisecond
+	s := serveLive(t, normal, short)
 	l := s.open(t, ada)
 
 	s.livePings.Wait(t, 1)
@@ -803,7 +820,7 @@ func TestLiveOutlivesTheRequestTimeouts(t *testing.T) {
 		s.livePings.Tick(t)
 	}
 	s.livePings.Tick(t) // the last ping is answered
-	require.Equal(t, http.StatusOK, s.call(t, http.MethodPatch, "/api/v1/me", `{"language":"fr"}`, "Cookie", cookieHeader(ada)).Code)
+	require.Equal(t, http.StatusOK, normal.call(t, http.MethodPatch, "/api/v1/me", `{"language":"fr"}`, "Cookie", cookieHeader(ada)).Code)
 	assert.Equal(t, "me.updated", l.next(t).typ)
 	assert.Empty(t, s.logs.Find("request deadline exceeded"))
 	assert.Empty(t, s.logs.Find("live connection closed"))

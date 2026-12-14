@@ -101,6 +101,11 @@ type appStack struct {
 	passwords *service.Passwords
 	// stopHub stops the live hub, as a shutdown does, and waits for it.
 	stopHub func()
+	// publicWith builds the public handler of this same app with the HTTP
+	// settings given (the request timeout is part of it), so that a test
+	// can set up under normal settings and put the part it tests under
+	// others.
+	publicWith func(config.HTTPConfig) http.Handler
 	// liveChecks runs the live connections' session checks: they run
 	// when a test ticks them, not on real time.
 	liveChecks *eventstest.Ticks
@@ -214,9 +219,12 @@ func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, 
 		cookieName:    cookieName,
 		passwords:     a.passwords,
 		stopHub:       stopHub,
-		liveChecks:    checks,
-		livePings:     pings,
-		mailbox:       mailbox,
+		publicWith: func(h config.HTTPConfig) http.Handler {
+			return newPublicHandler(apiHandler, srv, m, h, logger, a.clients)
+		},
+		liveChecks: checks,
+		livePings:  pings,
+		mailbox:    mailbox,
 		otherInstance: func(t *testing.T) service.RollForwarder {
 			t.Helper()
 			other, err := wireApp(ctx, wiring{
