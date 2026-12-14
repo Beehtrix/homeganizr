@@ -1,3 +1,5 @@
+import { isLogin, isOutsidePermission } from "./rules.mjs";
+
 // A small GitHub REST client (no dependency). The token comes from the environment of the step that needs it.
 const API = process.env.GITHUB_API_URL || "https://api.github.com";
 
@@ -45,4 +47,27 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
       return out;
     },
   };
+}
+
+// True only when the answer for the login on the repository has both `permission` (the legacy field, where GitHub shows a triage
+// role as `read`) and `role_name` exactly `read` or `none`. An error, a missing answer or field, a triage or custom role, a login
+// of an unexpected shape or any other value is false: "not known to be outside". Never throws.
+export async function readsAsOutsider(api, repo, login) {
+  if (!isLogin(login)) return false;
+  try {
+    const answer = await api.get(`/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
+    return isOutsidePermission(answer?.permission) && isOutsidePermission(answer?.role_name);
+  } catch {
+    return false;
+  }
+}
+
+export const MAX_OPEN_PULLS_READ = 1000;
+
+// The open pull requests of one author (the login is compared without case). Fails when there are too many open pull requests to
+// read them all: a partial list must never decide which pull requests are the oldest.
+export async function openPullsOfAuthor(api, repo, author) {
+  const allOpen = await api.paginate(`/repos/${repo}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
+  if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
+  return allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
 }

@@ -1,5 +1,5 @@
 // Job 3 of outside-pr-rules, last step (it runs always). The check is red unless one clean path is proven.
-// Environment: RESULT (render's output), POST (render's output), RENDER_OUTCOME, POST_OUTCOME (outcomes of the two steps),
+// Environment: RESULT (render's output), POST (render's output), RENDER_OUTCOME, POST_OUTCOME, CLOSE_OUTCOME (outcomes of the three steps),
 // OUTCOME (render's output; used for the printed sentence, and by the dry-run rule below).
 // EVENT_NAME, INPUT_DRY_RUN, INPUT_ASK_MODEL: read from the GitHub context of the run by the workflow, never from a step output.
 // UNCHECKED_ERROR (render's output, written for a manual dry run only; used by the dry-run rule below).
@@ -8,6 +8,8 @@ import { pathToFileURL } from "node:url";
 // Starts from red. Green needs: render succeeded and said green, and the post step did what render asked.
 export function isGreen(env) {
   if (env.RENDER_OUTCOME !== "success" || env.RESULT !== "green") return false;
+  // A run that closed a pull request is never green, whatever else is true.
+  if ((env.CLOSE_OUTCOME ?? "skipped") !== "skipped") return false;
   if (env.POST === "true") return env.POST_OUTCOME === "success";
   if (env.POST === "false") return env.POST_OUTCOME === "skipped";
   return false;
@@ -24,11 +26,13 @@ export function isManualDryRun(env) {
 
 // The outcomes of render for which the check ran to the end. check_failed is not in the list: the check did not run to the end.
 // For not_checked and pull_request, UNCHECKED_ERROR must also be exactly "false": every unchecked part is by design.
-export const DRY_RUN_OUTCOMES = ["pull_request", "not_checked", "nothing_to_change"];
+export const DRY_RUN_OUTCOMES = ["pull_request", "not_checked", "nothing_to_change", "over_limit"];
 
-// Only reached when isManualDryRun holds. Starts from red. A dry run never posts: the post step must have been skipped.
+// Only reached when isManualDryRun holds. Starts from red. A dry run never posts and never closes: the post step and the close step
+// must have been skipped. (CLOSE_OUTCOME is set by the workflow; a missing value is the same as "skipped" for the old tests of this table.)
 export function isDryRunGreen(env) {
   if (env.RENDER_OUTCOME !== "success" || env.POST_OUTCOME !== "skipped" || env.POST !== "false") return false;
+  if ((env.CLOSE_OUTCOME ?? "skipped") !== "skipped") return false;
   return DRY_RUN_OUTCOMES.includes(env.OUTCOME) && env.UNCHECKED_ERROR === "false";
 }
 
@@ -40,6 +44,7 @@ export const DRY_RUN_VERDICTS = {
   pull_request: "a rule is broken",
   not_checked: "a part was not checked, by design",
   nothing_to_change: "nothing to change",
+  over_limit: "the author has more open pull requests than the limit, and a live run would close this pull request",
 };
 
 // One fixed sentence for each outcome that render.mjs names. The value is used for this sentence only: it has no effect on isGreen
@@ -48,6 +53,7 @@ export const RED_SENTENCES = {
   pull_request: "outside-pr-rules: red because of the pull request. The check ran to the end. A rule is broken. The workflow did not fail.",
   not_checked: "outside-pr-rules: red because a part was not checked. No checked rule is broken. The check never reports that the rules are met when a part is not checked.",
   nothing_to_change: "outside-pr-rules: red. The check found nothing to change, but a step did not end as expected.",
+  over_limit: "outside-pr-rules: red because the author has more open pull requests than the limit. The reason is only the limit. This is not a verdict on the change. The job is red on purpose, also when the pull request is closed.",
   check_failed: "outside-pr-rules: red because the check could not run to the end. This is a failure of the check, not a verdict on the pull request.",
 };
 export const GENERIC_RED_SENTENCE = "outside-pr-rules: red (a rule is broken, a part was not checked, or the check could not run to the end)";
