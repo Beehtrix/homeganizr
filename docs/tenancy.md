@@ -257,7 +257,7 @@ flowchart LR
     Check -- passes --> Stored[Stored form]
 ```
 
-- **The fold.** The text is trimmed, then folded with Unicode compatibility normalisation (NFKC) and lower-cased, repeated until it no longer changes, so the function gives the same result when applied to its own output. NFKC joins composed and decomposed accents and full-width letters. NFC alone would leave full-width spellings as separate addresses.
+- **The fold.** The text is trimmed, then folded with Unicode compatibility normalisation (NFKC) and brought to one case, repeated until it no longer changes, so the function gives the same result when applied to its own output. One case means Unicode simple case folding, written in lower case: letters that differ only by case get one form. For ASCII that is plain lower-casing. Outside ASCII it also joins the few letters that have two lower-case shapes, so the Greek final sigma `ς` is stored as `σ`, the form that capitals give. It joins nothing else: the dotless `ı` and `i`, and `ß` and `ss`, are different letters and stay different addresses, because folding them would send one person's mail to another person's mailbox. NFKC joins composed and decomposed accents and full-width letters. NFC alone would leave full-width spellings as separate addresses.
 - **The domain.** A domain that is plain ASCII after the fold, with no `xn--` label, keeps the rules it always had. Any other domain goes through the IDNA lookup rules and is stored in its Unicode spelling, so `bücher.de` and `xn--bcher-kva.de` are one domain. A domain those rules refuse, such as an `xn--` label that does not decode, is not an email. Mail is sent to the ASCII spelling of the domain, so a relay does not need SMTPUTF8 for it.
 - **Validation is on the stored form.** The fold can turn a full-width `＠` or `．` into the real one and can make the text longer, so the shape, the length limit and the address check run after it.
 - **Refused, never removed.** Control and format characters, default-ignorable code points (zero-width characters, the soft hyphen, variation selectors), the Hangul fillers and code points that Go's Unicode tables do not assign are refused before and after the fold. A refused email is answered with `invalid_email`. At sign-in that is a 422 for any text with no stored form, counted on the network address, since there is no address to count on.
@@ -267,17 +267,21 @@ flowchart LR
 
 **Rows that existed before.** One Go migration locks the three tables, rewrites them with the same function and adds the checks, in a single transaction, so no row in an old form can be written between the rewrite and the checks. Going down drops the checks only. The migration calls the function as it is today on purpose; a test pins the stored form of a fixed list of addresses, and a change to any of them needs a new migration for the stored rows.
 
+**No row stops the migration** (decided after the security review). Every kind of row can be created by a person: an invite needs no mailbox, and a live credential needs only a mailbox on a mail server the person runs. A migration that stopped for a row would let one person block the upgrade of every household. It stops only when the database is not UTF-8, which is the operator's to fix ([[deployment#Database users]]).
+
 | What the migration finds | What it does |
 |---|---|
-| Two live credentials that get the same stored form | Stops, changes nothing, and names the member ids. Only a person can say which account is right. |
-| A live credential whose email the new rules refuse | Stops, changes nothing, and names the member id. That member could no longer sign in. |
+| Live credentials that get the same stored form | One gets the form: the one already written that way, otherwise the oldest. Each other keeps its row and its old email, and is logged. |
+| A live credential whose email the new rules refuse | Keeps its row and its email, and is logged. |
 | Two waiting invites of one household that get the same form | Keeps the most recently sent and withdraws the others. |
 | A waiting invite whose email the new rules refuse | Withdraws it. It keeps its email. |
 | A retired credential or a withdrawn invite | Rewrites it when it has a stored form, and leaves it alone when it has none. |
 | A pending confirmation whose email the new rules refuse | Deletes it. The person asks again. |
 | Pending confirmations that get the same form | Keeps them all, as that table always allowed several requests for one address. |
 
-Only a live credential can stop the migration. A live credential exists only after its mailbox answered a confirmation or an invite, so nobody can create such a stop with an address whose mail they do not receive. An invite, which needs no mailbox, can never stop it. The log names every stopping member in one run, by id and never by email. What the operator does then is in [[deployment#When the email migration stops]]. The hashed counter keys in `sign_in_throttles` and `rate_limits` cannot be rewritten: for a spelling whose form changed, the counters start again once at the upgrade, and the old rows age out.
+A credential that keeps an old email can no longer be reached: whatever is typed becomes a stored form, and its email is not one. Its member cannot sign in or ask for a new password until the operator gives them an address ([[deployment#Members the email migration could not move]]); the owner can still remove them. This costs the member who had such an address, who is either the same person as the winner of a collision (both mailboxes answered a link, and they are one mailbox to any provider that follows the standards) or someone whose address the app no longer accepts. Nobody gains an account: mail goes only to the stored form, and no row changes owner. The checks on `credentials` are added `NOT VALID`, so that these rows can stay while every new or changed email is checked. The one statement that can then fail for such a row is the password update of a reset link sent before the upgrade, which answers with a server error for that member alone. Each such credential gets one warning in the migration log, with the member's id, the reason and the id of the member who kept the form, and never an email.
+
+The hashed counter keys in `sign_in_throttles` and `rate_limits` cannot be rewritten: for a spelling whose form changed, the counters start again once at the upgrade, and the old rows age out.
 
 ### Sign-in and creation limits
 

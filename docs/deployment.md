@@ -85,11 +85,13 @@ From then on, do not change rows in that database as the admin. A trigger belong
 
 `ops/postgres/handover.sql` does steps 2 and 3 in one transaction for the development database, reading the objects from the catalog. It is written for development and is run there on every start; read it before using it elsewhere. [[development#Database roles]] lists what it moves and what it leaves. Everything the migrations create is among what it moves.
 
-### When the email migration stops
+### Members the email migration could not move
 
-The migration that puts every stored email into one form ([[tenancy#The stored form of an email]]) stops, and changes nothing, in two cases: two members' addresses become the same address, or a member's address is one the app no longer accepts. The log has one line per member, "a live credential stops the migration", with the member's id, the reason and, for a pair, the other member's id. It never shows an address.
+The migration that puts every stored email into one form ([[tenancy#The stored form of an email]]) never stops for a row. It stops, before changing anything, only when the database is not in UTF-8.
 
-Decide with the people concerned which address each member keeps. Then, as the migration user, give the member a new address, once per member named. The new address must be lower-case, typed plainly, and not in use by another member:
+Two kinds of member keep their old address and can no longer sign in: a member whose address becomes the same as another member's, and a member whose address the app no longer accepts. For each, the migration log has one warning with the member's id, the reason and, for the first kind, the id of the member who kept the address. It never shows an address. Read the log after the upgrade.
+
+To let such a member back in, agree on an address with them and set it as the migration user. The address must already be in its stored form: lower-case, with no full-width letters, no `xn--` domain and no invisible characters, and not in use by another member. The database refuses anything else.
 
 ```sql
 BEGIN;
@@ -99,7 +101,9 @@ ALTER TABLE public.credentials FORCE ROW LEVEL SECURITY;
 COMMIT;
 ```
 
-Run `homeganizr migrate up` again. Stop the old version of the app before the upgrade: once the migration has run, an old version that tries to store an address in an old form is refused by the database.
+The member then signs in with that address and their password, or asks for a new password. A household's owner can also remove such a member in the app and invite them again.
+
+Stop the old version of the app before the upgrade: once the migration has run, an old version that tries to store an address in an old form is refused by the database.
 
 ## Mail server
 
