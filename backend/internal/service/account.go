@@ -549,14 +549,14 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 		err := s.Passwords.VerifyNobody(ctx, password)
 		release()
 		if err != nil {
-			return SignedIn{}, err
+			return SignedIn{}, s.giveBackUnchecked(ctx, keys, before, after, now, err)
 		}
 		return SignedIn{}, ErrInvalidCredentials
 	}
 	ok, err := s.Passwords.Verify(ctx, password, cred.PasswordHash)
 	release()
 	if err != nil {
-		return SignedIn{}, err
+		return SignedIn{}, s.giveBackUnchecked(ctx, keys, before, after, now, err)
 	}
 	if !ok {
 		return SignedIn{}, ErrInvalidCredentials
@@ -617,6 +617,24 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 	observability.FromContext(ctx).LogAttrs(ctx, slog.LevelInfo, "member signed in",
 		slog.String(observability.KeyHouseholdID, cred.HouseholdID.String()), slog.String(observability.KeyMemberID, cred.MemberID.String()))
 	return SignedIn{Me: me, Token: token}, nil
+}
+
+// giveBackUnchecked gives back a try whose password check ended in an error
+// (checkErr), so that the password was never compared (Passwords.Verify
+// returns an error only before it hashes). It is given back as a try the
+// hashing queue refused is: to the pair and the email, and it stays counted
+// on the address and the network, so that a flood of requests that time out
+// still pauses its own networks. The same statements run for an email with an
+// account and for one without. It runs even when the request's context is
+// done, within settleTimeout. A failure is logged at Warn, with no email, and
+// the try then stays counted. It returns checkErr, the answer of the sign-in.
+func (s *AccountService) giveBackUnchecked(ctx context.Context, keys []throttleKeyed, before, after []store.Throttle, now time.Time, checkErr error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	if err := s.settle(ctx, keys, before, after, now, false); err != nil {
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back", observability.Err(err))
+	}
+	return checkErr
 }
 
 // settleRight settles a try whose password was right: the pair starts again

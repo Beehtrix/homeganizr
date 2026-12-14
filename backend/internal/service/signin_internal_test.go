@@ -31,6 +31,8 @@ type memThrottles struct {
 	evictions int
 	// beforeEvict runs first in Evict (a client that goes away).
 	beforeEvict func()
+	// onSave, when set, runs after each Save, holding no lock.
+	onSave func()
 }
 
 func (m *memThrottles) Peek(_ context.Context, keys [][]byte) ([]store.Throttle, error) {
@@ -71,8 +73,11 @@ func (m *memThrottles) Create(_ context.Context, key []byte, protected bool) (st
 
 func (m *memThrottles) Save(_ context.Context, t store.Throttle, _ time.Time) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.rows[string(t.Key)] = t
+	m.mu.Unlock()
+	if m.onSave != nil {
+		m.onSave()
+	}
 	return nil
 }
 
