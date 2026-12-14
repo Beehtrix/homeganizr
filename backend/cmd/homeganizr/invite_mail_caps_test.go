@@ -133,7 +133,9 @@ func TestAHouseholdsInviteMailIsLimitedToADay(t *testing.T) {
 // answer is the same for every household, mail goes out again after the hour,
 // and the operator is told once.
 func TestTheWholeDeploymentsInviteMailIsLimitedToAnHour(t *testing.T) {
-	s := newInviteAppStack(t, capsConfig(100, 3))
+	cfg := capsConfig(100, 3)
+	cfg.Sweep.Interval = 10 * time.Minute
+	s := newInviteAppStack(t, cfg)
 	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
 	bea := membersAPI{s, s.createHousehold(t, "bea@example.com", "en")}
 	cara := membersAPI{s, s.createHousehold(t, "cara@example.com", "en")}
@@ -160,17 +162,29 @@ func TestTheWholeDeploymentsInviteMailIsLimitedToAnHour(t *testing.T) {
 	assert.Equal(t, beforeCara, cara.caps(t, "nan@example.com"), "nothing stays counted")
 	assert.Equal(t, beforeAda, ada.caps(t, "nan@example.com"))
 
-	var paused []string
-	for _, l := range s.logs.AtLevel("WARN") {
-		if l.Message == "invite mail paused: the deployment's hourly limit is reached" {
-			paused = append(paused, fmt.Sprint(l.Attrs))
-			assert.NotContains(t, fmt.Sprint(l.Attrs), "example.com")
-			assert.NotContains(t, fmt.Sprint(l.Attrs), cara.household(t).String())
-			assert.NotContains(t, l.Attrs, "household_id")
-			assert.NotContains(t, l.Attrs, "request_id")
+	pausedLines := func() []string {
+		var paused []string
+		for _, l := range s.logs.AtLevel("WARN") {
+			if l.Message == "invite mail paused: the deployment's hourly limit is reached" {
+				paused = append(paused, fmt.Sprint(l.Attrs))
+				assert.NotContains(t, fmt.Sprint(l.Attrs), "example.com")
+				assert.NotContains(t, fmt.Sprint(l.Attrs), cara.household(t).String())
+				assert.NotContains(t, l.Attrs, "household_id")
+				assert.NotContains(t, l.Attrs, "request_id")
+			}
 		}
+		return paused
 	}
-	assert.Len(t, paused, 1, "once per sweep interval, not once per refusal")
+	assert.Len(t, pausedLines(), 1, "once per sweep interval, not once per refusal")
+
+	// Within the interval the limit refuses again and says nothing more; after
+	// it, the operator is told again while the pause lasts.
+	s.clock.Advance(5 * time.Minute)
+	requireRefusal(t, cara.tryInvite(t, "nan@example.com"), http.StatusTooManyRequests, "invite_mail_paused")
+	assert.Len(t, pausedLines(), 1)
+	s.clock.Advance(6 * time.Minute)
+	requireRefusal(t, cara.tryInvite(t, "nan@example.com"), http.StatusTooManyRequests, "invite_mail_paused")
+	assert.Len(t, pausedLines(), 2, "a second line after the sweep interval")
 
 	s.clock.Advance(time.Hour)
 	cara.invite(t, "Nan", "nan@example.com")
@@ -263,6 +277,13 @@ func TestPlusTaggedSpellingsShareTheMailboxMinute(t *testing.T) {
 	assert.Equal(t, "kim+2@example.com", other.Email)
 	noMail(t, s.mailbox)
 	assert.Len(t, bea.invites(t), 1)
+	// The message that was not sent is counted all the same: the household's
+	// hour and day and the deployment's hour, for it is the bound on what
+	// the deployment asks the mail server to do, sent or not.
+	got := bea.caps(t, "kim+2@example.com")
+	assert.Equal(t, 1, got.hour, "the household's hour counted it")
+	assert.Equal(t, 1, got.day, "the household's day counted it")
+	assert.Equal(t, 2, got.deployment, "the deployment's hour counted both")
 
 	// A different mailbox is its own.
 	bea.invite(t, "Lou", "lou+1@example.com")
@@ -282,17 +303,61 @@ func TestTheDayAndDeploymentCountersAreNotEvictedWhileTheirWindowRuns(t *testing
 	s.clock.Advance(30 * time.Minute)
 	// Counters of other people, long over, fill the flow to its ceiling.
 	_, err := s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
-		SELECT sha256(convert_to('over ' || i, 'UTF8')), 'invites', $1, 1, $1 FROM generate_series(1, 20) i`,
+		SELECT sha256(convert_to('over ' || i, 'UTF8')), 'invites', $1, 1, $1 FROM generate_series(1, 2) i`,
 		s.clock.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	// And live counters of others, unprotected, whose windows started after
+	// the day's and the deployment's: the second step of the eviction takes
+	// the oldest first, so an unprotected day counter would go before them.
+	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, window_start, hits, ends_at)
+		SELECT sha256(convert_to('live ' || i, 'UTF8')), 'invites', $1, 1, $2 FROM generate_series(1, 20) i`,
+		s.clock.Now().Add(-10*time.Minute), s.clock.Now().Add(time.Hour))
 	require.NoError(t, err)
 	s.clock.Advance(11 * time.Second) // the ceiling counts again
 
 	bea.invite(t, "Lou", "lou@example.com")
 	s.mailbox.receive(t)
+	var live int
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT count(*) FROM rate_limits WHERE namespace = 'invites' AND NOT protected AND key IN (SELECT sha256(convert_to('live ' || i, 'UTF8')) FROM generate_series(1, 20) i)`).Scan(&live))
+	assert.Less(t, live, 20, "the second step of the eviction ran")
 	assert.Equal(t, 1, ada.caps(t, "kim@example.com").day, "the day's counter survived")
 	assert.Equal(t, 2, ada.caps(t, "kim@example.com").deployment, "the deployment's counter survived and counted Bea")
 	assert.Equal(t, 1, ada.caps(t, "kim@example.com").hour)
 	assert.Equal(t, 1, bea.caps(t, "lou@example.com").day)
+}
+
+// When the deployment's counter has no row and the flow is at its ceiling
+// with nothing it may evict, a message is refused as any request that needs a
+// new row, not as a pause that would tell the household something about the
+// deployment; nothing stays counted.
+func TestAMissingDeploymentCounterAtTheCeilingRefusesAsAnyFullFlow(t *testing.T) {
+	cfg := capsConfig(100, 100)
+	cfg.Counters.MaxRows = 8
+	s := newInviteAppStack(t, cfg)
+	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
+	inv := ada.invite(t, "Kim", "kim@example.com")
+	s.mailbox.receive(t)
+	_, err := s.superuser.Exec(t.Context(), `DELETE FROM rate_limits WHERE key = $1`, deploymentKey())
+	require.NoError(t, err)
+	// Live protected counters of others fill the flow: none may go.
+	_, err = s.superuser.Exec(t.Context(), `INSERT INTO rate_limits (key, namespace, protected, window_start, hits, ends_at)
+		SELECT sha256(convert_to('held ' || i, 'UTF8')), 'invites', true, $1, 1, $2 FROM generate_series(1, 20) i`,
+		s.clock.Now(), s.clock.Now().Add(24*time.Hour))
+	require.NoError(t, err)
+	s.clock.Advance(2 * time.Minute)
+
+	before := ada.caps(t, "kim@example.com")
+	rec := ada.tryResend(t, inv.Id)
+	requireRefusal(t, rec, http.StatusTooManyRequests, "too_many_requests")
+	assert.NotEmpty(t, rec.Header().Get("Retry-After"))
+	noMail(t, s.mailbox)
+	assert.Equal(t, before, ada.caps(t, "kim@example.com"), "nothing stays counted")
+	assert.Equal(t, -1, s.counterHits(t, "invite_deployment", ""), "no row was made")
+}
+
+func deploymentKey() []byte {
+	key := sha256.Sum256([]byte("homeganizr rate limit\x00invite_deployment\x00"))
+	return key[:]
 }
 
 // The answer to a refusal is the same whether or not the address has an

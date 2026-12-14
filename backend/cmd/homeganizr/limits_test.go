@@ -408,3 +408,37 @@ func TestServeWarnsWhenTheCookieIsNotSecure(t *testing.T) {
 		assert.Equal(t, "WARN", warn[0].Level)
 	}
 }
+
+// serve warns once at start-up when a household's invite mail limit is not
+// below the deployment's, and says nothing otherwise; it never refuses to
+// start for it.
+func TestServeWarnsWhenAHouseholdMailLimitIsNotBelowTheDeploymentsLimit(t *testing.T) {
+	const message = "invite mail limits: a household's limit is not below the deployment's, so one household can pause invite mail for all"
+	for name, tc := range map[string]struct {
+		hour, day, deployment int
+		warn                  bool
+	}{
+		"defaults":           {20, 30, 100, false},
+		"hour equal":         {100, 30, 100, true},
+		"hour above":         {200, 30, 100, true},
+		"day above":          {20, 150, 100, true},
+		"both just below":    {99, 99, 100, false},
+		"deployment too low": {20, 30, 20, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logger, rec := logtest.New(t)
+			ctx := observability.WithLogger(t.Context(), logger)
+			warnInviteMailLimits(ctx, config.InvitesConfig{HouseholdMailLimit: tc.hour, HouseholdDailyMailLimit: tc.day, DeploymentMailLimit: tc.deployment})
+			lines := rec.Find(message)
+			if !tc.warn {
+				assert.Empty(t, lines)
+				return
+			}
+			require.Len(t, lines, 1)
+			assert.Equal(t, "WARN", lines[0].Level)
+			assert.EqualValues(t, tc.hour, lines[0].Attrs["household_mail_limit"])
+			assert.EqualValues(t, tc.day, lines[0].Attrs["household_daily_mail_limit"])
+			assert.EqualValues(t, tc.deployment, lines[0].Attrs["deployment_mail_limit"])
+		})
+	}
+}
