@@ -35,6 +35,12 @@ func (r *HouseholdRepository) GetAgentSettings(ctx context.Context) (store.Agent
 	return r.next.GetAgentSettings(ctx)
 }
 
+// HoldShared passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *HouseholdRepository) HoldShared(ctx context.Context) error {
+	return r.next.HoldShared(ctx)
+}
+
 // MoveRollForwardAt passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *HouseholdRepository) MoveRollForwardAt(ctx context.Context, at time.Time, timeZone string) (bool, error) {

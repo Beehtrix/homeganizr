@@ -45,6 +45,10 @@ func (h oneHousehold) SetRollForwardAt(context.Context, time.Time, string) (bool
 	return false, errors.New("not in this test")
 }
 
+func (h oneHousehold) HoldShared(context.Context) error {
+	return errors.New("not in this test")
+}
+
 func (h oneHousehold) DeferRollForwardAt(context.Context, time.Time) error {
 	return errors.New("not in this test")
 }

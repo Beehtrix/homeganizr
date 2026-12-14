@@ -25,6 +25,11 @@ type HouseholdRepository interface {
 	Create(ctx context.Context, timeZone string, createdAt time.Time) (Household, error)
 	// Get returns the transaction's household.
 	Get(ctx context.Context) (Household, error)
+	// HoldShared takes the household's row FOR SHARE until the transaction ends. A
+	// change of the time zone writes the row, so it takes turns with the
+	// holder. A member who joins holds it before the member is inserted, so
+	// the version of the member's Me names one state of member and zone.
+	HoldShared(ctx context.Context) error
 	// DeferRollForwardAt puts the household's next visit off to at, after a
 	// visit failed. A time earlier than the one recorded is ignored, and one
 	// more than four days ahead of the database's clock is cut to that.

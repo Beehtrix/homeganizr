@@ -11,6 +11,15 @@ INSERT INTO households (id, time_zone, created_at, roll_forward_at) VALUES ($1, 
 -- name: GetHousehold :one
 SELECT id, time_zone, created_at FROM households WHERE id = $1;
 
+-- name: HoldHousehold :one
+-- Holds the household's row FOR SHARE until the end of the transaction. A
+-- change of the time zone writes that row, so it waits for the holder, and
+-- the other way round. A member who joins holds it before the insert, so a
+-- change of the time zone either sees the new member (its trigger adds one to
+-- the member's version, 00024) or is already committed when the join reads
+-- the household (the join's Me shows the new zone).
+SELECT id FROM households WHERE id = $1 FOR SHARE;
+
 -- name: DeferRollForwardAt :exec
 -- When the household's tasks are next to be brought up to date (00009), for a
 -- visit that failed: put off a little. It never moves back: two instances

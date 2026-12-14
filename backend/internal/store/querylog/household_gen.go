@@ -52,6 +52,13 @@ func (r *HouseholdRepository) GetAgentSettings(ctx context.Context) (store.Agent
 	return r0, err
 }
 
+func (r *HouseholdRepository) HoldShared(ctx context.Context) error {
+	start := time.Now()
+	err := r.next.HoldShared(ctx)
+	r.log.Observe(ctx, "household", "HoldShared", start, err)
+	return err
+}
+
 func (r *HouseholdRepository) MoveRollForwardAt(ctx context.Context, at time.Time, timeZone string) (bool, error) {
 	start := time.Now()
 	r0, err := r.next.MoveRollForwardAt(ctx, at, timeZone)

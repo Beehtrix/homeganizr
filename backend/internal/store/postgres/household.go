@@ -39,6 +39,15 @@ func (r *HouseholdRepository) Get(ctx context.Context) (store.Household, error) 
 	return store.Household{ID: h.ID, TimeZone: h.TimeZone, CreatedAt: h.CreatedAt}, nil
 }
 
+func (r *HouseholdRepository) HoldShared(ctx context.Context) error {
+	q, id, err := householdQueries(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = q.HoldHousehold(ctx, id)
+	return notFound(err)
+}
+
 func (r *HouseholdRepository) DeferRollForwardAt(ctx context.Context, at time.Time) error {
 	q, id, err := householdQueries(ctx)
 	if err != nil {

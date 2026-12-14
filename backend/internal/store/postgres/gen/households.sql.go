@@ -196,6 +196,23 @@ func (q *Queries) GetMemberWithHousehold(ctx context.Context, arg GetMemberWithH
 	return i, err
 }
 
+const holdHousehold = `-- name: HoldHousehold :one
+SELECT id FROM households WHERE id = $1 FOR SHARE
+`
+
+// Holds the household's row FOR SHARE until the end of the transaction. A
+// change of the time zone writes that row, so it waits for the holder, and
+// the other way round. A member who joins holds it before the insert, so a
+// change of the time zone either sees the new member (its trigger adds one to
+// the member's version, 00024) or is already committed when the join reads
+// the household (the join's Me shows the new zone).
+func (q *Queries) HoldHousehold(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdHousehold, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const householdsToRollForward = `-- name: HouseholdsToRollForward :many
 SELECT id::uuid AS id FROM public.households_to_roll_forward() AS id
 `
