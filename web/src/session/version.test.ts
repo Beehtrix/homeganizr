@@ -77,7 +77,7 @@ test("a save's answer that comes after a newer live message does not replace it,
   });
   const save = new MutationObserver(client, saveLanguageMutation(client)).mutate("es");
   await asked;
-  expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es" });
+  expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 1 });
   applyMeUpdated(client, french); // another device changed it again, and its message came first
   expect(shown(client)?.member.language).toBe("es"); // this device's choice is still pending, and shown
   answer();
@@ -92,4 +92,64 @@ test("a new session accepts a lower version", async () => {
   expect(shown(client)?.version).toBe(3);
   await new MutationObserver(client, signInMutation(client)).mutate({ email: "sam@example.com", password: "x" });
   expect(shown(client)).toEqual(english);
+});
+
+/** A client whose language saves are sent and then lost: `lose()` makes the one on its way fail with no answer. */
+async function openLosingSaves(answers: Record<string, () => Promise<Response> | Response> = {}) {
+  let lose = () => {};
+  let sent = () => {};
+  const asked = new Promise<void>((resolve) => (sent = resolve));
+  const opened = await open({
+    ...answers,
+    "PATCH /api/v1/me": () =>
+      new Promise<Response>((_, reject) => {
+        lose = () => reject(new TypeError("Failed to fetch"));
+        sent();
+      }),
+  });
+  return { ...opened, lose: Object.assign(() => lose(), { sent: asked }) };
+}
+
+test("a late older live message that carries the pending language confirms it, and is not applied", async () => {
+  const { client, lose } = await openLosingSaves();
+  const save = new MutationObserver(client, saveLanguageMutation(client)).mutate("es").catch(() => undefined);
+  await lose.sent;
+  expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 1 });
+  applyMeUpdated(client, french); // another device chose French after this device's Spanish, and its message came first
+  expect(shown(client)?.member.language).toBe("es"); // still pending
+  lose();
+  await save;
+  expect(readPendingLanguage()).not.toBeNull(); // a lost answer confirms nothing
+  applyMeUpdated(client, spanish); // the late message of this device's own save
+  expect(readPendingLanguage()).toBeNull();
+  expect(shown(client)).toEqual(french); // the account's state, not the dropped message
+});
+
+test("a late older read that carries the pending language confirms it too", async () => {
+  let answer: Me = english;
+  const { client, lose } = await openLosingSaves({ "GET /api/v1/me": () => json(200, answer) });
+  const save = new MutationObserver(client, saveLanguageMutation(client)).mutate("es").catch(() => undefined);
+  await lose.sent;
+  applyMeUpdated(client, french);
+  lose();
+  await save;
+  answer = spanish;
+  await client.fetchQuery({ ...meQuery(), staleTime: 0 });
+  expect(readPendingLanguage()).toBeNull();
+  expect(shown(client)).toEqual(french);
+});
+
+test("an older snapshot with the pending language from before the choice does not confirm it", async () => {
+  // The account held Spanish (version 2) before this device chose Spanish again; the held version at the choice is 3.
+  const { client, lose } = await openLosingSaves();
+  applyMeUpdated(client, french); // held: version 3
+  const save = new MutationObserver(client, saveLanguageMutation(client)).mutate("es").catch(() => undefined);
+  await lose.sent;
+  expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 3 });
+  lose();
+  await save;
+  applyMeUpdated(client, spanish); // version 2: from before the choice
+  expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 3 });
+  expect(shown(client)?.member.language).toBe("es"); // still the pending choice on top
+  expect(shown(client)?.version).toBe(3);
 });

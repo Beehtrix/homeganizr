@@ -30,7 +30,8 @@ import { watchSessionEnd } from "./session";
  *
  * The server counts a version for the member's record, in commit order: English is version 1, Spanish 2, French 3
  * (each language is one state the account passes through, in that order). One more family has two changes whose live
- * messages arrive in the wrong order (F: French, version 3, from another device, before L: Spanish, version 2).
+ * messages arrive in the wrong order (F: French, version 3, from another device, before L: Spanish, version 2); the
+ * save's answer may be lost then, so that the late older message is the only word of the server on the choice.
  *
  * Besides the invariants of each rule, two sum them up: the screen never holds a `Me` with a lower version than one
  * it held before for the same member in the same session; and once nothing is in flight, what is on screen is what a fresh
@@ -99,11 +100,12 @@ function cases(): Case[] {
     }
   }
   // Two changes (Spanish by this device, then French by another) whose live messages arrive in the wrong order, in
-  // every order against the save's answer and a read.
+  // every order against the save's answer (which may be lost: then only the late older message can confirm the
+  // choice) and a read.
   for (const order of permutations<Event>(["S", "G", "L", "F"]))
-    for (const read of ["before", "after"] as const)
-      for (const earlier of [false, true])
-        all.push({ events: order, save: "ok", read, who: null, earlier, late: true });
+    for (const save of ["ok", "lost"] as const)
+      for (const read of ["before", "after"] as const)
+        for (const earlier of [false, true]) all.push({ events: order, save, read, who: null, earlier, late: true });
   return all;
 }
 
@@ -276,5 +278,5 @@ test("every order of the events around a language save, a sign-out and a sign-in
       fail("not what the server holds");
   }
   expect(broken).toEqual([]);
-  expect(all.length).toBe(24_436); // so that a change to the families is seen
+  expect(all.length).toBe(24_532); // so that a change to the families is seen
 }, 120_000);

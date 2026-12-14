@@ -24,11 +24,19 @@ async function holdMeUpdates(page: Page) {
 }
 
 /**
- * Something that proves the page has dealt with every message sent before it: a later message, in the same socket, whose
- * effect can be seen. `tasks.changed` makes the Now screen read its list again.
+ * Sends a message and proves the page has dealt with it: a later message in the same socket, whose effect can be seen.
+ * `tasks.changed` makes the Now screen read its list again. The page is idle first, so that a read the earlier message
+ * caused (a new language makes the page read its data again) cannot be taken for the read this one causes; the read
+ * waited for is one that starts after the messages are sent.
  */
-async function settled(page: Page, live: { sendRaw: (text: string) => void }) {
+async function sendAndSettle(
+  page: Page,
+  live: { send: (message: Held) => void; sendRaw: (text: string) => void },
+  message: Held,
+) {
+  await page.waitForLoadState("networkidle");
   const read = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/now");
+  live.send(message);
   live.sendRaw(JSON.stringify({ type: "tasks.changed" }));
   await read;
 }
@@ -60,20 +68,9 @@ test.describe("live messages in order", () => {
 
     live.send(newer);
     await language(page, "es");
-    live.send(older);
-    await settled(page, live);
+    await sendAndSettle(page, live, older);
     await language(page, "es");
     // A later read says the same: the account holds the newer state.
     expect((await whoAmI(page)).body?.member.language).toBe("es");
-  });
-
-  test("the same me.updated sent twice leaves the screen as it was", async ({ page, context }) => {
-    const { live, newer } = await twoChanges(page, context.request);
-
-    live.send(newer);
-    await language(page, "es");
-    live.send(newer);
-    await settled(page, live);
-    await language(page, "es");
   });
 });

@@ -43,7 +43,7 @@ test("a choice not yet confirmed is remembered as pending, and cleared when the 
   renderApp("/house");
   await screen.findByRole("heading", { level: 1, name: "House" });
   await chooseSpanish(user);
-  await waitFor(() => expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es" }));
+  await waitFor(() => expect(readPendingLanguage()).toEqual({ member: sam.member.id, language: "es", after: 1 }));
   confirm();
   await waitFor(() => expect(readPendingLanguage()).toBeNull());
 });
@@ -270,11 +270,11 @@ describe("a save's answer belongs to the session it was made in", () => {
     });
     const { client } = await chooseThenSignInAgain(user);
     await user.click(screen.getByRole("radio", { name: "Français" }));
-    await waitFor(() => expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr" }));
+    await waitFor(() => expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr", after: 1 }));
     await act(async () => refuse());
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
     expect(client.getQueryData<Me>(sessionKeys.me)?.member).toMatchObject({ id: "alex-id", language: "fr" });
-    expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr" });
+    expect(readPendingLanguage()).toEqual({ member: "alex-id", language: "fr", after: 1 });
     error.mockRestore();
   });
 
