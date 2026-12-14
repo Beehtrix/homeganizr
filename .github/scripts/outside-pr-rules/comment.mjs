@@ -361,12 +361,13 @@ export function renderComment(facts, model, repo) {
 const marker = (sha) => `${MARKER_PREFIX}${isSha(sha) ? sha : zeroSha} -->`;
 
 // The comment for every state where there are no usable facts: the check could not run to the end.
+export const COULD_NOT_REASONS = {
+  gather: "The pull request could not be read.",
+  facts: "The facts about the pull request were missing or not valid.",
+  unknown: "An unexpected state was reached.",
+};
 export function renderCouldNotCheck(repo, headSha, reasonCode) {
-  const reasons = {
-    gather: "The pull request could not be read.",
-    facts: "The facts about the pull request were missing or not valid.",
-    unknown: "An unexpected state was reached.",
-  };
+  const reasons = COULD_NOT_REASONS;
   const lines = [
     `${MARKER_PREFIX}${isSha(headSha) ? headSha : zeroSha} -->`,
     "",

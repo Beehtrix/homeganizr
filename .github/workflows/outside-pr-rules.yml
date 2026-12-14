@@ -265,6 +265,7 @@ jobs:
         env:
           RESULT: ${{ steps.render.outputs.result }}
           POST: ${{ steps.render.outputs.post }}
+          OUTCOME: ${{ steps.render.outputs.outcome }}
           RENDER_OUTCOME: ${{ steps.render.outcome }}
           POST_OUTCOME: ${{ steps.post.outcome }}
         run: node .github/scripts/outside-pr-rules/finish.mjs

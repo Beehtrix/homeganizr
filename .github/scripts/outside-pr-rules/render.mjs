@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseStrictJson, renderComment, renderCouldNotCheck, verdictFromModelOutput } from "./comment.mjs";
+import { COULD_NOT_REASONS, parseStrictJson, renderComment, renderCouldNotCheck, verdictFromModelOutput } from "./comment.mjs";
 import { isRepo, isSha, parsePullNumber, resolveRunMode, validateFacts } from "./rules.mjs";
 
 const readOrNull = (dir, name) => {
@@ -16,9 +16,45 @@ const readOrNull = (dir, name) => {
   }
 };
 
-// Returns { body, result: "green" | "red", post: boolean }. Never throws: an unknown state is red.
+// The three outcomes. finish.mjs prints a sentence for each. The value never decides the exit code.
+export const OUTCOMES = ["pull_request", "nothing_to_change", "check_failed"];
+
+// The heading at the top of the job summary (not of the comment). It is built from fixed sentences, chosen by the run mode,
+// the validated pull request number and the outcome. It holds no text of the pull request and no text of the model.
+export function renderHeading({ mode, number, outcome, reason, post }) {
+  const lines = ["## About this run", ""];
+  const pr = Number.isInteger(number) ? ` for pull request \`#${number}\`` : "";
+  if (mode?.dryRun) lines.push(`This was a manual dry run${pr}. Nothing was posted.`);
+  else if (mode && mode.event === "workflow_dispatch") lines.push(`This was a manual run${pr} that is not a dry run. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
+  else if (mode) lines.push(`This run was started by an event of a pull request${pr}. ${post ? "The comment below is posted by the next step." : "This run posts nothing."}`);
+  if (outcome === "pull_request") {
+    lines.push("", "The check ran to the end. The pull request breaks a rule, or it has a part that was not checked. The job is red because of the pull request. The workflow did not fail.");
+  } else if (outcome === "nothing_to_change") {
+    lines.push("", "The check ran to the end and found nothing to change. This is not a review, and not a statement that every rule is met. The job is green.");
+  } else {
+    lines.push("", `The check could not run to the end. This is a failure of the check, not a verdict on the pull request.${reason ? ` ${reason}` : ""}`);
+  }
+  if (mode?.dryRun) lines.push("", "The comment that a live run would post follows below.");
+  return lines.join("\n");
+}
+
+// Returns { body, result: "green" | "red", post: boolean, outcome, heading }. Never throws: an unknown state is red.
 export function evaluate(env) {
-  const red = (body, post) => ({ body, result: "red", post });
+  const out = evaluateRun(env);
+  // The heading uses only the validated number and the run mode. Each one that cannot be read is left out.
+  let number;
+  let mode;
+  try {
+    number = parsePullNumber(env.PR_NUMBER);
+  } catch {}
+  try {
+    mode = { ...resolveRunMode(env.EVENT_NAME, env.INPUT_DRY_RUN, env.INPUT_ASK_MODEL), event: env.EVENT_NAME };
+  } catch {}
+  return { body: out.body, result: out.result, post: out.post, outcome: out.outcome, heading: renderHeading({ ...out, mode, number }) };
+}
+
+function evaluateRun(env) {
+  const red = (body, post, reason) => ({ body, result: "red", post, outcome: "check_failed", reason });
   let repo;
   let number;
   let mode;
@@ -28,11 +64,16 @@ export function evaluate(env) {
     number = parsePullNumber(env.PR_NUMBER);
     mode = resolveRunMode(env.EVENT_NAME, env.INPUT_DRY_RUN, env.INPUT_ASK_MODEL);
   } catch {
-    return red("This check could not read its own settings. It is red.", false);
+    return red("This check could not read its own settings. It is red.", false, "The settings of this run could not be read.");
   }
   const headSha = isSha(env.HEAD_SHA) ? env.HEAD_SHA : "";
   // Without usable facts the pull request is not known to be a fork pull request: on a manual run nothing is posted.
-  const couldNot = (code) => ({ ...renderCouldNotCheck(repo, headSha, code), post: env.EVENT_NAME === "pull_request_target" && !mode.dryRun });
+  const couldNot = (code) => ({
+    ...renderCouldNotCheck(repo, headSha, code),
+    post: env.EVENT_NAME === "pull_request_target" && !mode.dryRun,
+    outcome: "check_failed",
+    reason: COULD_NOT_REASONS[code] ?? COULD_NOT_REASONS.unknown,
+  });
   try {
     let facts = null;
     const factsText = readOrNull(env.FACTS_DIR, "facts.json");
@@ -43,14 +84,14 @@ export function evaluate(env) {
         return couldNot("facts");
       }
     }
-    if (facts?.stop) return red("This is not an open pull request from a fork to the main branch. Nothing is checked.", false);
+    if (facts?.stop) return red("This is not an open pull request from a fork to the main branch. Nothing is checked.", false, "This is not an open pull request from a fork to the main branch.");
     if (env.GATHER_RESULT !== "success") return couldNot("gather");
     if (facts === null) return couldNot("facts");
     // Facts and settings must agree: the facts come from another job.
     if (facts.number !== number || facts.repo !== repo || facts.dryRun !== mode.dryRun || facts.askModelAnyway !== mode.askAnyway) return couldNot("facts");
     // A pull request event names its head commit: facts of another commit (an older attempt of this run) are not trusted.
     // The job ends red and posts nothing: a comment from an older run must not replace the comment of a newer one.
-    if (env.EVENT_NAME === "pull_request_target" && facts.headSha !== headSha) return red("The facts are about another commit than this run. Nothing is posted.", false);
+    if (env.EVENT_NAME === "pull_request_target" && facts.headSha !== headSha) return red("The facts are about another commit than this run. Nothing is posted.", false, "The facts are about another commit than this run.");
 
     let model = { state: "not_asked" };
     if (facts.modelAsked) {
@@ -58,7 +99,8 @@ export function evaluate(env) {
       const verdict = env.MODEL_RESULT === "success" && text !== null ? verdictFromModelOutput(text) : { ok: false };
       model = verdict.ok ? { state: "ok", verdict: verdict.verdict } : { state: "failed" };
     }
-    return { ...renderComment(facts, model, repo), post: !mode.dryRun };
+    const comment = renderComment(facts, model, repo);
+    return { ...comment, post: !mode.dryRun, outcome: comment.result === "green" ? "nothing_to_change" : "pull_request" };
   } catch {
     return couldNot("unknown");
   }
@@ -70,9 +112,9 @@ function main() {
   if (!outDir) throw new Error("OUT_DIR is not set");
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "comment.md"), out.body);
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${out.body}\n`);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `result=${out.result}\npost=${out.post}\n`);
-  console.log(`result=${out.result} post=${out.post}`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${out.heading}\n\n${out.body}\n`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `result=${out.result}\npost=${out.post}\noutcome=${out.outcome}\n`);
+  console.log(`result=${out.result} post=${out.post} outcome=${out.outcome}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
