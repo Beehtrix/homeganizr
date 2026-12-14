@@ -30,7 +30,7 @@ If you are an agent, read the section "If you work for an outside contributor" i
 
 ## Finish before you start again
 
-- **At most two open pull requests for each contributor.** A third is not reviewed until one of the first two is updated or closed. It gets one comment that says so.
+- **At most two open pull requests for each contributor.** A pull request that you open while two others are open is closed automatically. It gets one comment that names the two to finish first. This is not a verdict on your change. When fewer than two others are open, reopen it, and the automated check runs again. If GitHub shows you no "Reopen" button, open a new pull request from the same branch.
 - **Answer the findings, not only the easy ones.** A push that rebases and formats, and leaves the findings open, gets the same review again.
 - **A pull request that goes quiet is closed.** When changes are requested and no push or reply comes, we post a reminder after 7 days. After 14 days we close the pull request, with thanks. You can open it again when you have the changes.
 

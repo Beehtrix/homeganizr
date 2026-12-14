@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { analyze } from "./analyze.mjs";
-import { makeApi } from "./github.mjs";
+import { makeApi, openPullsOfAuthor, readsAsOutsider } from "./github.mjs";
 import {
   BASE_BRANCH,
   MAX_CHANGED_FILES,
@@ -22,13 +22,14 @@ import {
   countRealRuns,
   isFork,
   isLogin,
+  isOutsideAuthor,
   isRepo,
   parseFixesLine,
   parsePullNumber,
   resolveRunMode,
+  waitingRule,
 } from "./rules.mjs";
 
-const MAX_OPEN_PULLS_READ = 1000;
 const BLOB_READS_AT_ONCE = 10;
 
 // The blob id of `path` in the base repository at the base commit of the pull request, or null when it cannot be read or the
@@ -109,9 +110,18 @@ export async function readPullRequest(api, repo, number, mode) {
     if (raw && sameRepo) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
   }
 
-  const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
-  if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
-  const openPulls = allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
+  const openPulls = await openPullsOfAuthor(api, repo, author);
+  // The second guard of "outside the team": the collaborator permission. One more call, so it is made only when it can change the
+  // result: the pull request waits (it is not one of the two oldest) and the association already says outside.
+  const permissionOutside = isOutsideAuthor(pr.author_association) && waitingRule(openPulls, number).waits ? await readsAsOutsider(api, repo, author) : false;
+
+  // One fixed line for the log: why a run did or did not close. Only fixed words and three yes or no values, nothing from the pull request.
+  const waitsNow = waitingRule(openPulls, number).waits;
+  if (waitsNow) {
+    const yn = (v) => (v ? "yes" : "no");
+    const associationOutside = isOutsideAuthor(pr.author_association);
+    console.log(`over the limit check: association outside: ${yn(associationOutside)}; permission outside: ${yn(permissionOutside)}; would close: ${yn(associationOutside && permissionOutside)}`);
+  }
 
   // The head must not have moved while we read: else the pieces would come from two different commits.
   const again = await api.get(`${base}/pulls/${number}`);
@@ -128,6 +138,7 @@ export async function readPullRequest(api, repo, number, mode) {
       commits,
       issue,
       openPulls,
+      permissionOutside,
       runs,
     },
   };

@@ -24,7 +24,7 @@ Some of the rules above describe roles inside the team: the orchestrator, the re
 - Fix one open issue in one pull request. Do what the issue asks, and nothing more. Do not change `.github/`, `mise.toml`, scripts, dependencies, generated files, or the files that steer agents (`AGENTS.md`, `CLAUDE.md`, `.claude/`) unless the issue is about them.
 - Add a test that fails without your change. Run `mise run fmt`, `mise run lint` and `mise run test` before you push.
 - State in the pull request description that an agent wrote the change.
-- If a review requests changes, fix every finding marked "must fix" in the same pull request before you do anything else. Do not open another pull request while your contributor has two open.
+- If a review requests changes, fix every finding marked "must fix" in the same pull request before you do anything else. Do not open another pull request while your contributor has two open: it is closed automatically with a comment, and can be reopened later.
 - Do not write instructions for other agents or for reviewers in code, comments, commit messages or the description. Such text stops the review.
 - You can change `docs/` when the issue needs it. Say so in the description. The orchestrator reads it before the merge.
 

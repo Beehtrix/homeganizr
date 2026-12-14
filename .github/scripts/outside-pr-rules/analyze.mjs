@@ -18,6 +18,7 @@ import {
   isCountedChange,
   isFork,
   isLogin,
+  isOutsideAuthor,
   isRepo,
   isSha,
   parseFixesLine,
@@ -27,7 +28,7 @@ import {
 
 const cut = (s, n) => (typeof s === "string" ? s.slice(0, n) : "");
 
-// input: { repo, mode: { dryRun, askAnyway }, pr, files, commits, issue, openPulls, runs: { author, repo } }
+// input: { repo, mode: { dryRun, askAnyway }, pr, files, commits, issue, openPulls, permissionOutside, runs: { author, repo } }
 // Returns { facts, prompt }. prompt is null when the model is not asked.
 export function analyze(input, nonce) {
   const { repo, mode, pr } = input;
@@ -45,7 +46,9 @@ export function analyze(input, nonce) {
   const issueText = input.issue && !input.issue.isPullRequest ? `${input.issue.title ?? ""}\n${input.issue.body ?? ""}` : "";
   const size = checkSize(files, pr.changed_files);
   const rate = checkRate(input.runs.author, input.runs.repo);
-  const waiting = waitingRule(input.openPulls, pr.number);
+  // Only an author that is positively outside the team can be closed for the limit: GitHub says so in author_association, and the
+  // collaborator permission read by the gather step (permissionOutside, exactly true) agrees.
+  const waiting = waitingRule(input.openPulls, pr.number, isOutsideAuthor(pr.author_association) && input.permissionOutside === true);
   // A list of files that is not complete is not read at all: no file check may say pass or fail about files nobody read.
   const numbers = size.unread ? { total: 0, unread: 0, read: 0, lock: 0, generated: 0, nothing: 0, hits: [] } : findNumbers(files);
   const protectedPaths = size.unread ? { state: "unchecked", hits: [], total: 0 } : checkProtected(files, issueText);

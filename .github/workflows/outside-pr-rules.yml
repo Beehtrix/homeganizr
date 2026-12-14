@@ -1,5 +1,6 @@
 name: outside-pr-rules
-# Checks each pull request from a fork against the contribution rules (CONTRIBUTING.md) and posts one comment.
+# Checks each pull request from a fork against the contribution rules (CONTRIBUTING.md) and posts one comment. One case also closes
+# the pull request: its author already has two older open pull requests (see "The close path" below).
 #
 # THIS WORKFLOW RUNS WITH A SECRET ON TEXT FROM OUTSIDERS. Read this before you change it.
 #  * Trigger: pull_request_target, for pull requests whose base is main only. GitHub runs the workflow file and the scripts of the
@@ -13,7 +14,7 @@ name: outside-pr-rules
 #  * Three jobs, each with the least permission:
 #      gather                       reads the pull request, runs the deterministic checks. No secret.
 #      model                        asks Claude Haiku, with no tool but the answer tool, and no GitHub token. The only job with the Claude token.
-#      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it.
+#      outside-pr-rules             validates the model answer, writes the comment from a fixed template, posts it, and closes a pull request over the limit.
 #                                   Has the write token, no Claude token. THIS JOB NAME IS THE CHECK THAT A CONTRIBUTOR READS.
 #  * Only the `structured_output` part of the model output leaves the model job (extract.mjs, a step with no Claude token). The
 #    whole output can hold account data, and an artifact of a public repository can be downloaded. No step prints the whole output
@@ -34,6 +35,42 @@ name: outside-pr-rules
 #    an unknown state). finish.mjs reads the event name and the two inputs from `github.event_name` and `inputs.*` in its own env
 #    lines, never from the facts, the model output or a step output. A run for a pull request event, and a manual run that is not a
 #    dry run, are not changed by this path.
+#  * The close path. This is the only case that closes a pull request. Every other broken rule gets a comment and a red check, and the
+#    pull request stays open.
+#      - The decision comes from the gather job only, from GitHub API data: the author of the pull request, the `author_association` that
+#        GitHub sets, and the list of open pull requests with their creation times. The two oldest open pull requests of an author
+#        are kept; each newer one is over the limit. No text that the contributor writes (title, description, branch name, comments,
+#        file content) and no part of the model answer can change the decision.
+#      - Only an author that is positively outside the team is closed. Two things must both say so. First, the `author_association` is
+#        NONE, FIRST_TIMER, FIRST_TIME_CONTRIBUTOR or CONTRIBUTOR. Second, the answer of
+#        `GET /repos/{repo}/collaborators/{login}/permission` has both `permission` and `role_name` exactly `read` or `none`. The legacy
+#        `permission` shows a triage role as `read`; `role_name` shows it as `triage`, so both are read. The second guard exists because
+#        GitHub can show a team member with private membership as CONTRIBUTOR. Any other value, a missing field, a custom role, or an
+#        error or a refused call (for example 403) means "not known to be outside": nothing closes.
+#        What this gives: an author with the triage role or more on the repository is never closed, and neither is an author that GitHub
+#        reports as owner, member or collaborator. Such a pull request keeps the "waits" comment and a red check.
+#        One gap remains: an organization member whose membership is private and whose only access is the base role `read` of the
+#        organization can look like an outsider (both fields say `read`) and can be closed.
+#        Not verified: that the read token of the gather job can call the permission endpoint. If GitHub refuses the call, the guard
+#        fails closed and nothing is ever closed; the log line of gather.mjs shows it ("permission outside: no").
+#        The gather job makes the call only when it can change the result: the pull request is not one of the two oldest and the
+#        association is in the list. A pull request from a branch of this repository is never closed (the run stops as `not_fork`).
+#      - A run over the hourly limit counts first and stops there: it reads no list of open pull requests and closes nothing.
+#      - The model is not asked for a pull request that is closed this way. If the last job sees a model result or a verdict artifact in
+#        such a run, it closes nothing and ends red.
+#      - The last job does the close, with the permission it already has (pull-requests: write). No job has a new permission. The
+#        `Close` step reads the pull request again with its own token, and closes only when all of these are still true: it is open,
+#        its head commit is the one in the facts, it comes from a fork, its base is main, its author is the same account, the author
+#        is outside the team (association and permission, read again), and it is still not one of the two oldest open pull requests of that author (and those two are the ones
+#        in the facts). If one is false or cannot be read, it posts nothing, closes nothing and the run ends red.
+#      - The comment comes first: it replaces the comment of this workflow in place (or creates it), so a reopen loop never adds a second
+#        comment. Then the pull request is closed. If the comment fails, nothing is closed. If the close fails, the comment says
+#        "closed" on an open pull request until the next run of the pull request repairs it: no explanation would be worse.
+#      - The run stays red when it closes: only one path ends green. A dry run never closes and never posts. Its summary shows the
+#        comment and says that a live run would close the pull request. A manual run that is not a dry run closes by the same rule as a
+#        pull request event.
+#      - The events stay `pull_request_target` and `workflow_dispatch`. `reopened` is a type, so that a reopened pull request is checked
+#        again and closed again while it is over the limit. Do not add the `closed` type.
 #  * Do not name any job `ci`: that is the name of the required check of ci.yml.
 on:
   pull_request_target:
@@ -267,6 +304,17 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
           OUT_DIR: ${{ runner.temp }}/outside-pr-rules/render
         run: node .github/scripts/outside-pr-rules/post.mjs
+      # The one case that closes. Render asks for it only on a live run, from the facts of the gather job, with no model result. The script
+      # reads the pull request again first, then posts the comment, then closes. Any failure leaves the pull request open and the run red.
+      - name: Close the pull request
+        id: close
+        if: ${{ steps.render.outputs.close == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          FACTS_DIR: ${{ runner.temp }}/outside-pr-rules/facts
+          OUT_DIR: ${{ runner.temp }}/outside-pr-rules/render
+        run: node .github/scripts/outside-pr-rules/close.mjs
       # Starts from red. Green only when render said green and the post step did what render asked. One more green exists, for a manual
       # dry run only (see the header). EVENT_NAME and the two inputs come from the GitHub context, never from a step output.
       - name: Result
@@ -281,4 +329,5 @@ jobs:
           INPUT_ASK_MODEL: ${{ inputs.ask_model_anyway }}
           RENDER_OUTCOME: ${{ steps.render.outcome }}
           POST_OUTCOME: ${{ steps.post.outcome }}
+          CLOSE_OUTCOME: ${{ steps.close.outcome }}
         run: node .github/scripts/outside-pr-rules/finish.mjs

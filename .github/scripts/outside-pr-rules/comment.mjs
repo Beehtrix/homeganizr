@@ -222,6 +222,9 @@ export function renderComment(facts, model, repo) {
     return finish(lines, false, 0, 1);
   }
 
+  // The one case that closes the pull request: its own fixed comment, built from the repository name and two numbers only.
+  if (f.waiting.closes) return renderOverLimit(f, repo);
+
   // A pull request that waits gets a short comment: the waiting item, and the link to CONTRIBUTING.md. No preview of the rest.
   if (f.waiting.waits) {
     const lines = [
@@ -363,6 +366,31 @@ export function renderComment(facts, model, repo) {
   return finish(lines, green, broken, unchecked.length, uncheckedError);
 }
 
+// The comment of a pull request that is closed because its author has more than the allowed number of open pull requests.
+// Fixed words, no blame. The only values in it are the repository name of the run and the numbers of the two live pull requests
+// (validated integers, shown in code spans and used in link addresses). No title, branch name or login of a pull request is used.
+export function renderOverLimit(f, repo) {
+  const pull = (n) => `- [${lit(`#${n}`)}](${isRepo(repo) ? `https://github.com/${repo}/pull/${Number(n)}` : ""})`;
+  const lines = [
+    marker(f.headSha),
+    "",
+    "## Check against the contribution rules",
+    "",
+    "Thank you for the contribution.",
+    "",
+    "This pull request was closed automatically. The only reason is the limit on open pull requests. This is not a verdict on your change.",
+    "",
+    `A contributor can have ${MAX_LIVE_PULL_REQUESTS} open pull requests at a time (${contributingLink(repo)} says more). These ${MAX_LIVE_PULL_REQUESTS} are open now, and they are the ones to finish first:`,
+    "",
+    ...f.waiting.keep.map(pull),
+    "",
+    `When fewer than ${MAX_LIVE_PULL_REQUESTS} of your other pull requests are open, reopen this pull request. The check then runs again. GitHub does not always let an author reopen a pull request that someone else closed. If there is no "Reopen" button, open a new pull request from the same branch.`,
+    "",
+  ];
+  const body = lines.join("\n").slice(0, COMMENT_MAX_CHARS);
+  return { body, result: "red", broken: 0, unchecked: 0, uncheckedError: 0, closes: true };
+}
+
 const marker = (sha) => `${MARKER_PREFIX}${isSha(sha) ? sha : zeroSha} -->`;
 
 // The comment for every state where there are no usable facts: the check could not run to the end.
@@ -390,8 +418,10 @@ export function renderCouldNotCheck(repo, headSha, reasonCode) {
   return finish(lines, false);
 }
 
+const contributingLink = (repo) => (isRepo(repo) ? `[CONTRIBUTING.md](https://github.com/${repo}/blob/HEAD/CONTRIBUTING.md)` : "CONTRIBUTING.md");
+
 function footer(repo) {
-  const link = isRepo(repo) ? `[CONTRIBUTING.md](https://github.com/${repo}/blob/HEAD/CONTRIBUTING.md)` : "CONTRIBUTING.md";
+  const link = contributingLink(repo);
   return `${link} says what we ask of a contribution. A person on the team reviews this pull request afterwards.`;
 }
 
