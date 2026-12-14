@@ -15,8 +15,9 @@ import {
 
 /**
  * The two notes about the invite mail limits (a day for the household, an hour for the whole deployment). The limits
- * cannot be reached in real time, and the server of this run keeps its default limits, so the server's refusal is played
- * by answering the two requests in the browser. What the real server does with its limits is covered by its own tests.
+ * cannot be reached in real time: the household limits of the server of this run stay at their defaults, and its
+ * deployment limit is raised for the run, so the server's refusal is played by answering the two requests in the
+ * browser. What the real server does with its limits is covered by its own tests.
  */
 
 const phone = { width: 375, height: 812 };
