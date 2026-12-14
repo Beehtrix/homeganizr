@@ -127,3 +127,50 @@ func TestKeysHoldNoEmail(t *testing.T) {
 	assert.NotEqual(t, throttleKey(throttlePair, "a@b", "c"), throttleKey(throttlePair, "a", "b@c"), "values do not run into each other")
 	assert.NotEqual(t, throttleKey(throttlePair, "ada@example.com", "192.0.2.1"), throttleKey(throttlePair, "ada@example.com", "192.0.2.2"))
 }
+
+// A give-back lowers a count only while the row still holds the try that is
+// taken back. A count that started again since (its window ended, a right
+// password cleared it, or its row was swept and made again) holds other
+// tries only, and is left as it is.
+func TestAGiveBackLeavesACountThatStartedAgain(t *testing.T) {
+	rule := throttleRule{threshold: 10, window: time.Hour}
+	before, at := tries(store.Throttle{}, t0, 5, rule)
+	after := countTry(before, at, rule)
+
+	// The window ended, and another try started the count again.
+	later := at.Add(time.Hour)
+	restarted := countTry(after, later, rule)
+	require.Equal(t, 1, restarted.Failures)
+	assert.Equal(t, restarted, giveBack(restarted, before, after), "a new window")
+
+	// The row was swept, and made again by another try.
+	recreated := countTry(store.Throttle{}, at.Add(time.Second), rule)
+	assert.Equal(t, recreated, giveBack(recreated, before, after), "a new row")
+
+	// A right password cleared the row, then another try counted.
+	cleared := countTry(forgetTries(after), at.Add(time.Second), rule)
+	assert.Equal(t, cleared, giveBack(cleared, before, after), "after a right password")
+	assert.Equal(t, forgetTries(after), giveBack(forgetTries(after), before, after), "a cleared row")
+}
+
+// Giving back never brings a count below zero, and never lifts a pause that
+// other tries earned.
+func TestAGiveBackKeepsTheCountAboveZeroAndThePause(t *testing.T) {
+	rule := throttleRule{threshold: 3, window: time.Hour}
+	before, at := tries(store.Throttle{}, t0, 1, rule)
+	after := countTry(before, at, rule)
+
+	// The same window, and the count is already lower than it was.
+	low := after
+	low.Failures = 0
+	assert.Zero(t, giveBack(low, before, after).Failures)
+
+	// Others counted in between and earned a pause: the count goes down, the
+	// pause stays.
+	other, at := tries(after, at.Add(time.Second), 2, rule)
+	require.NotZero(t, pausedFor(other, at), "the others' tries started a pause")
+	given := giveBack(other, before, after)
+	assert.Equal(t, other.Failures-1, given.Failures)
+	assert.Equal(t, other.BlockedUntil, given.BlockedUntil)
+	assert.Equal(t, other.Level, given.Level)
+}

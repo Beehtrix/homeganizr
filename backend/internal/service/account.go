@@ -538,7 +538,7 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 	// the network, so a flood pauses its own networks.
 	release, err := s.admit(ctx, LimitSignIn, client.Address)
 	if err != nil {
-		if gerr := s.settle(ctx, keys, before, after, now, false); gerr != nil {
+		if gerr := s.settleBounded(ctx, keys, before, after, now); gerr != nil {
 			return SignedIn{}, gerr
 		}
 		return SignedIn{}, err
@@ -629,12 +629,19 @@ func (s *AccountService) SignIn(ctx context.Context, email, password string, cli
 // done, within settleTimeout. A failure is logged at Warn, with no email, and
 // the try then stays counted. It returns checkErr, the answer of the sign-in.
 func (s *AccountService) giveBackUnchecked(ctx context.Context, keys []throttleKeyed, before, after []store.Throttle, now time.Time, checkErr error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	if err := s.settle(ctx, keys, before, after, now, false); err != nil {
+	if err := s.settleBounded(ctx, keys, before, after, now); err != nil {
 		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "sign-in try not given back", observability.Err(err))
 	}
 	return checkErr
+}
+
+// settleBounded gives back a try that never reached the password check, to
+// the pair and the email, whether or not the client is still there, within
+// settleTimeout.
+func (s *AccountService) settleBounded(ctx context.Context, keys []throttleKeyed, before, after []store.Throttle, now time.Time) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	return s.settle(ctx, keys, before, after, now, false)
 }
 
 // settleRight settles a try whose password was right: the pair starts again

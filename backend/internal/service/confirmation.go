@@ -270,13 +270,19 @@ func (s *Confirmations) Confirm(ctx context.Context, token, password string, cli
 	// Only a known, unexpired token can add a counter. Use the canonical
 	// decoded hash so alternate encodings cannot start a new counter.
 	perToken := confirmationLimit{key: rateLimitKey(limitConfirmationToken, string(hash)), max: confirmationTokenAttempts, window: confirmationAttemptWindow, protected: true}
-	if err := a.checkLimits(ctx, limitConfirmHousehold, []confirmationLimit{perToken}); err != nil {
+	tokenHits, err := a.countLimits(ctx, limitConfirmHousehold, []confirmationLimit{perToken})
+	if err != nil {
 		release()
 		return SignedIn{}, err
 	}
 	ok, err = a.Passwords.Verify(ctx, password, pending.PasswordHash)
 	release()
 	if err != nil {
+		// The password was never compared (a wait for a hashing slot that
+		// timed out): the try is given back on the link's own count, so that
+		// timeouts do not lock the link. The address and the network stay
+		// counted.
+		a.giveBackLimits(ctx, tokenHits)
 		return SignedIn{}, err
 	}
 	if !ok {
@@ -322,16 +328,26 @@ func networkLimits(namespace string, client Client, addressMax, networkMax int, 
 }
 
 func (s *AccountService) checkLimits(ctx context.Context, limit string, limits []confirmationLimit) error {
+	_, err := s.countLimits(ctx, limit, limits)
+	return err
+}
+
+// countLimits is checkLimits that also returns each hit it counted with the
+// start of its window, so that it can be given back (giveBackLimits). A
+// refusal returns no hits: that try stays counted.
+func (s *AccountService) countLimits(ctx context.Context, limit string, limits []confirmationLimit) ([]rateLimitHit, error) {
 	now := s.now()
 	full, err := s.roomFor(ctx, limit, now, limits)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var retry time.Duration
 	var created int64
+	var hits []rateLimitHit
 	err = s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+		hits, retry, created = nil, 0, 0
 		for _, l := range limits {
-			wait, err := s.hitConfirmationLimit(ctx, limit, l, now, full, &created)
+			wait, start, err := s.hitLimit(ctx, limit, l, now, full, &created)
 			if err != nil {
 				return err
 			}
@@ -339,17 +355,41 @@ func (s *AccountService) checkLimits(ctx context.Context, limit string, limits [
 				retry = wait
 				break
 			}
+			hits = append(hits, rateLimitHit{l.key, start})
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.ceiling.added(tableRateLimits, limit, created)
 	if retry > 0 {
-		return &TooManyError{Limit: limit, RetryAfter: retry}
+		return nil, &TooManyError{Limit: limit, RetryAfter: retry}
 	}
-	return nil
+	return hits, nil
+}
+
+// giveBackLimits takes back hits counted by countLimits for a try that never
+// reached its check. It runs even when the request has been cancelled,
+// within settleTimeout; a failure is logged at Warn, and the try
+// then stays counted.
+func (s *AccountService) giveBackLimits(ctx context.Context, hits []rateLimitHit) {
+	if len(hits) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	err := s.IdentityTx.Do(ctx, func(ctx context.Context) error {
+		for _, h := range hits {
+			if err := s.RateLimits.GiveBack(ctx, h.key, h.start); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		observability.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "confirmation try not given back", observability.Err(err))
+	}
 }
 
 func (s *AccountService) hitConfirmationLimit(ctx context.Context, scope string, limit confirmationLimit, now time.Time, full bool, created *int64) (time.Duration, error) {

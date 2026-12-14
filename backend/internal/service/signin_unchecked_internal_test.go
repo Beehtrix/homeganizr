@@ -46,9 +46,24 @@ func (t *serialTx) Do(ctx context.Context, fn func(context.Context) error) error
 // as the database's would.
 type memDevices struct {
 	store.DeviceRepository
-	mu     sync.Mutex
-	dev    store.Device
-	onSave func()
+	mu      sync.Mutex
+	dev     store.Device
+	onSave  func()
+	saveErr error
+}
+
+// restart replaces the device's count, as another request would.
+func (m *memDevices) restart(t store.Throttle) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dev.Tries = t
+}
+
+// failSaves makes every later save fail.
+func (m *memDevices) failSaves(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.saveErr = err
 }
 
 func (m *memDevices) tries() store.Throttle {
@@ -93,6 +108,10 @@ func (m *memDevices) save(ctx context.Context, t store.Throttle) error {
 		return err
 	}
 	m.mu.Lock()
+	if m.saveErr != nil {
+		m.mu.Unlock()
+		return m.saveErr
+	}
 	m.dev.Tries = t
 	m.mu.Unlock()
 	if m.onSave != nil {
@@ -110,7 +129,21 @@ type uncheckedStack struct {
 	th        *memThrottles
 	devices   *memDevices
 	passwords *Passwords
+	clockMu   sync.Mutex
 	now       time.Time
+}
+
+func (u *uncheckedStack) clock() time.Time {
+	u.clockMu.Lock()
+	defer u.clockMu.Unlock()
+	return u.now
+}
+
+// advance moves the service's clock on.
+func (u *uncheckedStack) advance(d time.Duration) {
+	u.clockMu.Lock()
+	defer u.clockMu.Unlock()
+	u.now = u.now.Add(d)
 }
 
 func newUncheckedStack(t *testing.T, members map[string]bool) *uncheckedStack {
@@ -125,12 +158,12 @@ func newUncheckedStack(t *testing.T, members map[string]bool) *uncheckedStack {
 	th := &memThrottles{rows: map[string]store.Throttle{}}
 	devices := &memDevices{dev: store.Device{ID: uuid.New(), HouseholdID: signInHousehold, MemberID: signInMemberID}}
 	tx := &serialTx{}
-	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
-	s := NewAccountService(AccountDeps{
+	u := &uncheckedStack{th: th, devices: devices, passwords: passwords, now: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)}
+	u.s = NewAccountService(AccountDeps{
 		Households: signInHouseholds{}, Members: signInMembers{f: f}, Credentials: signInCredentials{f: f}, Sessions: signInSessions{f: f},
-		Throttles: th, Devices: devices, IdentityTx: tx, HouseholdTx: tx, Passwords: passwords, Now: func() time.Time { return now },
+		Throttles: th, Devices: devices, IdentityTx: tx, HouseholdTx: tx, Passwords: passwords, Now: u.clock,
 	}, AccountConfig{EmailLimit: 10, EmailWindow: time.Hour, NetworkLimit: 100})
-	return &uncheckedStack{s: s, th: th, devices: devices, passwords: passwords, now: now}
+	return u
 }
 
 // hold takes the only hashing slot until the test ends or free is called.
@@ -253,7 +286,7 @@ func TestTwoTimedOutTriesForOneEmailTakeBackOnlyTheirOwn(t *testing.T) {
 	u := newUncheckedStack(t, nil)
 	u.hold(t)
 	for _, k := range [][]byte{throttleKey(throttlePair, uncheckedEmail, uncheckedAddress), throttleKey(throttleEmail, uncheckedEmail)} {
-		at := u.now
+		at := u.clock()
 		u.th.rows[string(k)] = store.Throttle{Key: k, Failures: 1, LastFailureAt: &at, CountingSince: &at}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
