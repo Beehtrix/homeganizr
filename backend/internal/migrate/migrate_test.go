@@ -45,13 +45,25 @@ var migrations = []string{
 	"00020_evictable_counter_indexes.sql",
 	"00021_devices.sql",
 	"00022_sign_out_everywhere_else.sql",
+	"00023_email_stored_form.go",
+	"00024_email_stored_form_checks.sql",
 }
 
-// rollBackEvictableCounters rolls back the four migrations that follow the
-// rate-limit namespaces: signing out everywhere else, the devices, then the
-// two evictable counters.
+// rollBackEmailStoredForm rolls back the two migrations of the emails'
+// stored form: the checks, then the rewrite (which changes nothing on the way
+// down).
+func rollBackEmailStoredForm(t *testing.T, url string) {
+	t.Helper()
+	assert.Equal(t, "00024_email_stored_form_checks.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
+	assert.Equal(t, "00023_email_stored_form.go", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
+}
+
+// rollBackEvictableCounters rolls back the migrations that follow the
+// rate-limit namespaces: the emails' stored form, signing out everywhere
+// else, the devices, then the two evictable counters.
 func rollBackEvictableCounters(t *testing.T, url string) {
 	t.Helper()
+	rollBackEmailStoredForm(t, url)
 	assert.Equal(t, "00022_sign_out_everywhere_else.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00020_evictable_counter_indexes.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -370,6 +382,7 @@ func TestPauseAndDeleteAreHeldToTheirFormAndKeptOnTheWayDown(t *testing.T) {
 	testdb.AppURL(t, url)
 	run(t, url, migrate.Up)
 	// Down to 00011, the migration under test.
+	rollBackEmailStoredForm(t, url)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
 	run(t, url, migrate.Down)
@@ -990,7 +1003,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		'read', ARRAY['list_rooms'], now(), now() + interval '1 day')`, household, member)
 	require.NoError(t, err)
 
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 10, "00013 to 00022")
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 12, "00013 to 00024")
 	rollBackEvictableCounters(t, url)
 	assert.Equal(t, "00018_rate_limit_namespaces.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00017_sweep_without_waiting.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
@@ -998,7 +1011,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	assert.Equal(t, "00015_task_completions.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1)
 	require.Len(t, run(t, url, migrate.Down).Find("migration rolled back"), 1, "live rows alone permit downgrade")
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 10)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 12)
 	app, err := migrate.OpenDB(appURL, migrate.LockTimeout)
 	require.NoError(t, err)
 	defer func() { _ = app.Close() }()
@@ -1054,7 +1067,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 	assert.Equal(t, "55000", pgErr.Code)
 	assert.Equal(t, "soft-delete rollback would lose retained data", pgErr.Message)
 	assert.Equal(t, before, snapshot(), "audit, identity metadata and replacements survive the refused rollback")
-	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 9, "00014 to 00022 are applied again; 00013 remained applied")
+	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), 11, "00014 to 00024 are applied again; 00013 remained applied")
 	var forced bool
 	require.NoError(t, admin.QueryRowContext(ctx, `
 		SELECT bool_and(relforcerowsecurity) FROM pg_class
@@ -1079,7 +1092,7 @@ func TestSoftDeleteRollbackRefusesToLoseRetainedRows(t *testing.T) {
 		SELECT has_table_privilege('public.invites', 'DELETE')
 		   AND to_regprocedure('public.claim_invite(uuid,uuid,bytea)') IS NULL`).Scan(&oldClaimPath))
 	assert.True(t, oldClaimPath)
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 10)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 12)
 }
 
 // A counter that exists when the namespaces arrive belongs to none, and the
@@ -1098,7 +1111,7 @@ func TestRateLimitsWithoutANamespaceKeepWorking(t *testing.T) {
 	_, err = db.ExecContext(ctx, `INSERT INTO rate_limits (key, window_start, hits) VALUES (sha256('old'::bytea), now(), 3)`)
 	require.NoError(t, err)
 
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 5, "00018 to 00022")
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 7, "00018 to 00024")
 	var namespace string
 	var hits int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT namespace, hits FROM rate_limits`).Scan(&namespace, &hits))
@@ -1173,7 +1186,7 @@ func TestEvictableCountersMigrations(t *testing.T) {
 	require.NoError(t, admin.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
 		WHERE table_schema = 'public' AND column_name IN ('protected', 'ends_at') AND table_name IN ('sign_in_throttles', 'rate_limits')`).Scan(&columns))
 	assert.Zero(t, columns)
-	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 4)
+	require.Len(t, run(t, url, migrate.Up).Find("migration applied"), 6)
 	assert.Len(t, indexes(), 4)
 }
 
@@ -1185,6 +1198,7 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 	url := testdb.New(t)
 	testdb.AppURL(t, url)
 	run(t, url, migrate.Up)
+	rollBackEmailStoredForm(t, url)
 	assert.Equal(t, "00022_sign_out_everywhere_else.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 
@@ -1229,6 +1243,7 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 	run(t, url, migrate.Up)
 	check()
 	// Rolling back drops the devices; the sessions stay.
+	rollBackEmailStoredForm(t, url)
 	assert.Equal(t, "00022_sign_out_everywhere_else.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	assert.Equal(t, "00021_devices.sql", run(t, url, migrate.Down).One("migration rolled back").Str("migration_name"))
 	var sessions int

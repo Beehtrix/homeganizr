@@ -145,6 +145,10 @@ func Run(ctx context.Context, cfg Config, action Action, out io.Writer) error {
 	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations,
 		goose.WithSessionLocker(loggingLocker{SessionLocker: locker, warnAfter: LockWaitWarning}),
+		// The migrations written in Go (goMigrations) are listed here, never
+		// taken from goose's global registry.
+		goose.WithDisableGlobalRegistry(true),
+		goose.WithGoMigrations(goMigrations()...),
 		// goose writes nothing unless verbose (tests only: this package
 		// logs each migration itself); anything it does write goes through
 		// slog, never to the standard library's log.
