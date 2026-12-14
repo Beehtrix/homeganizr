@@ -875,9 +875,11 @@ test("workflow: the step that calls the model has no GitHub token, and the model
 
 test("workflow: the model has no tools", () => {
   const ask = stepText(job("model"), "Ask Haiku");
-  for (const flag of ['--tools ""', '--disallowedTools "*"', "--strict-mcp-config", "--restricted", "--disable-slash-commands", "--no-session-persistence", "--output-format json", "--json-schema", "--max-budget-usd 0.50", "timeout 180"]) {
+  for (const flag of ['--tools ""', "--strict-mcp-config", "--restricted", "--disable-slash-commands", "--no-session-persistence", "--output-format json", "--json-schema", "--max-budget-usd 0.50", "timeout 180"]) {
     assert.ok(ask.includes(flag), flag);
   }
+  const commandLines = ask.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert.ok(!commandLines.includes("--disallowedTools"), "--disallowedTools \"*\" denies StructuredOutput, and then the command returns no answer");
   assert.doesNotMatch(ask, /--mcp-config|--allowedTools|--allowed-tools|--dangerously|--permission-mode|--bare|--add-dir/);
   assert.ok(!ask.includes("--max-turns"), "the flag is not in claude --help of the pinned version");
   assert.match(ask, /< "\$RUNNER_TEMP\/outside-pr-rules\/in\/prompt\.txt"/, "the prompt arrives on stdin");
