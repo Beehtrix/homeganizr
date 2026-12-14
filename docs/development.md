@@ -19,7 +19,7 @@ Nothing is installed globally on a developer's machine.
 
 Follow the getting-started instructions in `README.md`. In a linked worktree, copy `.env.example` only if `.env` is absent, before running setup. Setup creates the managed block and prints the URLs to open.
 
-- Migrations are embedded in the binary and applied with `homeganizr migrate up`. The goose command-line tool is kept only for creating new migration files.
+- Migrations are embedded in the binary and applied with `homeganizr migrate up`. The goose command-line tool is kept only for creating new migration files. Most migrations are SQL files in `backend/db/migrations`; one that must rewrite rows with a rule written in Go is a Go migration registered in `backend/internal/migrate`.
 - The secret scan covers the working tree and the history reachable from `HEAD`, not every git ref, because local tooling keeps private refs that are never pushed.
 - `mise.lock` pins tool versions and records checksums for downloaded tool artifacts where supported. CI actions are pinned to commit hashes.
 - `mise run govulncheck` scans the backend Go module against the official Go vulnerability database and fails when the code reaches a known vulnerable symbol.

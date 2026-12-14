@@ -60,7 +60,7 @@ test("too many tries: the server's note is shown", async () => {
   expect(await screen.findByText(message, { exact: false })).toBeInTheDocument();
 });
 
-test("an email the server cannot take (control characters): its note, and focus on the email", async () => {
+test("an email the server refuses as an address (invalid_email): its note, and focus on the email", async () => {
   const user = userEvent.setup();
   const message = "That email doesn't look like an email address.";
   server = mockSession(null, { "POST /api/v1/session": () => json(422, { code: "invalid_email", message }) });

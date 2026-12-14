@@ -1093,7 +1093,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description The email the person signs in with. It belongs to one member across the deployment. One that is not an email address (no @ with text on both sides, or spaces or control characters in it, or longer than 254 characters once trimmed) is refused with 422 and code invalid_email. At most 600 characters as sent.
+             * @description The email the person signs in with. It belongs to one member across the deployment, whatever its spelling: it is stored and compared trimmed, with full-width and half-width forms in their normal width, in lower case and in Unicode canonical composition (NFC), with its domain in the Unicode spelling of the IDNA rules (xn--bcher-kva.de is bücher.de). Dots, plus tags, letters that only look alike and other compatibility characters (a ligature, a superscript) stay different addresses. One that is not an email address in that form (no @ with text on both sides, spaces in it, a domain the IDNA lookup rules refuse, or longer than 254 characters), or that holds an invisible character (a control, format or default-ignorable character, a Hangul filler, or an unassigned code point), is refused with 422 and code invalid_email. At most 600 characters as sent.
              * @example sam@example.com
              */
             email: string;
@@ -1226,7 +1226,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description The address the invite was sent to, as stored (lower-case).
+             * @description The address the invite was sent to, in its stored form (see HouseholdSignup's email).
              * @example kim@example.com
              */
             email: string;
@@ -1246,7 +1246,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description The address to send the invite to; stored trimmed and lower-case. One that is not an email address, or is longer than 254 characters once trimmed, is refused with 422 and code invalid_email. At most 600 characters as sent.
+             * @description The address to send the invite to, stored and compared in the stored form of an email (see HouseholdSignup's email): another spelling of a waiting invite's address is that address. One that is not an email address in that form, holds an invisible character, or is longer than 254 characters, is refused with 422 and code invalid_email. At most 600 characters as sent.
              * @example kim@example.com
              */
             email: string;
@@ -1264,7 +1264,7 @@ export interface components {
             password: string;
         };
         PasswordResetRequest: {
-            /** @description The email the member signs in with. Only its shape is checked; the answer never says whether it belongs to a member. */
+            /** @description The email the member signs in with, in any spelling (see HouseholdSignup's email): the link goes to the stored address. Only its shape is checked; the answer never says whether it belongs to a member. */
             email: string;
         };
         PasswordResetCompletion: {
@@ -1963,7 +1963,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name: blank, too long, or holding a forbidden character), an invalid address (invalid_email), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
+            /** @description The request fits the contract but a signup rule refuses it. The translated error identifies an unusable name (invalid_name: blank, too long, or holding a forbidden character), an invalid address (invalid_email: see the email of the request), a password shorter than 10 characters (password_too_short), or an unknown IANA time zone (invalid_time_zone). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2118,7 +2118,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The email holds control characters, which no account's email can (code invalid_email). The try counts against the network address like a wrong one. */
+            /** @description The email is not an email address once put in its stored form, or holds an invisible character (a control, format or default-ignorable character, a Hangul filler, or an unassigned code point), which no account's email can (code invalid_email). The try counts against the network address like a wrong one. Any other spelling of an account's email, such as full-width letters, a decomposed accent or the punycode spelling of the domain, is that account's email. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2652,7 +2652,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character), the email is not an email address (code invalid_email), or the password is not the owner's (code wrong_password; nothing was created or sent, and the owner stays signed in). The message is translated. */
+            /** @description The request fits the contract but the name cannot be used (code invalid_name: blank, too long, or holding a forbidden character), the email is not an email address or holds an invisible character (code invalid_email), or the password is not the owner's (code wrong_password; nothing was created or sent, and the owner stays signed in). The message is translated. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2845,7 +2845,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The email is not written as an email address (code invalid_email). Only the shape is checked; the message is translated. */
+            /** @description The email is not written as an email address, or holds an invisible character (code invalid_email). Only the shape is checked; the message is translated. */
             422: {
                 headers: {
                     [name: string]: unknown;

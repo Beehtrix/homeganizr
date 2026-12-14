@@ -74,6 +74,19 @@ const DefaultAppRole = "homeganizr_app"
 // the database fails the test.
 func New(t *testing.T) string {
 	t.Helper()
+	return newDatabase(t, "")
+}
+
+// NewEncoded is New for a database in another server encoding, such as
+// SQL_ASCII, made from template0 with the C locale, which every encoding
+// accepts.
+func NewEncoded(t *testing.T, encoding string) string {
+	t.Helper()
+	return newDatabase(t, " TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C' ENCODING "+pgx.Identifier{encoding}.Sanitize())
+}
+
+func newDatabase(t *testing.T, options string) string {
+	t.Helper()
 	superURL := os.Getenv(EnvSuperuserURL)
 	if superURL == "" {
 		unavailable(t, "%s is not set: start PostgreSQL with `mise run db:up`", EnvSuperuserURL)
@@ -105,7 +118,7 @@ func New(t *testing.T) string {
 	_, err = rand.Read(suffix[:])
 	require.NoError(t, err)
 	name := "hz_test_" + hex.EncodeToString(suffix[:])
-	_, err = super.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()+" OWNER "+pgx.Identifier{owner}.Sanitize())
+	_, err = super.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()+" OWNER "+pgx.Identifier{owner}.Sanitize()+options)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "42704" { // undefined_object: the role is gone

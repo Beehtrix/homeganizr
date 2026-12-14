@@ -142,7 +142,7 @@ Wiring, at startup, from configuration:
 | Request validation | kin-openapi's `openapi3filter`, called from the request pipeline against the operation the router matched, with the project's strict JSON decoder. Same document as the generated code. |
 | MCP | `github.com/modelcontextprotocol/go-sdk`; tools generated from `api/openapi.yaml` |
 | Database access | pgx v5 with its connection pool; sqlc generates typed Go from SQL queries |
-| Migrations | goose, plain SQL files |
+| Migrations | goose. Plain SQL files, and a Go migration where rows must be rewritten by a rule that lives in Go ([[tenancy#The stored form of an email]]) |
 | WebSocket | `github.com/coder/websocket` |
 | Logging | `log/slog` from the standard library, JSON output |
 | Translations | go-i18n on the server; i18next with react-i18next in the browser |
