@@ -30,7 +30,7 @@ afterEach(() => {
   vi.mocked(reloadPage).mockClear();
 });
 
-const spanishSam: Me = { ...sam, member: { ...sam.member, language: "es", time_format: "h24" } };
+const spanishSam: Me = { ...sam, version: 2, member: { ...sam.member, language: "es", time_format: "h24" } };
 const meRequests = () => server.requests.filter((key) => key === "GET /api/v1/me").length;
 const lastSocket = () => FakeWebSocket.all[FakeWebSocket.all.length - 1]!;
 const hello = { type: "hello", version: "dev" } as const;
@@ -563,7 +563,7 @@ test("the first try that opens after a refused one still catches up", async () =
 });
 
 describe("the order in which the language reaches the screen", () => {
-  const frenchSam: Me = { ...sam, member: { ...sam.member, language: "fr", time_format: "h24" } };
+  const frenchSam: Me = { ...sam, version: 3, member: { ...sam.member, language: "fr", time_format: "h24" } };
   const patches = () => server.requests.filter((key) => key === "PATCH /api/v1/me").length;
 
   /** `GET /me` answers at once, until `hold()` says the next answer waits for `release()`. */
@@ -755,7 +755,7 @@ test("me.updated refreshes an open preview and updates Now and House without sav
   expect(screen.getByRole("radio", { name: /^12-hour/ })).toBeChecked();
   await act(async () => navigate(`/tasks/${timed.id}`));
   expect(await screen.findByText(sentence)).toBeVisible();
-  const changed = { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } };
+  const changed = { ...sam, version: 2, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } };
   sentence = "Once, on Wednesday 2 December 2026, at 20:00.";
   act(() => socket.receive({ type: "me.updated", me: changed }));
   expect(await screen.findByText(sentence)).toBeVisible();

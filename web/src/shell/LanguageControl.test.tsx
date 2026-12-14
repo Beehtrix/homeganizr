@@ -35,10 +35,11 @@ afterEach(() => server.restore());
 
 /** The screen once the app knows who is signed in (nobody, with null). */
 async function renderAt(path: string, signedIn = true) {
+  let version = sam.version; // each save is a new state of the account
   server = mockSession(signedIn ? sam : null, {
     "PATCH /api/v1/me": async (request) => {
       const { language } = (await request.json()) as { language: "en" | "fr" | "es" };
-      return json(200, { ...sam, member: { ...sam.member, language } });
+      return json(200, { ...sam, version: ++version, member: { ...sam.member, language } });
     },
   });
   renderApp(path);
@@ -131,7 +132,7 @@ test("before sign-in the choice is only a device preference: nothing is sent to 
 });
 
 test("signing in switches the app to the member's saved language", async () => {
-  const french = { ...sam, member: { ...sam.member, language: "fr" as const } };
+  const french = { ...sam, version: 2, member: { ...sam.member, language: "fr" as const } };
   server = mockSession(null, { "POST /api/v1/session": () => json(200, french) });
   const user = userEvent.setup();
   renderApp("/signin");

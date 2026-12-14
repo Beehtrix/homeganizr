@@ -14,7 +14,7 @@ afterEach(() => {
   window.localStorage.removeItem("homeganizr.pending-language");
 });
 
-const spanishSam: Me = { ...sam, member: { ...sam.member, language: "es" } };
+const spanishSam: Me = { ...sam, version: 2, member: { ...sam.member, language: "es" } };
 const patched = () => server.requests.filter((key) => key === "PATCH /api/v1/me").length;
 const chooseSpanish = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("radio", { name: "Español" }));
@@ -74,7 +74,7 @@ test("confirming a language choice refreshes a timed preview even when the clock
   });
   const english = "Once, on Wednesday 2 December 2026, at 8:00 PM.";
   const french = "Une fois, le mercredi 2 décembre 2026 à 8:00 PM.";
-  let saved: Me = { ...sam, member: { ...sam.member, chosen_time_format: "h12" } };
+  let saved: Me = { ...sam, version: 2, member: { ...sam.member, chosen_time_format: "h12" } };
   let confirm!: () => void;
   server = mockSession(saved, {
     "PATCH /api/v1/me": () =>

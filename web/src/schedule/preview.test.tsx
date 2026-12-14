@@ -244,7 +244,7 @@ describe("the time of day follows the member's clock format", () => {
     act(() =>
       socket.receive({
         type: "me.updated",
-        me: { ...sam, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } },
+        me: { ...sam, version: 2, member: { ...sam.member, time_format: "h24", chosen_time_format: "h24" } },
       }),
     );
     expect(await screen.findByText("Once, on Wednesday 2 December 2026, at 20:00.")).toBeVisible();
