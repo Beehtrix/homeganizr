@@ -277,10 +277,6 @@ type NewHousehold struct {
 // CreationOpen reports whether anyone may create a household here.
 func (s *AccountService) CreationOpen() bool { return s.cfg.CreationOpen }
 
-// NormalizeEmail is the form an email is stored and compared in: trimmed and
-// lower-cased.
-func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
-
 // now is the service's clock, to the microsecond: the precision the
 // database keeps, so that what is saved reads back equal.
 func (s *AccountService) now() time.Time { return s.Now().Truncate(time.Microsecond) }
@@ -293,9 +289,9 @@ func (s *AccountService) validateHousehold(in NewHousehold) (store.PendingConfir
 	if err != nil {
 		return store.PendingConfirmationDetails{}, err
 	}
-	email := NormalizeEmail(in.Email)
-	if !plausibleEmail(email) {
-		return store.PendingConfirmationDetails{}, ErrInvalidEmail
+	email, err := StoredEmail(in.Email)
+	if err != nil {
+		return store.PendingConfirmationDetails{}, err
 	}
 	if err := checkNewPassword(in.Password); err != nil {
 		return store.PendingConfirmationDetails{}, err
@@ -402,13 +398,15 @@ func (s *AccountService) completeHousehold(ctx context.Context, hash []byte, det
 // can be made in it (ceiling.go: normally room is made by evicting rows),
 // and a counted try that finds the hashing queue full (Passwords.Admit).
 // The email's own row is protected from eviction when the email has an
-// account, which is looked up before any row is created. An email holding
-// control characters, which no account can have, counts as a wrong try from
+// account, which is looked up before any row is created. The email is
+// looked up and counted in its stored form (StoredEmail), so every spelling
+// of one address is the same account and the same counters. An email that
+// has no stored form, which no account can have, counts as a wrong try from
 // the network address and gets ErrInvalidEmail.
 func (s *AccountService) SignIn(ctx context.Context, email, password string, client Client) (SignedIn, error) {
-	email = NormalizeEmail(email)
+	email, err := StoredEmail(email)
+	unusable := err != nil
 	now := s.now()
-	unusable := strings.ContainsFunc(email, unusableInEmail)
 	// A browser that presents the marker of a device of this email's member
 	// signs in on the remembered path, which touches none of the counters
 	// below (devices.go). Any other request, whatever it presents, is an
@@ -1272,27 +1270,6 @@ func ValidTimeZone(name string) bool {
 	_, err := time.LoadLocation(name)
 	return err == nil
 }
-
-// plausibleEmail accepts what looks like an address: something, an @,
-// something, without spaces or control characters. Whether it receives mail
-// is not checked: the app sends none.
-func plausibleEmail(email string) bool {
-	if email == "" || utf8.RuneCountInString(email) > maxEmailChars || strings.ContainsFunc(email, isSpace) ||
-		strings.ContainsFunc(email, unusableInEmail) {
-		return false
-	}
-	at := strings.LastIndexByte(email, '@')
-	return at > 0 && at < len(email)-1
-}
-
-func isSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f'
-}
-
-// unusableInEmail: a control character (NUL included, which the database
-// cannot even store) or an invisible formatting character. No account's
-// email has one.
-func unusableInEmail(r rune) bool { return unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) }
 
 // unusableInName: a control character, or a character that reorders the
 // text around it (bidirectional controls), which would change how other

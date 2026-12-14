@@ -203,9 +203,9 @@ func (s *MembershipService) Invite(ctx context.Context, name, email, password st
 	if err != nil {
 		return store.Invite{}, err
 	}
-	email = NormalizeEmail(email)
-	if !plausibleEmail(email) || !mail.ValidAddress(email) {
-		return store.Invite{}, ErrInvalidEmail
+	email, err = StoredEmail(email)
+	if err != nil {
+		return store.Invite{}, err
 	}
 	// The owner's own password, asked again (ConfirmPassword): the invited
 	// person becomes a member for good, which a copy of the owner's sign-in
@@ -420,9 +420,10 @@ type mailCount struct {
 var errMailRefused = errors.New("invite email refused by a limit")
 
 // mailboxKey is the value the two recipient counters are keyed by: the
-// address with the tag after the first plus sign of its local part cut off,
+// stored form of the address (StoredEmail, which every caller has already
+// applied) with the tag after the first plus sign of its local part cut off,
 // so that kim+home@x and kim+work@x are one mailbox for counting mail. It
-// serves only those counters: the invite keeps the address as typed, and
+// serves only those counters: the invite keeps the stored form whole, and
 // "Already invited" compares it whole. A local part that is empty once cut
 // (+tag@x) leaves the address as it is.
 func mailboxKey(email string) string {

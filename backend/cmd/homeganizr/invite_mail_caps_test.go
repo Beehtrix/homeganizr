@@ -258,13 +258,13 @@ func TestConcurrentHouseholdsNeverSendMoreThanTheDeploymentLimit(t *testing.T) {
 
 // Spellings of one mailbox that differ by a plus tag share the minute of a
 // household and the minute of the deployment; the invite keeps the address
-// as typed.
+// in its stored form, plus tag included.
 func TestPlusTaggedSpellingsShareTheMailboxMinute(t *testing.T) {
 	s := newInviteAppStack(t, appConfig(testHTTPConfig()))
 	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
 	bea := membersAPI{s, s.createHousehold(t, "bea@example.com", "en")}
 	inv := ada.invite(t, "Kim", "kim+1@example.com")
-	assert.Equal(t, "kim+1@example.com", inv.Email, "the address as typed")
+	assert.Equal(t, "kim+1@example.com", inv.Email, "the stored form, plus tag included")
 	assert.Equal(t, "kim+1@example.com", s.mailbox.receive(t).To)
 
 	// The household's minute.
@@ -272,7 +272,7 @@ func TestPlusTaggedSpellingsShareTheMailboxMinute(t *testing.T) {
 	assert.Len(t, ada.invites(t), 1)
 
 	// The deployment's minute: another household's invite is stored with its
-	// address as typed, and no message goes out.
+	// address in its stored form, and no message goes out.
 	other := bea.invite(t, "Kim", "kim+2@example.com")
 	assert.Equal(t, "kim+2@example.com", other.Email)
 	noMail(t, s.mailbox)

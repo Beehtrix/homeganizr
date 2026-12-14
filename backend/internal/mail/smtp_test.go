@@ -147,6 +147,46 @@ func TestSendRequiresSMTPUTF8ForUnicodeMailbox(t *testing.T) {
 	require.EqualError(t, sender.Send(context.Background(), message), "SMTP server does not offer SMTPUTF8")
 }
 
+// A mailbox stored with a Unicode domain and an ASCII name travels with the
+// ASCII spelling of its domain, in the envelope and in the To header, and so
+// needs no SMTPUTF8 from the relay.
+func TestAUnicodeDomainTravelsInItsASCIISpelling(t *testing.T) {
+	addr := fakeServer(t, func(conn net.Conn) error {
+		wire := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
+		if err := reply(wire, "220 test relay\r\n"); err != nil {
+			return err
+		}
+		if err := exchange(wire, "EHLO localhost", "250 test relay\r\n"); err != nil {
+			return err
+		}
+		if err := exchange(wire, "MAIL FROM:<"+from+">", "250 accepted\r\n"); err != nil {
+			return err
+		}
+		if err := exchange(wire, "RCPT TO:<kim@xn--bcher-kva.de>", "250 accepted\r\n"); err != nil {
+			return err
+		}
+		if err := exchange(wire, "DATA", "354 send message\r\n"); err != nil {
+			return err
+		}
+		payload, err := textproto.NewReader(wire.Reader).ReadDotBytes()
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(string(payload), "To: <kim@xn--bcher-kva.de>") {
+			return errors.New("the To header is not in the ASCII spelling")
+		}
+		if err := reply(wire, "250 accepted\r\n"); err != nil {
+			return err
+		}
+		return exchange(wire, "QUIT", "")
+	})
+	sender, err := NewSMTP(Config{Addr: addr, From: from, Mode: Mailpit})
+	require.NoError(t, err)
+	message := example
+	message.To = "kim@bücher.de"
+	require.NoError(t, sender.Send(context.Background(), message))
+}
+
 func TestSMTPReplyIsRedacted(t *testing.T) {
 	addr := fakeServer(t, func(conn net.Conn) error {
 		wire := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))

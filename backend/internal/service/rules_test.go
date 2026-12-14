@@ -18,16 +18,6 @@ func TestValidTimeZone(t *testing.T) {
 	}
 }
 
-func TestPlausibleEmail(t *testing.T) {
-	for _, e := range []string{"a@b", "ada@example.com", "first.last+tag@sub.example.org"} {
-		assert.True(t, plausibleEmail(e), e)
-	}
-	for _, e := range []string{"", "ada", "@example.com", "ada@", "ada lovelace@example.com", "ada@exa\tmple.com",
-		"a\x00@example.com", "ada@exam\x07ple.com", "ada\u200b@example.com", "ada@example.com\u202e"} {
-		assert.False(t, plausibleEmail(e), "%q", e)
-	}
-}
-
 // Names refuse control characters and the characters that reorder text,
 // and keep everything a name can hold, emoji sequences included.
 func TestUnusableInName(t *testing.T) {
@@ -49,10 +39,6 @@ func TestVisibleInName(t *testing.T) {
 		"\u115f\u1160", "\ufe0f", "\u2800", "\u3000\u200b", "\U000E0041"} {
 		assert.False(t, strings.ContainsFunc(n, visibleInName), "%q", n)
 	}
-}
-
-func TestNormalizeEmail(t *testing.T) {
-	assert.Equal(t, "ada@example.com", NormalizeEmail("  Ada@Example.COM\t"))
 }
 
 func TestSupportedLanguage(t *testing.T) {

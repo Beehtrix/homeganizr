@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 // Mode selects the SMTP connection security.
@@ -102,6 +104,7 @@ func (s *SMTP) Send(ctx context.Context, message Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	message.To = wireAddress(message.To)
 	payload, err := render(s.config.From, message, time.Now())
 	if err != nil {
 		return err
@@ -197,4 +200,21 @@ func deliveryError(ctx context.Context, err, fallback error) error {
 	}
 	// A relay may echo addresses or even credentials in any SMTP response.
 	return fallback
+}
+
+// wireAddress is the address as it travels: its domain in the ASCII
+// (punycode) spelling, so that a mailbox whose name is ASCII and whose domain
+// is not, stored in its Unicode spelling, still goes through a relay that
+// does not offer SMTPUTF8. An address whose domain has no ASCII spelling is
+// left as it is, and refused later.
+func wireAddress(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 || isASCII(address[at+1:]) {
+		return address
+	}
+	domain, err := idna.Lookup.ToASCII(address[at+1:])
+	if err != nil {
+		return address
+	}
+	return address[:at+1] + domain
 }

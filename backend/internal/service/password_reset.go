@@ -93,8 +93,8 @@ func NewPasswordResetService(accounts *AccountService, mail *Confirmations, rese
 	return &PasswordResetService{accounts: accounts, mail: mail, resets: resets, resetTx: resetTx, cfg: cfg}
 }
 
-// passwordResetDelivery is one reset email to send: the address as it was
-// typed (normalised), the link's token and its hash. Nothing else: whether
+// passwordResetDelivery is one reset email to send: the address in its
+// stored form (StoredEmail), the link's token and its hash. Nothing else: whether
 // the address belongs to a member is only looked up by the worker.
 type passwordResetDelivery struct {
 	email, token, requestID string
@@ -112,9 +112,9 @@ type passwordResetDelivery struct {
 // the delivery to the worker. Only the worker, after the answer, looks the
 // address up; it sends nothing to an address without a member.
 func (s *PasswordResetService) Request(ctx context.Context, email string, client Client) error {
-	email = NormalizeEmail(email)
-	if !plausibleEmail(email) || !mail.ValidAddress(email) {
-		return ErrInvalidEmail
+	email, err := StoredEmail(email)
+	if err != nil {
+		return err
 	}
 	a := s.accounts
 	limits := networkLimits(LimitPasswordResetRequest, client, s.cfg.RequestLimit, s.cfg.RequestNetworkLimit, passwordResetWindow)

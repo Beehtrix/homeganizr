@@ -9,7 +9,7 @@ import "context"
 
 // Presented is what an identity transaction may look up.
 type Presented struct {
-	// Email is a normalised email (service.NormalizeEmail).
+	// Email is the stored form of an email (service.StoredEmail).
 	Email string
 	// SessionHash is the SHA-256 of a session token.
 	SessionHash []byte
