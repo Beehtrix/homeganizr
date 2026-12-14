@@ -198,7 +198,7 @@ func withKeptCredentials(t *testing.T) (string, *sql.DB) {
 			('`+emailMember+`', '`+emailHousehold+`', 'zoe`+"\u0301"+`@example.com', '$argon2id$x', now() - interval '8 days'),
 			('`+emailFormer+`', '`+emailHousehold+`', 'zo`+"\u00e9"+`@example.com', '$argon2id$x', now() - interval '1 day'),
 			('`+emailGone+`', '`+emailHousehold+`', '`+attackerEmail+`', '$argon2id$x', now() - interval '7 days'),
-			('`+emailFifth+`', '`+emailHousehold+`', '`+"\uff49"+`vy@example.com', '$argon2id$x', now() - interval '6 days')`,
+			('`+emailFifth+`', '`+emailHousehold+`', '`+"\uff49\u0301"+`vy@example.com', '$argon2id$x', now() - interval '6 days')`,
 	)
 	// A second household for Ivy's other spelling, newer.
 	exec(t, db,
@@ -206,7 +206,7 @@ func withKeptCredentials(t *testing.T) (string, *sql.DB) {
 		`INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
 			('`+emailSixth+`', '0193a000-0000-7000-8000-0000000000a2', 'Ivy', 'magenta', 'en', true)`,
 		`INSERT INTO credentials (member_id, household_id, email, password_hash, created_at) VALUES
-			('`+emailSixth+`', '0193a000-0000-7000-8000-0000000000a2', 'i`+"\uff56"+`y@example.com', '$argon2id$x', now() - interval '2 days')`,
+			('`+emailSixth+`', '0193a000-0000-7000-8000-0000000000a2', 'i`+"\u0301"+`vy@example.com', '$argon2id$x', now() - interval '2 days')`,
 	)
 	return url, db
 }
@@ -234,8 +234,8 @@ func TestLiveCredentialsNeverStopTheMigration(t *testing.T) {
 	assert.Equal(t, attackerEmail, emailOf(t, db, credential, emailGone), "no stored form: kept")
 	assert.Equal(t, "zo\u00e9@example.com", emailOf(t, db, credential, emailFormer), "already in the stored form: it has it, though newer")
 	assert.Equal(t, "zoe\u0301@example.com", emailOf(t, db, credential, emailMember), "kept as it was")
-	assert.Equal(t, "ivy@example.com", emailOf(t, db, credential, emailFifth), "the older gets the stored form")
-	assert.Equal(t, "i\uff56y@example.com", emailOf(t, db, credential, emailSixth), "kept as it was")
+	assert.Equal(t, "\u00edvy@example.com", emailOf(t, db, credential, emailFifth), "the older gets the stored form")
+	assert.Equal(t, "i\u0301vy@example.com", emailOf(t, db, credential, emailSixth), "kept as it was")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&version))
 	assert.Equal(t, 23, version)
@@ -248,7 +248,7 @@ func TestLiveCredentialsNeverStopTheMigration(t *testing.T) {
 		notValid = append(notValid, n)
 	}
 	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{"credentials_email_nfkc", "credentials_email_unicode_domain", "invites_email_nfkc", "invites_email_unicode_domain"}, notValid,
+	assert.Equal(t, []string{"credentials_email_nfc", "credentials_email_unicode_domain", "invites_email_nfc", "invites_email_unicode_domain"}, notValid,
 		"the checks of credentials and invites leave old rows unchecked")
 
 	// Up, down, up with the kept credentials in place.
@@ -301,7 +301,7 @@ func TestAKeptCredentialAfterTheMigration(t *testing.T) {
 	// row alone; another member's update passes.
 	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET password_hash = '$argon2id$y' WHERE member_id = $1`, emailSixth)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+	assert.Contains(t, err.Error(), "credentials_email_nfc")
 	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET password_hash = '$argon2id$y' WHERE member_id = $1`, emailFifth)
 	require.NoError(t, err)
 
@@ -309,16 +309,16 @@ func TestAKeptCredentialAfterTheMigration(t *testing.T) {
 	exec(t, db, `INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
 		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', 'Ned', 'lime', 'en', false)`)
 	_, err = db.ExecContext(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
-		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', '`+"\uff4e"+`ed@example.com', '$argon2id$x')`)
+		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', 'ne`+"\u0301"+`d@example.com', '$argon2id$x')`)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+	assert.Contains(t, err.Error(), "credentials_email_nfc")
 	_, err = db.ExecContext(t.Context(), `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
 		('0193a000-0000-7000-8000-0000000000b7', '0193a000-0000-7000-8000-0000000000a2', 'me@xn--zz.other.example', '$argon2id$x')`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "credentials_email_unicode_domain")
-	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET email = 'iv`+"\uff59"+`@example.com' WHERE member_id = $1`, emailFifth)
+	_, err = db.ExecContext(t.Context(), `UPDATE credentials SET email = 'i`+"\u0301"+`vy@example.com' WHERE member_id = $1`, emailFifth)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "credentials_email_nfkc")
+	assert.Contains(t, err.Error(), "credentials_email_nfc")
 }
 
 // A database that is not UTF-8 is stopped before the migration changes
@@ -361,7 +361,7 @@ func TestARefusedInviteDoesNotStopTheMigration(t *testing.T) {
 	}
 }
 
-// After the migrations, the checks refuse an email that is not NFKC or that
+// After the migrations, the checks refuse an email that is not NFC or that
 // has a punycode label in its domain, in each of the three tables, whoever
 // writes it; a punycode-looking local part is not a domain label. A retired
 // credential and a withdrawn invite are not held to them.
@@ -385,8 +385,7 @@ func TestTheChecksRefuseAnEmailOutOfItsStoredForm(t *testing.T) {
 	}
 	for table, insert := range inserts {
 		for email, constraint := range map[string]string{
-			"ｋｉｍ@example.com":           "_email_nfkc",
-			"zoe\u0301@example.com":     "_email_nfkc",
+			"zoe\u0301@example.com":     "_email_nfc",
 			"kim@xn--bcher-kva.de":      "_email_unicode_domain",
 			"kim@mail.xn--bcher-kva.de": "_email_unicode_domain",
 		} {

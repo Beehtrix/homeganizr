@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/net/idna"
 	"golang.org/x/text/unicode/norm"
+	"golang.org/x/text/width"
 
 	"github.com/homeganizr/homeganizr/backend/internal/mail"
 )
@@ -19,38 +20,40 @@ const maxFoldRounds = 8
 // StoredEmail is the one form an email is stored, compared, looked up and
 // counted in, from whatever spelling a request sends: it returns that form,
 // or ErrInvalidEmail. Mail goes to the mailbox it went to before this form
-// existed, except where Unicode says two texts are one text (NFKC) or the
-// IDNA rules say two domains are one domain:
+// existed, except where two texts differ only by their width (full-width and
+// half-width forms), by Unicode canonical composition (NFC), or are one
+// domain by the IDNA rules:
 //
-//   - The whole text is trimmed, then cut at its last @ ("＠" and "﹫"
-//     count, as NFKC makes them "@").
-//   - The local part is lower-cased (strings.ToLower, the rule before the
-//     stored form) and put in Unicode compatibility normalisation (NFKC,
-//     which turns full-width letters into their ASCII forms), until it no
-//     longer changes. Lower case comes first, as before: "Ϲ" was stored as
-//     "ϲ", which NFKC makes "ς", where NFKC first would give "Σ", then "σ".
-//   - The domain gets no case rule of its own. One written in ASCII alone,
-//     with no label that starts with "xn--", is lower-cased, as before; it
-//     is left to the address's own rules (a@my_host.lan and a@[127.0.0.1]
-//     are addresses). Any other domain gets the IDNA lookup rules, as typed
-//     and with nothing after them, and is kept in its Unicode spelling:
-//     "xn--bcher-kva.de" and "BÜCHER.de" are both "bücher.de". A domain
-//     those rules refuse, such as a label that starts with "xn--" and does
-//     not decode, is refused.
-//   - Invisible characters are refused, before and after NFKC, never removed
+//   - The whole text is trimmed, then cut at its last @ (a full-width "＠"
+//     counts, as the width mapping makes it "@").
+//   - The local part gets the width mapping of PRECIS (RFC 8264, width.Fold:
+//     "ｋｉｍ" is "kim", a half-width katakana its full form), then lower
+//     case (strings.ToLower, the rule before the stored form), then NFC (a
+//     composed "é" and an "e" with a combining accent are one), until it no
+//     longer changes.
+//   - The domain gets no case rule of its own. One that is ASCII once width
+//     mapped, with no label that starts with "xn--", is lower-cased, as
+//     before; it is left to the address's own rules (a@my_host.lan and
+//     a@[127.0.0.1] are addresses). Any other domain gets the IDNA lookup
+//     rules, as typed and with nothing after them, and is kept in its
+//     Unicode spelling: "xn--bcher-kva.de" and "BÜCHER.de" are both
+//     "bücher.de". A domain those rules refuse, such as a label that starts
+//     with "xn--" and does not decode, is refused.
+//   - Invisible characters are refused, before and after, never removed
 //     (refusedInEmail).
 //
-// No case rule beyond strings.ToLower is applied: a wider one joins letters
-// that a mail provider, or a domain registry, may give to two people, and
-// would send the mail of one, a password reset link too, to the other. "ς"
-// and "σ", "ı" and "i", "ß" and "ss" stay different addresses, in the local
-// part and in the domain. Dots, plus tags and letters that only look alike (a
-// Cyrillic "а" and a Latin "a") are not folded either. The mail counters
-// alone join more (mailboxKey).
+// Nothing else is joined: a wider rule joins texts that a mail provider,
+// which keeps NFC forms apart (RFC 6530), or a domain registry may give to
+// two people, and would send the mail of one, a password reset link too, to
+// the other. The other compatibility characters (the ligature "ﬁ", the long
+// "ſ", a superscript, the Thai "ำ") are neither folded nor refused: they stay
+// different addresses, as they were. So do "ς" and "σ", "ı" and "i", "ß" and
+// "ss", dots, plus tags and letters that only look alike (a Cyrillic "а" and
+// a Latin "a"). The mail counters alone join more (mailboxKey).
 //
 // The shape, the length and whether the address can be mailed are checked on
-// the result, since NFKC can change all three. The function is pure and
-// idempotent: StoredEmail of its own result is that result.
+// the result, since the width mapping can change all three. The function is
+// pure and idempotent: StoredEmail of its own result is that result.
 func StoredEmail(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", ErrInvalidEmail
@@ -79,11 +82,11 @@ func StoredEmail(raw string) (string, error) {
 	return email, nil
 }
 
-// foldLocalPart is strings.ToLower then NFKC, repeated until the text no
-// longer changes. ok is false for a text that does not settle.
+// foldLocalPart is the width mapping, strings.ToLower and NFC, repeated until
+// the text no longer changes. ok is false for a text that does not settle.
 func foldLocalPart(local string) (string, bool) {
 	for range maxFoldRounds {
-		next := norm.NFKC.String(strings.ToLower(local))
+		next := norm.NFC.String(strings.ToLower(width.Fold.String(local)))
 		if next == local {
 			return local, true
 		}
@@ -92,33 +95,32 @@ func foldLocalPart(local string) (string, bool) {
 	return "", false
 }
 
-// lastAt is the byte index of the last character that is an @ once in
-// NFKC: "@", the full-width "＠" or the small "﹫". The text is cut there,
-// so that the domain reaches the IDNA rules as it was typed.
+// lastAt is the byte index of the last character that is an @ once width
+// mapped: "@" or the full-width "＠". The text is cut there, so that the
+// domain reaches the IDNA rules as it was typed.
 func lastAt(email string) int {
 	for i := len(email); i > 0; {
 		r, size := utf8.DecodeLastRuneInString(email[:i])
 		i -= size
-		if r == '@' || r == '\uff20' || r == '\ufe6b' {
+		if r == '@' || r == '\uff20' {
 			return i
 		}
 	}
 	return -1
 }
 
-// storedDomain is the stored form of a domain as typed: once in NFKC, a
-// domain in ASCII with no punycode label is lower-cased; any other gets its
-// Unicode spelling by the IDNA lookup rules (mapped, validated, punycode
-// labels decoded), or false when those rules refuse it or a label that
-// starts with "xn--" is left. The IDNA rules get the domain as typed, not in
-// NFKC: they map some characters otherwise than NFKC does (the lunate sigma
-// "ϲ" is "σ" to them and "ς" to NFKC), and mail goes where they say.
+// storedDomain is the stored form of a domain as typed: a domain that is
+// ASCII once width mapped, with no punycode label, is lower-cased; any other
+// gets its Unicode spelling by the IDNA lookup rules (mapped, validated,
+// punycode labels decoded), or false when those rules refuse it or a label
+// that starts with "xn--" is left. The IDNA rules get the domain as typed:
+// mail goes where they say.
 func storedDomain(typed string) (string, bool) {
 	// A domain written in ASCII alone, with no punycode label, has one
 	// spelling once lower-cased: the IDNA rules would add nothing but
 	// refusals of addresses that work, such as a@my_host.lan or
 	// a@[127.0.0.1].
-	if domain := norm.NFKC.String(typed); !punycodeOrUnicode(domain) {
+	if domain := width.Fold.String(typed); !punycodeOrUnicode(domain) {
 		return strings.ToLower(domain), true
 	}
 	ascii, err := idna.Lookup.ToASCII(typed)
@@ -192,11 +194,11 @@ func punycodeOrUnicode(domain string) bool {
 }
 
 // validStoredEmail checks the stored form: no space, something on both sides
-// of the last @, at most maxEmailChars characters, NFKC, and a bare mailbox
+// of the last @, at most maxEmailChars characters, NFC, and a bare mailbox
 // that mail can be sent to.
 func validStoredEmail(email string) bool {
 	if email == "" || utf8.RuneCountInString(email) > maxEmailChars || strings.ContainsFunc(email, unicode.IsSpace) ||
-		strings.ContainsFunc(email, refusedInEmail) || !norm.NFKC.IsNormalString(email) {
+		strings.ContainsFunc(email, refusedInEmail) || !norm.NFC.IsNormalString(email) {
 		return false
 	}
 	at := strings.LastIndexByte(email, '@')

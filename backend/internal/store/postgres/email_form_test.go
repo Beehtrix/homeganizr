@@ -13,7 +13,7 @@ import (
 )
 
 // A writer that skips the stored form (service.StoredEmail) is refused by
-// the database: an email that is not NFKC, or whose domain has a punycode
+// the database: an email that is not NFC, or whose domain has a punycode
 // label, breaks a check, through the repositories and the application role.
 func TestTheDatabaseRefusesAnEmailOutOfItsStoredForm(t *testing.T) {
 	d := newTenancyDB(t)
@@ -27,8 +27,7 @@ func TestTheDatabaseRefusesAnEmailOutOfItsStoredForm(t *testing.T) {
 		return ""
 	}
 	for email, suffix := range map[string]string{
-		"ｋｉｍ@example.com":           "_email_nfkc",
-		"kim\u0301@example.com":     "_email_nfkc",
+		"kim\u0301@example.com":     "_email_nfc",
 		"kim@xn--bcher-kva.de":      "_email_unicode_domain",
 		"kim@mail.xn--bcher-kva.de": "_email_unicode_domain",
 	} {

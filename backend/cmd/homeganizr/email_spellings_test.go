@@ -173,3 +173,45 @@ func TestCreatingAHouseholdWithAnotherSpellingOfAMembersEmail(t *testing.T) {
 	acceptedSignup(t, ask(zoeDecomposed))
 	noMail(t, s.mailbox)
 }
+
+// Two texts that only a compatibility mapping makes alike are two mailboxes:
+// a provider that keeps NFC forms apart may give them to two people. The Thai
+// "คำ" as a keyboard types it (sara am, U+0E33), and the same word with the
+// nikhahit and sara aa (U+0E4D U+0E32).
+const (
+	thaiComposed   = "คำ@mail.example"
+	thaiDecomposed = "คํา@mail.example"
+)
+
+// A reset asked for with the other spelling finds no member and sends
+// nothing: the holder of that mailbox cannot take the member's account.
+func TestAResetForACompatibilitySpellingFindsNoMember(t *testing.T) {
+	s := newAppStack(t, proxiedConfig())
+	s.createHousehold(t, thaiComposed, "en")
+	var stored string
+	require.NoError(t, s.superuser.QueryRow(t.Context(), `SELECT email FROM credentials`).Scan(&stored))
+	assert.Equal(t, thaiComposed, stored, "kept as typed")
+
+	s.askedReset(t, thaiDecomposed, "X-Forwarded-For", "198.51.100.9")
+	noMail(t, s.mailbox)
+	assert.Equal(t, http.StatusUnauthorized, s.signInFrom(t, "198.51.100.9", thaiDecomposed, testPassword), "no account for that spelling")
+	assert.Equal(t, http.StatusOK, s.signInFrom(t, home, thaiComposed, testPassword), "the member's password still works")
+
+	s.askedReset(t, thaiComposed, "X-Forwarded-For", "198.51.100.10")
+	assert.Equal(t, thaiComposed, s.mailbox.receive(t).To, "the member's own spelling reaches the member")
+}
+
+// An invite goes to the spelling the owner typed, and the other spelling is
+// another address, not "Already invited".
+func TestAnInviteToACompatibilitySpellingIsAnotherAddress(t *testing.T) {
+	s := newInviteAppStack(t, appConfig(testHTTPConfig()))
+	ada := membersAPI{s, s.createHousehold(t, "ada@example.com", "en")}
+	inv := ada.invite(t, "Kham", thaiComposed)
+	assert.Equal(t, thaiComposed, inv.Email)
+	assert.Equal(t, thaiComposed, s.mailbox.receive(t).To)
+
+	other := ada.invite(t, "Kham", thaiDecomposed)
+	assert.Equal(t, thaiDecomposed, other.Email)
+	assert.Equal(t, thaiDecomposed, s.mailbox.receive(t).To)
+	assert.Len(t, ada.invites(t), 2)
+}

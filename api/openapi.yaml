@@ -3052,11 +3052,12 @@ components:
           description: >-
             The email the person signs in with. It belongs to one member across
             the deployment, whatever its spelling: it is stored and compared
-            trimmed, in Unicode compatibility form (NFKC, which turns
-            full-width letters into ASCII ones) and lower case, with its
-            domain in the Unicode spelling (xn--bcher-kva.de is bücher.de).
-            Dots, plus tags and letters that only look alike stay different
-            addresses. One that is not an email address in that form (no @
+            trimmed, with full-width and half-width forms in their normal
+            width, in lower case and in Unicode canonical composition (NFC),
+            with its domain in the Unicode spelling of the IDNA rules
+            (xn--bcher-kva.de is bücher.de). Dots, plus tags, letters that
+            only look alike and other compatibility characters (a ligature, a
+            superscript) stay different addresses. One that is not an email address in that form (no @
             with text on both sides, spaces in it, a domain the IDNA lookup
             rules refuse, or longer than 254 characters), or that holds an
             invisible character (a control, format or default-ignorable

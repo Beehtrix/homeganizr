@@ -67,7 +67,7 @@ var errNotUTF8 = errors.New("the database is not in the UTF8 server encoding, wh
 // The checks, on the live rows only: the scope of the unique indexes. A
 // retired credential or a withdrawn invite keeps whatever email it had when
 // that email has no stored form. Each check states the stored form's two
-// rules: NFKC, and no domain label (after the last @) that starts with
+// rules: NFC, and no domain label (after the last @) that starts with
 // "xn--". They do not compute the form: Go is the only authority on it, and
 // nothing here depends on the database's locale. The lower-case checks of
 // 00003, 00005 and 00008 stay.
@@ -91,11 +91,11 @@ var emailStoredFormChecks = []struct {
 	table, name, check string
 	notValid           bool
 }{
-	{"public.credentials", "credentials_email_nfkc", `retired_at IS NOT NULL OR email IS NFKC NORMALIZED`, true},
+	{"public.credentials", "credentials_email_nfc", `retired_at IS NOT NULL OR email IS NFC NORMALIZED`, true},
 	{"public.credentials", "credentials_email_unicode_domain", `retired_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`, true},
-	{"public.invites", "invites_email_nfkc", `deleted_at IS NOT NULL OR email IS NFKC NORMALIZED`, true},
+	{"public.invites", "invites_email_nfc", `deleted_at IS NOT NULL OR email IS NFC NORMALIZED`, true},
 	{"public.invites", "invites_email_unicode_domain", `deleted_at IS NOT NULL OR email !~ '@([^@.]*\.)*xn--[^@]*$'`, true},
-	{"public.pending_household_confirmations", "pending_household_confirmations_email_nfkc", `email IS NFKC NORMALIZED`, false},
+	{"public.pending_household_confirmations", "pending_household_confirmations_email_nfc", `email IS NFC NORMALIZED`, false},
 	{"public.pending_household_confirmations", "pending_household_confirmations_email_unicode_domain", `email !~ '@([^@.]*\.)*xn--[^@]*$'`, false},
 }
 
@@ -326,9 +326,9 @@ func (r credentialRow) wins(other credentialRow) bool {
 
 func storeInviteEmails(ctx context.Context, tx *sql.Tx) (rewritten, withdrawn, left int, err error) {
 	type row struct {
-		id, household, email, form string
+		id, household, email, form  string
 		waiting, ok, withdraw, left bool
-		sent, created              time.Time
+		sent, created               time.Time
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id::text, household_id::text, email, deleted_at IS NULL, sent_at, created_at
