@@ -222,9 +222,9 @@ func newAppStackSending(t *testing.T, cfg config.Config, hashing func(int, int, 
 		publicWith: func(h config.HTTPConfig) http.Handler {
 			return newPublicHandler(apiHandler, srv, m, h, logger, a.clients)
 		},
-		liveChecks:   checks,
-		livePings:     pings,
-		mailbox:       mailbox,
+		liveChecks: checks,
+		livePings:  pings,
+		mailbox:    mailbox,
 		otherInstance: func(t *testing.T) service.RollForwarder {
 			t.Helper()
 			other, err := wireApp(ctx, wiring{
