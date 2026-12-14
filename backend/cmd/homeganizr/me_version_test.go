@@ -206,10 +206,26 @@ func TestAJoinDuringAZoneChangeNeverSharesOneVersionBetweenTwoZones(t *testing.T
 		assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	}()
 	// Without the join's hold on the household the zone change commits now;
-	// with it, it waits for the join.
-	select {
-	case <-zoneDone:
-	case <-time.After(500 * time.Millisecond):
+	// with it, it waits for a lock. Release the join only when one of the two
+	// is so, never after a fixed wait.
+	zoneWaits := false
+	require.Eventually(t, func() bool {
+		select {
+		case <-zoneDone:
+			return true
+		default:
+		}
+		var n int
+		err := s.superuser.QueryRow(ctx, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND pid <> pg_backend_pid()
+				AND wait_event_type = 'Lock' AND query ILIKE '%UPDATE households%SET time_zone%'`).Scan(&n)
+		zoneWaits = err == nil && n == 1
+		return zoneWaits
+	}, 10*time.Second, 10*time.Millisecond,
+		"the zone change neither finished nor waits for a lock on the household: the test cannot tell whether the join holds the household")
+	if !zoneWaits {
+		t.Log("the zone change committed while the join was held")
 	}
 	release()
 	j := <-joinDone
