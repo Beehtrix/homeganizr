@@ -12,6 +12,7 @@ import (
 	"github.com/homeganizr/homeganizr/backend/internal/mail"
 	"github.com/homeganizr/homeganizr/backend/internal/observability"
 	"github.com/homeganizr/homeganizr/backend/internal/store"
+	"golang.org/x/text/language"
 )
 
 const (
@@ -235,13 +236,19 @@ func (s *Confirmations) message(job confirmationDelivery, used bool) mail.Messag
 		subject, body, linkText = i18n.MailExistingAccountSubject, i18n.MailExistingAccountBody, i18n.MailExistingAccountLink
 		link = s.origin + "/signin"
 	}
-	linkLabel := i18n.Render(lang, linkText, nil)
 	return mail.Message{
 		To: job.email, Link: link,
 		Subject: i18n.Render(lang, subject, nil), Text: i18n.Render(lang, body, nil),
-		LinkText: linkLabel,
-		LinkLine: i18n.Render(lang, i18n.MailLinkLine, i18n.Data{"Text": linkLabel, "Link": link}),
+		LinkText: i18n.Render(lang, linkText, nil),
+		LinkLine: linkLine(lang, linkText, link),
 	}
+}
+
+// linkLine renders the plain-text line that carries a link in the member's
+// language, so each catalogue can place punctuation before the colon itself.
+func linkLine(lang language.Tag, linkText i18n.MessageID, link string) string {
+	label := i18n.Render(lang, linkText, nil)
+	return i18n.Render(lang, i18n.MailLinkLine, i18n.Data{"Text": label, "Link": link})
 }
 
 func (s *Confirmations) Confirm(ctx context.Context, token, password string, client Client) (SignedIn, error) {

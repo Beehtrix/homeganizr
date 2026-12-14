@@ -958,4 +958,5 @@ other = "Bonjour,\n\nUn nouveau mot de passe a été demandé pour le compte Hom
 other = "Choisis un nouveau mot de passe"
 
 ["mail.link_line"]
-other = "{{.Text}} : {{.Link}}"
+description = "Courriel : la ligne en texte brut qui porte un lien, avec le libellé avant les deux points et le lien après."
+other = "{{.Text}}\u00a0: {{.Link}}"

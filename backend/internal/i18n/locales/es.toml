@@ -960,4 +960,5 @@ other = "Hola,\n\nSe pidió una contraseña nueva para la cuenta de Homeganizr d
 other = "Elige una contraseña nueva"
 
 ["mail.link_line"]
+description = "Correo: la línea de texto plano que lleva un enlace, con la etiqueta antes de los dos puntos y el enlace después."
 other = "{{.Text}}: {{.Link}}"

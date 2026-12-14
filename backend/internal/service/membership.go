@@ -636,6 +636,7 @@ func (s *MembershipService) message(job inviteDelivery, used bool) mail.Message 
 	m.Text = i18n.RenderPlural(lang, i18n.MailInviteBody, job.days, data)
 	m.Link = s.mail.origin + "/join#token=" + job.token
 	m.LinkText = i18n.Render(lang, i18n.MailInviteLink, nil)
+	m.LinkLine = linkLine(lang, i18n.MailInviteLink, m.Link)
 	return m
 }
 

@@ -1270,4 +1270,5 @@ description = "Password reset email: the text of the link that opens the new-pas
 other = "Choose a new password"
 
 ["mail.link_line"]
+description = "Mail: the plain-text line that carries a link, with the label before the colon and the link after it."
 other = "{{.Text}}: {{.Link}}"
