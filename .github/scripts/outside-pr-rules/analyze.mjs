@@ -18,6 +18,7 @@ import {
   isCountedChange,
   isFork,
   isLogin,
+  isOutsideAuthor,
   isRepo,
   isSha,
   parseFixesLine,
@@ -45,7 +46,8 @@ export function analyze(input, nonce) {
   const issueText = input.issue && !input.issue.isPullRequest ? `${input.issue.title ?? ""}\n${input.issue.body ?? ""}` : "";
   const size = checkSize(files, pr.changed_files);
   const rate = checkRate(input.runs.author, input.runs.repo);
-  const waiting = waitingRule(input.openPulls, pr.number);
+  // author_association is set by GitHub. Only an author that is positively outside the team can be closed for the limit.
+  const waiting = waitingRule(input.openPulls, pr.number, isOutsideAuthor(pr.author_association));
   // A list of files that is not complete is not read at all: no file check may say pass or fail about files nobody read.
   const numbers = size.unread ? { total: 0, unread: 0, read: 0, lock: 0, generated: 0, nothing: 0, hits: [] } : findNumbers(files);
   const protectedPaths = size.unread ? { state: "unchecked", hits: [], total: 0 } : checkProtected(files, issueText);

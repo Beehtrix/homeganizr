@@ -46,3 +46,13 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
     },
   };
 }
+
+export const MAX_OPEN_PULLS_READ = 1000;
+
+// The open pull requests of one author (the login is compared without case). Fails when there are too many open pull requests to
+// read them all: a partial list must never decide which pull requests are the oldest.
+export async function openPullsOfAuthor(api, repo, author) {
+  const allOpen = await api.paginate(`/repos/${repo}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
+  if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
+  return allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
+}

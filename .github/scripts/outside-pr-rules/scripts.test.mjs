@@ -494,12 +494,12 @@ test("finish: a run that is not a manual dry run exits as the old rule did, for 
                       RENDER_OUTCOME === "success" &&
                       POST_OUTCOME === "skipped" &&
                       POST === "false" &&
-                      ["pull_request", "not_checked", "nothing_to_change"].includes(OUTCOME) &&
+                      ["pull_request", "not_checked", "nothing_to_change", "over_limit"].includes(OUTCOME) &&
                       UNCHECKED_ERROR === "false";
                     assert.equal(exitsGreen(env), old || dryGreen, JSON.stringify(env));
                   }
   assert.ok(count > 100000 && dryCount > 10000, `${count} ${dryCount}`);
-  assert.deepEqual(DRY_RUN_OUTCOMES, ["pull_request", "not_checked", "nothing_to_change"]);
+  assert.deepEqual(DRY_RUN_OUTCOMES, ["pull_request", "not_checked", "nothing_to_change", "over_limit"]);
 });
 
 test("finish: the table can fail (a wrong rule is caught)", () => {

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { analyze } from "./analyze.mjs";
-import { makeApi } from "./github.mjs";
+import { makeApi, openPullsOfAuthor } from "./github.mjs";
 import {
   BASE_BRANCH,
   MAX_CHANGED_FILES,
@@ -28,7 +28,6 @@ import {
   resolveRunMode,
 } from "./rules.mjs";
 
-const MAX_OPEN_PULLS_READ = 1000;
 const BLOB_READS_AT_ONCE = 10;
 
 // The blob id of `path` in the base repository at the base commit of the pull request, or null when it cannot be read or the
@@ -109,9 +108,7 @@ export async function readPullRequest(api, repo, number, mode) {
     if (raw && sameRepo) issue = { state: raw.state, isPullRequest: raw.pull_request !== undefined, title: raw.title, body: raw.body };
   }
 
-  const allOpen = await api.paginate(`${base}/pulls?state=open`, { maxPages: MAX_OPEN_PULLS_READ / 100 });
-  if (allOpen.length >= MAX_OPEN_PULLS_READ) throw new Error("too many open pull requests to count the oldest ones of the author");
-  const openPulls = allOpen.filter((p) => String(p.user?.login).toLowerCase() === author.toLowerCase());
+  const openPulls = await openPullsOfAuthor(api, repo, author);
 
   // The head must not have moved while we read: else the pieces would come from two different commits.
   const again = await api.get(`${base}/pulls/${number}`);

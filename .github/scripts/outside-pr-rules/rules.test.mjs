@@ -679,7 +679,7 @@ const validFacts = () => ({
   modelAsked: true,
   size: { lines: 1, files: 1, chars: 1, tooLarge: false, unread: false },
   rate: { authorRuns: 1, repoRuns: 1, over: false },
-  waiting: { openCount: 1, waits: false },
+  waiting: { openCount: 1, waits: false, closes: false, keep: [] },
   fixes: { state: "pass", code: "ok", issue: 7 },
   agent: { found: true },
   numbers: { total: 0, unread: 0, read: 1, lock: 0, generated: 0, nothing: 0, hits: [] },

@@ -397,14 +397,28 @@ export function checkTests(files) {
 }
 
 // ---- Check 6: the waiting rule ----
-// openPulls: the open pull requests of the author, [{ number, created_at }]. The two oldest are live (drafts count).
-export function waitingRule(openPulls, number) {
+// openPulls: the open pull requests of the author, [{ number, created_at }]. The two oldest are live (drafts count). A tie in
+// creation time is broken by the number.
+// outside: the author is positively known to be outside the team (see isOutsideAuthor).
+// closes: the one case that closes a pull request. It needs all of these: the pull request waits, the author is outside, the pull
+// request is in the list that was read, and every creation time could be read. keep: the two live pull requests (empty when it
+// does not close). The decision comes from the API data only, never from text that the contributor writes.
+export function waitingRule(openPulls, number, outside = false) {
   const list = openPulls.map((p) => ({ number: p.number, at: Date.parse(p.created_at) }));
-  if (!list.some((p) => p.number === number)) list.push({ number, at: Number.POSITIVE_INFINITY });
+  const listed = list.some((p) => p.number === number);
+  if (!listed) list.push({ number, at: Number.POSITIVE_INFINITY });
+  const readable = list.every((p) => p.at === Number.POSITIVE_INFINITY || Number.isFinite(p.at));
   list.sort((a, b) => (a.at === b.at ? a.number - b.number : a.at - b.at));
   const live = list.slice(0, MAX_LIVE_PULL_REQUESTS).map((p) => p.number);
-  return { openCount: list.length, waits: !live.includes(number) };
+  const waits = !live.includes(number);
+  const closes = waits && outside === true && listed && readable;
+  return { openCount: list.length, waits, closes, keep: closes ? live : [] };
 }
+
+// The author associations that GitHub sets for someone who is not on the team. Any other value, an unknown or a missing one
+// included, is "not known to be outside": such a pull request is never closed.
+export const OUTSIDE_ASSOCIATIONS = ["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"];
+export const isOutsideAuthor = (association) => typeof association === "string" && OUTSIDE_ASSOCIATIONS.includes(association);
 
 // ---- Size and hourly limits ----
 export function checkSize(files, changedFiles) {
@@ -465,6 +479,12 @@ export function validateFacts(raw) {
   if (!s || !isInt(s.lines) || !isInt(s.files) || !isInt(s.chars) || typeof s.tooLarge !== "boolean" || typeof s.unread !== "boolean") throw new Error("facts: size");
   if (!r || !isInt(r.authorRuns) || !isInt(r.repoRuns) || typeof r.over !== "boolean") throw new Error("facts: rate");
   if (!w || !isInt(w.openCount) || typeof w.waits !== "boolean") throw new Error("facts: waiting");
+  // closes and keep: the close decision of the gather job. A closing pull request waits, and names the two live ones.
+  const closes = w.closes === undefined ? false : w.closes;
+  const keep = w.keep === undefined ? [] : w.keep;
+  if (typeof closes !== "boolean" || !Array.isArray(keep) || !keep.every((n) => isInt(n, 9999999) && n >= 1)) throw new Error("facts: waiting");
+  if (closes && !(w.waits && keep.length === MAX_LIVE_PULL_REQUESTS && new Set(keep).size === keep.length && !keep.includes(f.number))) throw new Error("facts: waiting");
+  if (!closes && keep.length > 0) throw new Error("facts: waiting");
   if (!x || !["pass", "fail"].includes(x.state) || !FIX_CODES.includes(x.code) || !(x.issue === null || isInt(x.issue, 9999999)))
     throw new Error("facts: fixes");
   if (!a || typeof a.found !== "boolean") throw new Error("facts: agent");
@@ -483,7 +503,7 @@ export function validateFacts(raw) {
     modelAsked: f.modelAsked,
     size: { lines: s.lines, files: s.files, chars: s.chars, tooLarge: s.tooLarge, unread: s.unread },
     rate: { authorRuns: r.authorRuns, repoRuns: r.repoRuns, over: r.over },
-    waiting: { openCount: w.openCount, waits: w.waits },
+    waiting: { openCount: w.openCount, waits: w.waits, closes, keep: [...keep] },
     fixes: { state: x.state, code: x.code, issue: x.issue },
     agent: { found: a.found },
     numbers: { total: n.total, unread: n.unread, read: n.read, lock: n.lock, generated: n.generated, nothing: n.nothing, hits: n.hits.map((h) => ({ path: h.path, line: h.line, kind: h.kind })) },
