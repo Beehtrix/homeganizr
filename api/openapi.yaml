@@ -79,7 +79,8 @@ paths:
           description: >-
             The request fits the contract but a signup rule refuses it.
             The translated error identifies an unusable name (invalid_name:
-            blank, too long, or holding a forbidden character), an invalid address (invalid_email), a password shorter than 10
+            blank, too long, or holding a forbidden character), an invalid address (invalid_email: see the email of the
+            request), a password shorter than 10
             characters (password_too_short), or an unknown IANA time zone
             (invalid_time_zone).
           content:
@@ -247,9 +248,14 @@ paths:
                 $ref: "#/components/schemas/Error"
         "422":
           description: >-
-            The email holds control characters, which no account's email can
-            (code invalid_email). The try counts against the network address
-            like a wrong one.
+            The email is not an email address once put in its stored form, or
+            holds an invisible character (a control, format or
+            default-ignorable character, a Hangul filler, or an unassigned
+            code point), which no account's email can (code invalid_email). The
+            try counts against the network address like a wrong one. Any other
+            spelling of an account's email, such as full-width letters, a
+            decomposed accent or the punycode spelling of the domain, is that
+            account's email.
           content:
             application/json:
               schema:
@@ -857,7 +863,8 @@ paths:
           description: >-
             The request fits the contract but the name cannot be used (code
             invalid_name: blank, too long, or holding a forbidden character),
-            the email is not an email address (code invalid_email), or the
+            the email is not an email address or holds an invisible character
+            (code invalid_email), or the
             password is not the owner's (code wrong_password; nothing was
             created or sent, and the owner stays signed in). The message is
             translated.
@@ -1078,8 +1085,9 @@ paths:
                 $ref: "#/components/schemas/Error"
         "422":
           description: >-
-            The email is not written as an email address (code invalid_email).
-            Only the shape is checked; the message is translated.
+            The email is not written as an email address, or holds an
+            invisible character (code invalid_email). Only the shape is
+            checked; the message is translated.
           content:
             application/json:
               schema:
@@ -3043,10 +3051,18 @@ components:
           type: string
           description: >-
             The email the person signs in with. It belongs to one member across
-            the deployment. One that is not an email address (no @ with text on
-            both sides, or spaces or control characters in it, or longer than
-            254 characters once trimmed) is refused with 422 and code
-            invalid_email. At most 600 characters as sent.
+            the deployment, whatever its spelling: it is stored and compared
+            trimmed, in Unicode compatibility form (NFKC, which turns
+            full-width letters into ASCII ones) and lower case, with its
+            domain in the Unicode spelling (xn--bcher-kva.de is bücher.de).
+            Dots, plus tags and letters that only look alike stay different
+            addresses. One that is not an email address in that form (no @
+            with text on both sides, spaces in it, a domain the IDNA lookup
+            rules refuse, or longer than 254 characters), or that holds an
+            invisible character (a control, format or default-ignorable
+            character, a Hangul filler, or an unassigned code point), is
+            refused with 422 and code invalid_email. At most 600 characters as
+            sent.
           maxLength: 600
           example: sam@example.com
         password:
@@ -3310,7 +3326,9 @@ components:
           example: Kim
         email:
           type: string
-          description: The address the invite was sent to, as stored (lower-case).
+          description: >-
+            The address the invite was sent to, in its stored form (see
+            HouseholdSignup's email).
           example: kim@example.com
         expires_at:
           type: string
@@ -3348,10 +3366,12 @@ components:
         email:
           type: string
           description: >-
-            The address to send the invite to; stored trimmed and lower-case.
-            One that is not an email address, or is longer than 254
-            characters once trimmed, is refused with 422 and code
-            invalid_email. At most 600 characters as sent.
+            The address to send the invite to, stored and compared in the
+            stored form of an email (see HouseholdSignup's email): another
+            spelling of a waiting invite's address is that address. One that
+            is not an email address in that form, holds an invisible
+            character, or is longer than 254 characters, is refused with 422
+            and code invalid_email. At most 600 characters as sent.
           maxLength: 600
           example: kim@example.com
     AcceptInviteRequest:
@@ -3382,8 +3402,10 @@ components:
         email:
           type: string
           description: >-
-            The email the member signs in with. Only its shape is checked; the
-            answer never says whether it belongs to a member.
+            The email the member signs in with, in any spelling (see
+            HouseholdSignup's email): the link goes to the stored address.
+            Only its shape is checked; the answer never says whether it
+            belongs to a member.
           minLength: 1
           maxLength: 254
     PasswordResetCompletion:
