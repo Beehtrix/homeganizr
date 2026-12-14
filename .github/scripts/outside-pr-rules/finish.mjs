@@ -54,12 +54,14 @@ export const GENERIC_RED_SENTENCE = "outside-pr-rules: red (a rule is broken, a 
 export const redSentence = (outcome) => (Object.hasOwn(RED_SENTENCES, outcome) ? RED_SENTENCES[outcome] : GENERIC_RED_SENTENCE);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (isManualDryRun(process.env) && isDryRunGreen(process.env)) {
+  // The exit code comes from this one call and nothing else. The branches below only choose the sentence.
+  const green = exitsGreen(process.env);
+  process.exitCode = green ? 0 : 1;
+  if (green && isManualDryRun(process.env) && isDryRunGreen(process.env)) {
     console.log(`outside-pr-rules: dry run finished. Verdict for the pull request: ${DRY_RUN_VERDICTS[process.env.OUTCOME]}. The job is green because a dry run reports on the check, not on the pull request.`);
-  } else if (isGreen(process.env)) {
+  } else if (green) {
     console.log("outside-pr-rules: green");
   } else {
     console.error(redSentence(process.env.OUTCOME));
-    process.exitCode = 1;
   }
 }

@@ -250,6 +250,26 @@ test("finish: the script exits with a failure unless green", () => {
   assert.equal(exit({}), 1);
 });
 
+test("finish: the real exit code of the script equals exitsGreen, for environments of the table", () => {
+  const script = path.join(HERE, "finish.mjs");
+  const base = { RENDER_OUTCOME: "success", OUTCOME: "pull_request", UNCHECKED_ERROR: "false" };
+  const pr = { ...base, EVENT_NAME: "pull_request", INPUT_DRY_RUN: "", INPUT_ASK_MODEL: "" };
+  const dry = { ...base, EVENT_NAME: "workflow_dispatch", INPUT_DRY_RUN: "true", INPUT_ASK_MODEL: "", RESULT: "red", POST: "false", POST_OUTCOME: "skipped" };
+  const cases = [
+    ["pull request event, broken rule", { ...pr, RESULT: "red", POST: "true", POST_OUTCOME: "success" }, 1],
+    ["pull request event, green", { ...pr, RESULT: "green", OUTCOME: "nothing_to_change", POST: "true", POST_OUTCOME: "success" }, 0],
+    ["manual dry run, broken rule", dry, 0],
+    ["manual dry run, unchecked error", { ...dry, UNCHECKED_ERROR: "true" }, 1],
+    ["manual run, dry run off, broken rule", { ...dry, INPUT_DRY_RUN: "false", POST: "true", POST_OUTCOME: "success" }, 1],
+    ["pull_request_target with dry run input, broken rule", { ...dry, EVENT_NAME: "pull_request_target" }, 1],
+  ];
+  for (const [name, env, expected] of cases) {
+    const status = spawnSync(process.execPath, [script], { env, encoding: "utf8" }).status;
+    assert.equal(status, expected, name);
+    assert.equal(status, exitsGreen(env) ? 0 : 1, name);
+  }
+});
+
 // ---- render.mjs as a process: files and outputs ----
 test("render script: writes the comment and the outputs, and exits 0 even for red (finish decides)", () => {
   const env = setup({ factsText: JSON.stringify(facts()), modelText: modelOutput() });
