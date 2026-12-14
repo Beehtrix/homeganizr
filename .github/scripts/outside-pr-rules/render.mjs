@@ -30,7 +30,7 @@ export function renderHeading({ mode, number, outcome, reason, post, unchecked }
   if (outcome === "pull_request") {
     lines.push("", `The check ran to the end. The pull request breaks a rule. The job is red because of the pull request. The workflow did not fail.${unchecked ? " A part of the pull request was also not checked. The comment below says which part." : ""}`);
   } else if (outcome === "not_checked") {
-    lines.push("", "The check ran to the end. No rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked.");
+    lines.push("", "No checked rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked.");
   } else if (outcome === "nothing_to_change") {
     lines.push("", "The check ran to the end and found nothing to change. This is not a review, and not a statement that every rule is met.");
   } else {

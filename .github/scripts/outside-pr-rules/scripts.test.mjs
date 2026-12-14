@@ -299,7 +299,7 @@ test("heading: the four outcomes", () => {
   const unchecked = run({ factsText: JSON.stringify(facts()) });
   assert.equal(unchecked.result, "red");
   assert.equal(unchecked.outcome, "not_checked");
-  assert.ok(unchecked.heading.endsWith("The check ran to the end. No rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked."), unchecked.heading);
+  assert.ok(unchecked.heading.endsWith("No checked rule is broken, but a part of the pull request was not checked. The comment below says which part. The job is red because the check never reports that the rules are met when a part is not checked."), unchecked.heading);
   assert.doesNotMatch(unchecked.heading, /workflow did not fail|because of the pull request/);
   // a broken rule and a part not checked: pull_request, with one more sentence
   const both = run({ factsText: JSON.stringify(brokenFacts()) });
@@ -377,8 +377,19 @@ test("heading: no text of the pull request or of the model is in the heading", (
   assert.doesNotMatch(badNumber.heading, /Ignore/);
 });
 
+test("heading: a pull request that waits, with no Fixes line, does not claim that the check ran to the end", () => {
+  const waiting = run({ factsText: JSON.stringify(facts({ waiting: { openCount: 5, waits: true }, fixes: { state: "fail", code: "missing", issue: null }, modelAsked: false })) });
+  assert.equal(waiting.outcome, "not_checked");
+  assert.equal(waiting.result, "red");
+  assert.match(waiting.heading, /No checked rule is broken, but a part of the pull request was not checked\./);
+  assert.doesNotMatch(waiting.heading, /ran to the end/);
+  assert.doesNotMatch(waiting.heading.replace(/No checked rule is broken/g, ""), /No rule is broken|no rule is broken/);
+  assert.doesNotMatch(RED_SENTENCES.not_checked, /ran to the end/);
+  assert.doesNotMatch(RED_SENTENCES.not_checked.replace(/No checked rule is broken/g, ""), /no rule is broken/i);
+});
+
 test("finish: the line of not_checked", () => {
-  assert.equal(RED_SENTENCES.not_checked, "outside-pr-rules: red because a part was not checked. The check ran to the end and no rule is broken. The check never reports that the rules are met when a part is not checked.");
+  assert.equal(RED_SENTENCES.not_checked, "outside-pr-rules: red because a part was not checked. No checked rule is broken. The check never reports that the rules are met when a part is not checked.");
 });
 
 test("finish: a different sentence for each outcome, the generic one otherwise, and the exit code never depends on it", () => {
@@ -1039,6 +1050,7 @@ test("workflow: the step that calls the model has no GitHub token, and the model
 const MODEL_FLAG_ALLOW_LIST = ["--disable-slash-commands", "--json-schema", "--max-budget-usd", "--model", "--no-session-persistence", "--output-format", "--restricted", "--strict-mcp-config", "--system-prompt", "--tools"];
 // The only expansions in the lines of the claude command, exactly as written now.
 const MODEL_COMMAND_EXPANSIONS = ['"$RUNNER_TEMP/claude-bin/claude"', '"$(cat "$rules/system.txt")"', '"$(cat "$rules/verdict.schema.json")"', '"$RUNNER_TEMP/outside-pr-rules/in/prompt.txt"', '"$raw/model-output.json"', '"$raw/stderr.txt"', "$?"];
+const MODEL_ENV_VARIABLES = ["PATH", "HOME", "TMPDIR", "CLAUDE_CODE_OAUTH_TOKEN", "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"];
 function modelStepProblems(stepTextWhole) {
   const problems = [];
   // Only the command lines count: a flag that exists only in a comment must not satisfy or fail the check.
@@ -1064,9 +1076,21 @@ function modelStepProblems(stepTextWhole) {
   }
   const command = lines.slice(start, end + 1).join("\n");
   // Short flags: a token of one dash and letters. A dash inside a word, or inside a quoted value, is not one (a value is read by its quotes).
-  const stripped = command.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  // A quoted string in single or double quotes is dropped, except one that is a flag itself ("-c", '-r'): that one is shown as a bare token.
+  const stripped = command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => (/^.\s*-/.test(q) ? ` ${q.slice(1, -1)} ` : '""'));
   const shorts = [...stripped.matchAll(/(?:^|[\s(=])(-[A-Za-z][\w-]*)(?=$|[\s)"'])/g)].map((m) => m[1]);
   if (shorts.length !== 1 || shorts[0] !== "-p") problems.push(`short flags of the claude command: ${shorts.join(" ") || "none"} (only -p is allowed)`);
+  // No backtick substitution and no process substitution anywhere in the step.
+  if (ask.includes("`")) problems.push("a backtick in the step");
+  if (ask.includes("<(")) problems.push("a process substitution <( in the step");
+  // The variables given to env -i, from the env -i line to the timeout: exactly the ones that are there now.
+  const envAt = ask.search(/\benv -i\b/);
+  const timeoutAt = ask.indexOf("timeout 180");
+  if (envAt < 0 || timeoutAt < envAt) problems.push("env -i is not before timeout 180");
+  else {
+    const given = [...ask.slice(envAt, timeoutAt).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""').matchAll(/(?:^|\s)([A-Za-z_]\w*)=/g)].map((m) => m[1]);
+    if (given.join(" ") !== MODEL_ENV_VARIABLES.join(" ")) problems.push(`variables of env -i: ${given.join(" ")}`);
+  }
   // A $ that is not inside one of the expected pieces is a new expansion.
   let rest = command;
   for (const e of MODEL_COMMAND_EXPANSIONS) rest = rest.split(e).join("");
@@ -1094,6 +1118,11 @@ test("workflow: the check of the model step can fail", () => {
     'quoted "--agents"': after("--max-budget-usd 0.50", '              "--agents" \\'),
     "(--chrome)": after("--max-budget-usd 0.50", "              (--chrome) \\"),
     "-c": after("--max-budget-usd 0.50", "              -c \\"),
+    '"-c"': after("--max-budget-usd 0.50", '              "-c" \\'),
+    "'-r' x": after("--max-budget-usd 0.50", "              '-r' x \\"),
+    "a backtick substitution": after("--max-budget-usd 0.50", "              --model `echo x` \\"),
+    "<(cat x)": after("--max-budget-usd 0.50", "              <(cat x) \\"),
+    "a new ANTHROPIC_BASE_URL on the env -i lines": after("CLAUDE_CODE_OAUTH_TOKEN=", "            ANTHROPIC_BASE_URL=http://x \\"),
     "-c on the claude line": text.replace('claude" -p', 'claude" -p -c'),
     "a new $EVIL expansion": after("--max-budget-usd 0.50", '              --model "$EVIL" \\'),
     "a bare $EVIL": after("--max-budget-usd 0.50", "              $EVIL \\"),
