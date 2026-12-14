@@ -41,19 +41,25 @@ name: outside-pr-rules
 #        GitHub sets, and the list of open pull requests with their creation times. The two oldest open pull requests of an author
 #        are kept; each newer one is over the limit. No text that the contributor writes (title, description, branch name, comments,
 #        file content) and no part of the model answer can change the decision.
-#      - Only an author that is positively outside the team is closed (NONE, FIRST_TIMER, FIRST_TIME_CONTRIBUTOR, CONTRIBUTOR). An owner,
-#        a member or a collaborator, or an unknown value, is never closed, also from a fork: such a pull request keeps the "waits"
-#        comment and a red check. A pull request from a branch of this repository is never closed (the run stops as `not_fork`).
+#      - Only an author that is positively outside the team is closed. Two things must both say so. First, the `author_association` is
+#        NONE, FIRST_TIMER, FIRST_TIME_CONTRIBUTOR or CONTRIBUTOR. Second, the collaborator permission of the author on this repository
+#        (`GET /repos/{repo}/collaborators/{login}/permission`, which needs only the read access that the job already has) is exactly
+#        `read` or exactly `none`. The second guard exists because GitHub can show a team member with private membership as
+#        CONTRIBUTOR. Any other permission, an unknown or missing value, or an error of that call, means "not known to be outside".
+#        An owner, a member or a collaborator, or an unknown value, is never closed, also from a fork: such a pull request keeps the
+#        "waits" comment and a red check. The gather job makes the call only when it can change the result: the pull request is not
+#        one of the two oldest and the association is in the list. A pull request from a branch of this repository is never closed (the run stops as `not_fork`).
 #      - A run over the hourly limit counts first and stops there: it reads no list of open pull requests and closes nothing.
 #      - The model is not asked for a pull request that is closed this way. If the last job sees a model result or a verdict artifact in
 #        such a run, it closes nothing and ends red.
 #      - The last job does the close, with the permission it already has (pull-requests: write). No job has a new permission. The
 #        `Close` step reads the pull request again with its own token, and closes only when all of these are still true: it is open,
 #        its head commit is the one in the facts, it comes from a fork, its base is main, its author is the same account, the author
-#        is outside the team, and it is still not one of the two oldest open pull requests of that author (and those two are the ones
+#        is outside the team (association and permission, read again), and it is still not one of the two oldest open pull requests of that author (and those two are the ones
 #        in the facts). If one is false or cannot be read, it posts nothing, closes nothing and the run ends red.
 #      - The comment comes first: it replaces the comment of this workflow in place (or creates it), so a reopen loop never adds a second
-#        comment. Then the pull request is closed. If the comment fails, nothing is closed.
+#        comment. Then the pull request is closed. If the comment fails, nothing is closed. If the close fails, the comment says
+#        "closed" on an open pull request until the next run of the pull request repairs it: no explanation would be worse.
 #      - The run stays red when it closes: only one path ends green. A dry run never closes and never posts. Its summary shows the
 #        comment and says that a live run would close the pull request. A manual run that is not a dry run closes by the same rule as a
 #        pull request event.

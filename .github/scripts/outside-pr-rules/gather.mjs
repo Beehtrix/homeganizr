@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { analyze } from "./analyze.mjs";
-import { makeApi, openPullsOfAuthor } from "./github.mjs";
+import { makeApi, openPullsOfAuthor, readsAsOutsider } from "./github.mjs";
 import {
   BASE_BRANCH,
   MAX_CHANGED_FILES,
@@ -22,10 +22,12 @@ import {
   countRealRuns,
   isFork,
   isLogin,
+  isOutsideAuthor,
   isRepo,
   parseFixesLine,
   parsePullNumber,
   resolveRunMode,
+  waitingRule,
 } from "./rules.mjs";
 
 const BLOB_READS_AT_ONCE = 10;
@@ -109,6 +111,9 @@ export async function readPullRequest(api, repo, number, mode) {
   }
 
   const openPulls = await openPullsOfAuthor(api, repo, author);
+  // The second guard of "outside the team": the collaborator permission. One more call, so it is made only when it can change the
+  // result: the pull request waits (it is not one of the two oldest) and the association already says outside.
+  const permissionOutside = isOutsideAuthor(pr.author_association) && waitingRule(openPulls, number).waits ? await readsAsOutsider(api, repo, author) : false;
 
   // The head must not have moved while we read: else the pieces would come from two different commits.
   const again = await api.get(`${base}/pulls/${number}`);
@@ -125,6 +130,7 @@ export async function readPullRequest(api, repo, number, mode) {
       commits,
       issue,
       openPulls,
+      permissionOutside,
       runs,
     },
   };

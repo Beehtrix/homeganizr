@@ -1,3 +1,5 @@
+import { isLogin, isOutsidePermission } from "./rules.mjs";
+
 // A small GitHub REST client (no dependency). The token comes from the environment of the step that needs it.
 const API = process.env.GITHUB_API_URL || "https://api.github.com";
 
@@ -45,6 +47,19 @@ export function makeApi(token, fetchImpl = globalThis.fetch) {
       return out;
     },
   };
+}
+
+// True only when the collaborator permission of the login on the repository is exactly `read` or `none`. The call needs only read
+// access to metadata. An error, a missing answer, a login of an unexpected shape or any other value is false: "not known to be
+// outside". Never throws.
+export async function readsAsOutsider(api, repo, login) {
+  if (!isLogin(login)) return false;
+  try {
+    const answer = await api.get(`/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
+    return isOutsidePermission(answer?.permission);
+  } catch {
+    return false;
+  }
 }
 
 export const MAX_OPEN_PULLS_READ = 1000;

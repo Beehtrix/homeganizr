@@ -419,6 +419,11 @@ export function waitingRule(openPulls, number, outside = false) {
 // included, is "not known to be outside": such a pull request is never closed.
 export const OUTSIDE_ASSOCIATIONS = ["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"];
 export const isOutsideAuthor = (association) => typeof association === "string" && OUTSIDE_ASSOCIATIONS.includes(association);
+// The second guard. GitHub can show a team member with private membership as CONTRIBUTOR, so the association alone is not enough.
+// The collaborator permission of an outsider on a public repository is `read`, or `none`. Every other value, an unknown or a
+// missing one included, is "not known to be outside".
+export const OUTSIDE_PERMISSIONS = ["read", "none"];
+export const isOutsidePermission = (permission) => typeof permission === "string" && OUTSIDE_PERMISSIONS.includes(permission);
 
 // ---- Size and hourly limits ----
 export function checkSize(files, changedFiles) {
