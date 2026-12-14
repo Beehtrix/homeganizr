@@ -30,6 +30,12 @@ func (r *MemberRepository) Get(ctx context.Context, id uuid.UUID) (store.Member,
 	return r.next.Get(ctx, id)
 }
 
+// GetWithHousehold passes the call to the next layer. Write it by hand in a sibling
+// file to cache it: the generator then leaves it alone.
+func (r *MemberRepository) GetWithHousehold(ctx context.Context, id uuid.UUID) (store.Member, store.Household, error) {
+	return r.next.GetWithHousehold(ctx, id)
+}
+
 // Hold passes the call to the next layer. Write it by hand in a sibling
 // file to cache it: the generator then leaves it alone.
 func (r *MemberRepository) Hold(ctx context.Context, id uuid.UUID) error {

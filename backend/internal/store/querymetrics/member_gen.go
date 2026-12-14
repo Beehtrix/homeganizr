@@ -47,6 +47,13 @@ func (r *MemberRepository) Get(ctx context.Context, id uuid.UUID) (store.Member,
 	return r0, err
 }
 
+func (r *MemberRepository) GetWithHousehold(ctx context.Context, id uuid.UUID) (store.Member, store.Household, error) {
+	start := time.Now()
+	r0, r1, err := r.next.GetWithHousehold(ctx, id)
+	r.c.observe("member", "GetWithHousehold", start, err)
+	return r0, r1, err
+}
+
 func (r *MemberRepository) Hold(ctx context.Context, id uuid.UUID) error {
 	start := time.Now()
 	err := r.next.Hold(ctx, id)

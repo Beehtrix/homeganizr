@@ -296,6 +296,9 @@ var definerCoverage = map[string]string{
 	"remove_room":               "tenant policies only",
 	"withdraw_invite":           "tenant policies only",
 	"claim_invite":              "tenant policies only",
+	// A change of the time zone adds one to its members' versions
+	// (tenant policy members_tenant): TestEveryChangeThatMeShowsRaisesItsVersion.
+	"household_zone_moves_members": "tenant policies only (members_tenant)",
 }
 
 func TestEverySecurityDefinerFunctionHasDeclaredCoverage(t *testing.T) {

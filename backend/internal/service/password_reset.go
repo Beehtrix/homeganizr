@@ -397,7 +397,7 @@ func (s *PasswordResetService) Reset(ctx context.Context, token, password string
 		if grant, err = a.startSession(ctx, reset.MemberID, sessionHash, now, nil); err != nil {
 			return err
 		}
-		me, err = a.load(ctx, reset.MemberID, nil)
+		me, err = a.load(ctx, reset.MemberID)
 		return err
 	})
 	if err != nil {

@@ -108,7 +108,7 @@ func (r *MemberRepository) Create(ctx context.Context, m store.NewMember) (store
 	}
 	return store.Member{
 		ID: m.ID, HouseholdID: household, Name: m.Name, Colour: m.Colour, Language: m.Language,
-		Owner: m.Owner, CreatedAt: m.CreatedAt, UpdatedAt: m.CreatedAt,
+		Owner: m.Owner, CreatedAt: m.CreatedAt, UpdatedAt: m.CreatedAt, Version: 1,
 	}, nil
 }
 
@@ -122,6 +122,22 @@ func (r *MemberRepository) Get(ctx context.Context, id uuid.UUID) (store.Member,
 		return store.Member{}, notFound(err)
 	}
 	return memberFromRow(gen.GetMemberRow(m)), nil
+}
+
+func (r *MemberRepository) GetWithHousehold(ctx context.Context, id uuid.UUID) (store.Member, store.Household, error) {
+	q, household, err := householdQueries(ctx)
+	if err != nil {
+		return store.Member{}, store.Household{}, err
+	}
+	row, err := q.GetMemberWithHousehold(ctx, gen.GetMemberWithHouseholdParams{HouseholdID: household, ID: id})
+	if err != nil {
+		return store.Member{}, store.Household{}, notFound(err)
+	}
+	m := memberFromRow(gen.GetMemberRow{
+		ID: row.ID, HouseholdID: row.HouseholdID, Name: row.Name, Colour: row.Colour, Language: row.Language,
+		Owner: row.Owner, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, TimeFormat: row.TimeFormat, Version: row.Version,
+	})
+	return m, store.Household{ID: row.HouseholdID, TimeZone: row.TimeZone, CreatedAt: row.HouseholdCreatedAt}, nil
 }
 
 func (r *MemberRepository) List(ctx context.Context) ([]store.Member, error) {
@@ -157,7 +173,7 @@ func (r *MemberRepository) UpdatePreferences(ctx context.Context, id uuid.UUID, 
 func memberFromRow(m gen.GetMemberRow) store.Member {
 	out := store.Member{
 		ID: m.ID, HouseholdID: m.HouseholdID, Name: m.Name, Colour: m.Colour, Language: m.Language,
-		Owner: m.Owner, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+		Owner: m.Owner, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, Version: m.Version,
 	}
 	if m.TimeFormat != nil {
 		out.TimeFormat = *m.TimeFormat
