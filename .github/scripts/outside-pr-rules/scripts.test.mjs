@@ -1555,3 +1555,15 @@ test("the facts schema is the only way into the template: validateFacts has no p
   const out = validateFacts({ ...facts(), extra: "@x" });
   assert.deepEqual(Object.keys(out).sort(), Object.keys(facts()).sort());
 });
+
+test("workflow: every mise-action step pins the mise version that setup-tools uses", () => {
+  const action = fs.readFileSync(path.join(HERE, "../../actions/setup-tools/action.yml"), "utf8");
+  const wanted = action.match(/^\s+version: (\d+\.\d+\.\d+)\b/m)?.[1];
+  assert.ok(wanted, "setup-tools has a mise version");
+  const steps = workflow.split("uses: jdx/mise-action@").slice(1);
+  assert.equal(steps.length, 3);
+  for (const s of steps) {
+    const withBlock = s.split("\n      - ")[0];
+    assert.equal(withBlock.match(/^\s+version: (\S+)/m)?.[1], wanted);
+  }
+});
