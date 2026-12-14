@@ -31,9 +31,9 @@ func (r *RateLimitRepository) CountByNamespace(ctx context.Context) (map[string]
 	return r0, err
 }
 
-func (r *RateLimitRepository) DeleteStale(ctx context.Context, now time.Time, limit int) (int64, error) {
+func (r *RateLimitRepository) DeleteStale(ctx context.Context, namespace string, now time.Time, limit int) (int64, error) {
 	start := time.Now()
-	r0, err := r.next.DeleteStale(ctx, now, limit)
+	r0, err := r.next.DeleteStale(ctx, namespace, now, limit)
 	r.log.Observe(ctx, "rate_limit", "DeleteStale", start, err)
 	return r0, err
 }
@@ -42,6 +42,13 @@ func (r *RateLimitRepository) DeleteStaleWithoutEnd(ctx context.Context, before 
 	start := time.Now()
 	r0, err := r.next.DeleteStaleWithoutEnd(ctx, before, limit)
 	r.log.Observe(ctx, "rate_limit", "DeleteStaleWithoutEnd", start, err)
+	return r0, err
+}
+
+func (r *RateLimitRepository) EndNamespaces(ctx context.Context) ([]string, error) {
+	start := time.Now()
+	r0, err := r.next.EndNamespaces(ctx)
+	r.log.Observe(ctx, "rate_limit", "EndNamespaces", start, err)
 	return r0, err
 }
 

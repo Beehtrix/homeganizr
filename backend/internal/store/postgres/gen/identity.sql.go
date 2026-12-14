@@ -268,6 +268,7 @@ DELETE FROM rate_limits
 WHERE key IN (
     SELECT r.key FROM rate_limits r
     WHERE r.namespace = $1 AND r.ends_at IS NOT NULL AND r.ends_at <= $2
+    ORDER BY r.ends_at
     LIMIT $3
     FOR UPDATE SKIP LOCKED
 )
@@ -283,11 +284,12 @@ type DeleteStaleRateLimitsParams struct {
 // knows its end (ends_at) is deleted when that end has passed, whatever its
 // window was, so a counter with a long window (the household's invite day)
 // lives its whole window and one with a short window goes at its own end.
-// For one namespace, so that the planner reads rate_limits_evict_idx
-// (namespace, ends_at) over the range of expired ends and nothing else: with
-// an OR on another column it would read the whole table on PostgreSQL before
-// 18, while holding the row locks. At most max_rows at a time, passing over
-// any row a household creation holds (SKIP LOCKED), as for the throttles.
+// For one namespace and ordered by the end, so that the planner reads the
+// head of rate_limits_evict_idx (namespace, ends_at) and stops after
+// max_rows: without the order it chooses a scan of the whole table whenever
+// many rows are over, and reads all of it when none is. At most max_rows at
+// a time, passing over any row a household creation holds (SKIP LOCKED), as
+// for the throttles.
 func (q *Queries) DeleteStaleRateLimits(ctx context.Context, arg DeleteStaleRateLimitsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteStaleRateLimits, arg.Namespace, arg.Now, arg.MaxRows)
 	if err != nil {
@@ -312,10 +314,11 @@ type DeleteStaleRateLimitsWithoutEndParams struct {
 }
 
 // A counter without ends_at (made by a version before the column) goes when
-// its window started before before. No index serves it (rate_limits_window_start_idx
-// reads every row older than before, the day counters too, and drops them on
-// the heap), so the caller runs it once for each start of the process, not on
-// every sweep: no counter is made without an end any more.
+// its window started before before. No index serves it: the planner reads
+// the whole table (rate_limits_evict_idx holds no row without an end, and
+// the plan of rate_limits_window_start_idx is never chosen), so the caller
+// runs it while the process starts and then once a day, not on every sweep:
+// no counter is made without an end any more.
 func (q *Queries) DeleteStaleRateLimitsWithoutEnd(ctx context.Context, arg DeleteStaleRateLimitsWithoutEndParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteStaleRateLimitsWithoutEnd, arg.Before, arg.MaxRows)
 	if err != nil {
