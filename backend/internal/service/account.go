@@ -42,7 +42,7 @@ var (
 	ErrInvalidName        = errors.New("the name is empty once trimmed or shows no visible character")
 	ErrNameTooLong        = errors.New("the name is longer than 80 characters")
 	ErrNameUnusable       = errors.New("the name holds control characters")
-	ErrInvalidEmail       = errors.New("the email is not an email address, or holds control characters")
+	ErrInvalidEmail       = errors.New("the email is not an email address")
 	ErrPasswordTooShort   = errors.New("the password is shorter than 10 characters")
 	ErrPasswordTooLong    = errors.New("the password is longer than 256 characters")
 	ErrInvalidTimeZone    = errors.New("the time zone is not one the server can load")

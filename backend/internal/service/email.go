@@ -25,10 +25,13 @@ const maxFoldRounds = 8
 //     letters, "＠", "．" and wide spaces into their ASCII forms), lower case,
 //     NFKC again, trimmed again.
 //   - The domain, after the last @, when it holds a character outside ASCII
-//     or a label that starts with "xn--", is the Unicode spelling of the
-//     name, by the IDNA lookup rules: "xn--bcher-kva.de" and "BÜCHER.de" are
-//     both "bücher.de". A domain those rules refuse, such as a label that
-//     starts with "xn--" and does not decode, is refused. Any other domain is
+//     or a label that starts with "xn--", is then put through the IDNA
+//     lookup rules and kept in its Unicode spelling: "xn--bcher-kva.de" and
+//     "BÜCHER.de" are both "bücher.de". The fold above runs first, so the
+//     IDNA rules see its output: for a few characters, such as "İ", the
+//     domain is then not the one the IDNA rules alone would give. The mail
+//     goes to the domain stored. A domain those rules refuse, such as a label that starts with
+//     "xn--" and does not decode, is refused. Any other domain is
 //     plain ASCII, has one spelling already, and is left to the address's
 //     own rules (a@my_host.lan and a@[127.0.0.1] are addresses).
 //   - Invisible characters are refused, before and after the fold, never
@@ -142,13 +145,14 @@ func validStoredEmail(email string) bool {
 // refusedInEmail is a character no email may hold, because it shows nothing
 // or nothing certain: a control character (NUL included, which the database
 // cannot even store), a format character, a default-ignorable code point
-// (such as U+034F and the variation selectors), a Hangul filler, or a code
-// point the Unicode tables of Go do not assign. The email is refused, not
+// (such as U+034F and the variation selectors), a Hangul filler, the blank
+// Braille pattern (U+2800), or a code point the Unicode tables of Go do not
+// assign. The email is refused, not
 // cleaned: two addresses that differ only by such a character would
 // otherwise look the same to the people who read them.
 func refusedInEmail(r rune) bool {
 	switch r {
-	case '\u3164', '\u115f', '\u1160', '\uffa0':
+	case '\u3164', '\u115f', '\u1160', '\uffa0', '\u2800':
 		return true
 	}
 	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) ||

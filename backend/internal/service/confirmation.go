@@ -121,9 +121,9 @@ func (s *Confirmations) Request(ctx context.Context, in NewHousehold) error {
 	if err != nil {
 		return err
 	}
-	if !mail.ValidAddress(details.Email) {
-		return ErrInvalidEmail
-	}
+	// details.Email is a stored form (StoredEmail), which mail can be sent
+	// to (mail.ValidAddress is its last check; the test over every code point
+	// holds every output to it).
 	limits := networkLimits(limitRequestConfirmation, in.Client, a.cfg.CreationLimit, a.cfg.CreationNetworkLimit, a.cfg.CreationWindow)
 	if err := a.checkLimits(ctx, limitRequestConfirmation, limits); err != nil {
 		return err

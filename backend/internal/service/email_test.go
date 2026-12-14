@@ -45,14 +45,16 @@ func TestStoredEmailRefuses(t *testing.T) {
 	for _, raw := range []string{
 		"", " ", "ada", "@example.com", "ada@", "ada lovelace@example.com", "ada@exa\tmple.com",
 		"a\x00@example.com", "ada@exam\x07ple.com", "ada@example.com\u202e",
-		"ad\u00ada@example.com",         // soft hyphen (format)
-		"ada\u200b@example.com",         // zero-width space (format)
-		"ad\u034fa@example.com",         // combining grapheme joiner (default-ignorable)
-		"ada\u3164@example.com",         // Hangul filler
-		"ada@exa\u3164mple.com",         // in the domain too
-		"ada\u115f@example.com",         // Hangul choseong filler
-		"ada\u1160@example.com",         // Hangul jungseong filler
-		"ada\uffa0@example.com",         // halfwidth Hangul filler
+		"ad\u00ada@example.com", // soft hyphen (format)
+		"ada\u200b@example.com", // zero-width space (format)
+		"ad\u034fa@example.com", // combining grapheme joiner (default-ignorable)
+		"ada\u3164@example.com", // Hangul filler
+		"ada@exa\u3164mple.com", // in the domain too
+		"ada\u115f@example.com", // Hangul choseong filler
+		"ada\u1160@example.com", // Hangul jungseong filler
+		"ada\uffa0@example.com",
+		"ada\u2800@example.com",         // blank Braille pattern
+		"\u2800@example.com",            // halfwidth Hangul filler
 		"ada\ufe0f@example.com",         // variation selector
 		"ada\U000E0100@example.com",     // variation selector supplement
 		"ada\U000E0041@example.com",     // tag character
@@ -145,6 +147,9 @@ func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
 		if strings.ContainsFunc(email, refusedInEmail) {
 			t.Errorf("%q: %q holds a refused character", raw, email)
 		}
+		if !mail.ValidAddress(email) {
+			t.Errorf("%q: %q cannot be mailed", raw, email)
+		}
 		again, err := StoredEmail(email)
 		if err != nil || again != email {
 			t.Errorf("%q: %q is not a fixed point (%q, %v)", raw, email, again, err)
@@ -171,4 +176,40 @@ func TestStoredEmailIsIdempotentAndNFKCForEveryCodePoint(t *testing.T) {
 func TestMailboxKeyOfTheStoredForm(t *testing.T) {
 	assert.Equal(t, mailboxKey(stored(t, "kim@x.com")), mailboxKey(stored(t, "ｋim+1@x.com")))
 	assert.Equal(t, mailboxKey(stored(t, "kim@bücher.de")), mailboxKey(stored(t, "Kim+2@xn--bcher-kva.de")))
+}
+
+// The stored forms are pinned. The migration that rewrote the stored rows
+// (migrate, 00023_email_stored_form.go) calls this function, and every row
+// written since holds its output: a change to any output here leaves rows in
+// a form the server no longer computes, so that their members can no longer
+// sign in. Do not edit this table to make the test pass: a change needs a new
+// migration that rewrites the stored rows into the new form.
+func TestStoredFormsArePinned(t *testing.T) {
+	const why = "the stored form changed: write a new migration that rewrites the stored rows (credentials, invites, " +
+		"pending_household_confirmations) into the new form before changing this table"
+	for raw, want := range map[string]string{
+		"  Ada@Example.COM\t":            "ada@example.com",
+		"ＫＩＭ@ＥＸＡＭＰＬＥ．ＣＯＭ":                "kim@example.com",
+		"zoé@example.com":               "zoé@example.com",
+		"kim@xn--bcher-kva.de":           "kim@bücher.de",
+		"KIM@BÜCHER.DE":                  "kim@bücher.de",
+		"kim@sub。bücher.de":              "kim@sub.bücher.de",
+		"Straße@straße.de":               "straße@straße.de",
+		"ﬀ@example.com":                  "ff@example.com",
+		"①@example.com":                  "1@example.com",
+		"First.Last+Tag@Sub.Example.org": "first.last+tag@sub.example.org",
+		"аda@example.com":                "аda@example.com",
+		"a@My_Host.LAN":                  "a@my_host.lan",
+		"a@[127.0.0.1]":                  "a@[127.0.0.1]",
+		"ada@例え.jp":                      "ada@例え.jp",
+		"ada@xn--r8jz45g.jp":             "ada@例え.jp",
+	} {
+		got, err := StoredEmail(raw)
+		require.NoError(t, err, "%q: %s", raw, why)
+		assert.Equal(t, want, got, "%q: %s", raw, why)
+	}
+	for _, raw := range []string{"adaㅤ@example.com", "ada⠀@example.com", "ad͏a@example.com", "ada@xn--zz.com", "ada"} {
+		_, err := StoredEmail(raw)
+		assert.ErrorIs(t, err, ErrInvalidEmail, "%q: %s", raw, why)
+	}
 }

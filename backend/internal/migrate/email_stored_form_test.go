@@ -10,6 +10,7 @@ import (
 
 	"github.com/homeganizr/homeganizr/backend/internal/logtest"
 	"github.com/homeganizr/homeganizr/backend/internal/migrate"
+	"github.com/homeganizr/homeganizr/backend/internal/observability"
 	"github.com/homeganizr/homeganizr/backend/internal/testdb"
 )
 
@@ -23,6 +24,8 @@ const (
 	inviteOld      = "0193a000-0000-7000-8000-0000000000c3"
 	inviteOther    = "0193a000-0000-7000-8000-0000000000c4"
 	inviteHidden   = "0193a000-0000-7000-8000-0000000000c5"
+	inviteGone     = "0193a000-0000-7000-8000-0000000000c6"
+	emailGone      = "0193a000-0000-7000-8000-0000000000b4"
 )
 
 // beforeEmailStoredForm migrates a new database up to 00022, the migration
@@ -66,11 +69,19 @@ func emailOf(t *testing.T, db *sql.DB, query, id string) string {
 // The rows that exist get the form new rows get: credentials (retired ones
 // too), invites (withdrawn ones too) and pending household confirmations.
 // Of two waiting invites that are now one address, the one sent last stays
-// and the other is withdrawn by the owner. Down and up again changes
+// and the other is withdrawn by the owner. A row with no stored form: a
+// waiting invite is withdrawn, a pending confirmation deleted, and a retired
+// credential or a withdrawn invite keeps its email. Down and up again changes
 // nothing more.
 func TestEmailsAreRewrittenInTheirStoredForm(t *testing.T) {
 	url, db := beforeEmailStoredForm(t)
 	exec(t, db,
+		`INSERT INTO members (id, household_id, name, colour, language, owner) VALUES
+			('`+emailGone+`', '`+emailHousehold+`', 'Gus', 'violet', 'en', false)`,
+		`INSERT INTO credentials (member_id, household_id, email, retired_at) VALUES
+			('`+emailGone+`', '`+emailHousehold+`', 'gu`+"\u3164"+`s@xn--zz.com', now())`,
+		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at, deleted_at, deleted_by) VALUES
+			('`+inviteGone+`', '`+emailHousehold+`', sha256('g'::bytea), 'ol`+"\u3164"+`d@xn--zz.com', 'Old', now(), now(), now() + interval '1 day', now(), '`+emailOwner+`')`,
 		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
 			('`+emailOwner+`', '`+emailHousehold+`', 'ada@xn--bcher-kva.de', '$argon2id$x'),
 			('`+emailMember+`', '`+emailHousehold+`', 'ｋｉｍ@ｅｘａｍｐｌｅ．ｃｏｍ', '$argon2id$x')`,
@@ -101,6 +112,8 @@ func TestEmailsAreRewrittenInTheirStoredForm(t *testing.T) {
 		assert.Equal(t, "ada@bücher.de", emailOf(t, db, credential, emailOwner))
 		assert.Equal(t, "kim@example.com", emailOf(t, db, credential, emailMember))
 		assert.Equal(t, "lou@bücher.de", emailOf(t, db, credential, emailFormer), "a retired credential too")
+		assert.Equal(t, "gu\u3164s@xn--zz.com", emailOf(t, db, credential, emailGone), "retired, no stored form: kept")
+		assert.Equal(t, "ol\u3164d@xn--zz.com", emailOf(t, db, `SELECT email FROM invites WHERE id = $1`, inviteGone), "withdrawn, no stored form: kept")
 		const invite = `SELECT email FROM invites WHERE id = $1`
 		for _, id := range []string{inviteEarlier, inviteLater, inviteOld} {
 			assert.Equal(t, "zoé@example.com", emailOf(t, db, invite, id), id)
@@ -147,15 +160,30 @@ func TestEmailsAreRewrittenInTheirStoredForm(t *testing.T) {
 	check()
 }
 
-// Two live credentials whose emails become one stop the migration: the
-// error names the two members, never the email, and nothing changes.
-func TestTwoLiveCredentialsWithOneStoredFormStopTheMigration(t *testing.T) {
+// stopLines are the Error lines of a stopped migration, by member id: the
+// reason, and the other members of the same email.
+func stopLines(t *testing.T, rec *logtest.Recorder) map[string][2]string {
+	t.Helper()
+	out := map[string][2]string{}
+	for _, l := range rec.Find("a live credential stops the migration") {
+		assert.Equal(t, "ERROR", l.Level)
+		out[l.Str("member_id")] = [2]string{l.Str("reason"), l.Str("same_email_as")}
+	}
+	return out
+}
+
+// Live credentials stop the migration: two whose emails become one, and one
+// whose email has no stored form, all reported in the same run, each by its
+// member id on a line of its own. The error says where to look and is shown
+// whole in the log; neither holds an email; nothing changes. The SQL the
+// operator runs as the migration role then lets the migration pass.
+func TestLiveCredentialsStopTheMigrationAndAreAllNamed(t *testing.T) {
 	url, db := beforeEmailStoredForm(t)
 	exec(t, db,
 		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
-			('`+emailOwner+`', '`+emailHousehold+`', 'zo`+"é"+`@example.com', '$argon2id$x'),
+			('`+emailOwner+`', '`+emailHousehold+`', 'zo`+"\u00e9"+`@example.com', '$argon2id$x'),
 			('`+emailMember+`', '`+emailHousehold+`', 'zoe`+"\u0301"+`@example.com', '$argon2id$x'),
-			('`+emailFormer+`', '`+emailHousehold+`', 'lou@xn--bcher-kva.de', '$argon2id$x')`,
+			('`+emailFormer+`', '`+emailHousehold+`', 'lo`+"\u034f"+`u@xn--bcher-kva.de', '$argon2id$x')`,
 		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at) VALUES
 			('`+inviteOther+`', '`+emailHousehold+`', sha256('o'::bytea), 'sam@xn--bcher-kva.de', 'Sam', now(), now(), now() + interval '1 day')`,
 	)
@@ -164,44 +192,80 @@ func TestTwoLiveCredentialsWithOneStoredFormStopTheMigration(t *testing.T) {
 	err := migrate.Run(ctx, cfg(url), migrate.Up, io.Discard)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "00023_email_stored_form.go")
-	assert.Contains(t, err.Error(), emailOwner+" and "+emailMember)
-	for _, part := range []string{"zo", "example", "@", "lou", "bücher", "xn--"} {
+	assert.Contains(t, observability.Err(err).Value.String(),
+		"live credentials whose email cannot be put in its stored form: each is logged above with its member id",
+		"the log shows the error's text, not a hidden value")
+	assert.Equal(t, map[string][2]string{
+		emailOwner:  {"shares_its_stored_form_with_another_live_credential", emailMember},
+		emailMember: {"shares_its_stored_form_with_another_live_credential", emailOwner},
+		emailFormer: {"email_has_no_stored_form", ""},
+	}, stopLines(t, rec), "every kind of stop in one run")
+	for _, part := range []string{"zo\u00e9", "zoe", "example", "@", "lo\u034f", "b\u00fccher", "xn--"} {
 		assert.NotContains(t, err.Error(), part, "no email in the error")
 	}
-	for _, part := range []string{"example.com", "bücher", "xn--"} {
+	for _, part := range []string{"example.com", "b\u00fccher", "xn--"} {
 		assert.NotContains(t, rec.Text(), part, "no email in the log")
 	}
 
-	assert.Equal(t, "lou@xn--bcher-kva.de", emailOf(t, db, `SELECT email FROM credentials WHERE member_id = $1`, emailFormer), "nothing changed")
 	assert.Equal(t, "sam@xn--bcher-kva.de", emailOf(t, db, `SELECT email FROM invites WHERE id = $1`, inviteOther), "nothing changed")
-	var version int
+	var version, forced, checks int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&version))
 	assert.Equal(t, 22, version)
-	var forced int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_class WHERE relforcerowsecurity AND oid = 'public.credentials'::regclass`).Scan(&forced))
 	assert.Equal(t, 1, forced)
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_constraint WHERE conname LIKE '%email_nfkc'`).Scan(&checks))
+	assert.Zero(t, checks)
 
-	// Once a person has changed one of the two, the migration runs.
-	exec(t, db, `UPDATE credentials SET email = 'zoe@example.com' WHERE member_id = '`+emailMember+`'`)
+	// What the operator runs, as the migration role, once a person has
+	// chosen the new address of each member named.
+	owner, err := migrate.OpenDB(url, migrate.LockTimeout)
+	require.NoError(t, err)
+	defer func() { _ = owner.Close() }()
+	for member, email := range map[string]string{emailMember: "zoe@example.com", emailFormer: "lou@example.com"} {
+		_, err := owner.ExecContext(t.Context(), `
+			BEGIN;
+			ALTER TABLE public.credentials NO FORCE ROW LEVEL SECURITY;
+			UPDATE public.credentials SET email = '`+email+`' WHERE member_id = '`+member+`' AND retired_at IS NULL;
+			ALTER TABLE public.credentials FORCE ROW LEVEL SECURITY;
+			COMMIT;`)
+		require.NoError(t, err)
+	}
 	run(t, url, migrate.Up)
-	assert.Equal(t, "lou@bücher.de", emailOf(t, db, `SELECT email FROM credentials WHERE member_id = $1`, emailFormer))
+	assert.Equal(t, "zoe@example.com", emailOf(t, db, `SELECT email FROM credentials WHERE member_id = $1`, emailMember))
+	assert.Equal(t, "sam@b\u00fccher.de", emailOf(t, db, `SELECT email FROM invites WHERE id = $1`, inviteOther))
 }
 
-// A live credential whose email is refused now would lock its member out:
-// the migration stops and names the member.
-func TestALiveCredentialWithoutAStoredFormStopsTheMigration(t *testing.T) {
+// The report of review round one: on a deployment that ran the version
+// before, an owner invited addresses the stored form refuses (a Hangul
+// filler, and an invisible character with a punycode domain). The migration
+// does not stop: the invites are withdrawn by the owner and keep their email.
+func TestARefusedInviteDoesNotStopTheMigration(t *testing.T) {
 	url, db := beforeEmailStoredForm(t)
-	exec(t, db, `INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
-		('`+emailMember+`', '`+emailHousehold+`', 'ki`+"\u034f"+`m@example.com', '$argon2id$x')`)
-	err := migrate.Run(t.Context(), cfg(url), migrate.Up, io.Discard)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), emailMember)
-	assert.NotContains(t, err.Error(), "example")
+	exec(t, db,
+		`INSERT INTO credentials (member_id, household_id, email, password_hash) VALUES
+			('`+emailOwner+`', '`+emailHousehold+`', 'ada@example.com', '$argon2id$x')`,
+		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at) VALUES
+			('`+inviteHidden+`', '`+emailHousehold+`', sha256('h'::bytea), 'ne`+"\u3164"+`d@example.com', 'Ned', now(), now(), now() + interval '1 day'),
+			('`+inviteOther+`', '`+emailHousehold+`', sha256('o'::bytea), 'ki`+"\u034f"+`m@xn--bcher-kva.de', 'Kim', now(), now(), now() + interval '1 day')`,
+	)
+	rec := run(t, url, migrate.Up)
+	assert.InDelta(t, 2, rec.One("emails put in their stored form").Attrs["invites_withdrawn"], 0)
+	for id, email := range map[string]string{inviteHidden: "ne\u3164d@example.com", inviteOther: "ki\u034fm@xn--bcher-kva.de"} {
+		var kept string
+		var withdrawn bool
+		var by *string
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT email, deleted_at IS NOT NULL, deleted_by::text FROM invites WHERE id = $1`, id).Scan(&kept, &withdrawn, &by))
+		assert.Equal(t, email, kept, id)
+		assert.True(t, withdrawn, id)
+		require.NotNil(t, by)
+		assert.Equal(t, emailOwner, *by, "withdrawn by the owner")
+	}
 }
 
 // After the migrations, the checks refuse an email that is not NFKC or that
 // has a punycode label in its domain, in each of the three tables, whoever
-// writes it; a punycode-looking local part is not a domain label.
+// writes it; a punycode-looking local part is not a domain label. A retired
+// credential and a withdrawn invite are not held to them.
 func TestTheChecksRefuseAnEmailOutOfItsStoredForm(t *testing.T) {
 	url := testdb.New(t)
 	testdb.AppURL(t, url)
@@ -236,6 +300,19 @@ func TestTheChecksRefuseAnEmailOutOfItsStoredForm(t *testing.T) {
 			require.NoError(t, err)
 			_, err = tx.ExecContext(t.Context(), insert, email)
 			assert.NoError(t, err, "%s %q", table, email)
+			require.NoError(t, tx.Rollback())
+		}
+	}
+	for _, insert := range []string{
+		`INSERT INTO credentials (member_id, household_id, email, retired_at) VALUES ('` + emailOwner + `', '` + emailHousehold + `', $1, now())`,
+		`INSERT INTO invites (id, household_id, token_hash, email, name, created_at, sent_at, expires_at, deleted_at, deleted_by)
+			VALUES ('` + inviteOther + `', '` + emailHousehold + `', sha256('o'::bytea), $1, 'Sam', now(), now(), now() + interval '1 day', now(), '` + emailOwner + `')`,
+	} {
+		for _, email := range []string{"zoe\u0301@example.com", "kim@xn--zz.com"} {
+			tx, err := db.BeginTx(t.Context(), nil)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(t.Context(), insert, email)
+			assert.NoError(t, err, "%q", email)
 			require.NoError(t, tx.Rollback())
 		}
 	}
