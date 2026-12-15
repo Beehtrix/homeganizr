@@ -37,9 +37,11 @@ Every slice follows the [[development#Development workflow|contract workflow]], 
   6. the docs.
 - Fixes that answer a review are added as new commits, not folded into earlier ones, so a reviewer can see what changed since the last round.
 - Foundation items and bug fixes stay small: one issue, one pull request. Several unrelated ones are separate pull requests, not one.
-- Follow the issue-reference rule in `AGENTS.md`. The final line of the pull request description closes its issue when the pull request merges. Check that the board item moves to Done after merge.
+- Follow the issue-reference rule in `AGENTS.md`. The `Fixes #<number>` line is the very last line of the pull request description, and it closes the issue when the pull request merges. An attribution line, when a tool adds one, goes above it; the integrator reads the description back after creating the pull request and corrects the order. The team follows the same rule it checks on outside pull requests. Check that the board item moves to Done after merge.
 - Every pull request explains how to try the change. Include a screenshot or recording for a UI change.
 - Before handover, `ci` and the browser tests must pass on runs associated with the latest pull request head. GitHub Actions checks the proposed merge with `main`. Use the label described under [[#Repository settings]] to request the browser run. Lead with any check that cannot be made green.
+- **Request the full browser run once, when the change is ready**: after the review fixes and the translation, not after each push. During development, run the specs that concern the change locally. Ask for an earlier full run only when the change touches shared session behaviour, the test harness or several screens, where a late failure would cost more than the run. (Owner's decision, 2026-12-15: in three days, more than half of the browser runs on pull requests were on commits that later pushes replaced.)
+- **The last commit is the unit of approval** (owner's decision, 2026-12-15). A handover or a merge states, for the final head: the commit, the `ci` and browser runs on it, and for each reviewer the last commit that reviewer read. When commits came after a reviewer's last read, one reviewer reads that change and says either "harmless" (wording, formatting, a doc sentence) or "needs the full review again". A verdict on an earlier commit is never reported as a verdict on the final one.
 - The owner merges after trying the change.
 
 ## Agents
@@ -49,19 +51,21 @@ The orchestrator hands each piece of work to a role. Role definitions are in `.c
 | Role | Does | Model |
 |---|---|---|
 | `backend-dev` | Go code for a slice, with tests | Sonnet |
-| `backend-reviewer` | Reviews Go changes: correctness, layering, context use, tests | Opus |
+| `backend-reviewer` | Reviews Go changes: correctness, layering, context use, tests | Sonnet; Opus for lock order, transactions, tenancy boundaries and data rewrites |
 | `frontend-dev` | React code for a slice, from the arcade mockups, with tests | Sonnet |
-| `frontend-reviewer` | Reviews React changes: data flow, accessibility, tokens, tests | Codex `gpt-6.2-sol`, medium effort |
-| `database-reviewer` | Reviews migrations and SQL: safety, indexes, tenancy rules | Opus |
-| `security-reviewer` | Reviews a change for auth, tenancy isolation, input handling, secrets | Opus |
+| `frontend-reviewer` | Reviews React changes: data flow, accessibility, tokens, tests | Sonnet; Codex `gpt-6.2-sol`, medium effort, for state shared between clients or a disputed fix |
+| `database-reviewer` | Reviews migrations and SQL: safety, indexes, tenancy rules | Opus; Sonnet for a query change with no migration |
+| `security-reviewer` | Reviews a change for auth, tenancy isolation, input handling, secrets | Opus, always; the brief names it |
 | `review-summarizer` | Reads the reviewers' report files, merges them into one consolidated report, submits it as one GitHub review with comments on the changed lines, and gives the orchestrator a short summary | Sonnet |
 | `qa` | Tries the slice as a member would, writes end-to-end tests and records the final walkthrough when asked | Sonnet |
 | `design-reviewer` | Screenshots the built screen in a browser and compares it with the mockup | Sonnet |
 | `translator` | Fills in missing French and Spanish text after each change, looking at the screen each text appears on | Sonnet |
-| `integrator` | Git and GitHub mechanics: commits, pull requests and their descriptions, pre-push checks, issue and board upkeep | Sonnet |
+| `integrator` | Git and GitHub mechanics: commits, pull requests and their descriptions, pre-push checks, issue and board upkeep | Sonnet; Haiku for a routine commit and push |
 | `docs-checker` | Compares code with the docs and reports mismatches to the orchestrator | Haiku |
 
-The model table gives the default dispatch. A thread can use an owner-approved override. The Claude role file's model field applies to Claude launches. For Codex launches, the brief names the role file, `AGENTS.md` and [[review-report]] when the role reviews.
+The model table gives the default dispatch. Where it gives two models, the brief names the one to use and the risk that justifies the stronger one; a brief never leaves that choice to a word like "hard". A thread can use an owner-approved override.
+
+The thread that coordinates one ticket runs on Sonnet for an ordinary fix, and on Fable when the change cuts across areas or still has decisions open (owner's decision, 2026-12-15). The long-lived orchestrator stays on Fable. A commit's trailer names the model that made the commit; nobody rewrites history to change it. The Claude role file's model field applies to Claude launches. For Codex launches, the brief names the role file, `AGENTS.md` and [[review-report]] when the role reviews.
 
 The orchestrator coordinates roles and owns product decisions and documentation. The implementation roles handle code and configuration. The integrator handles git and GitHub. The orchestrator updates affected docs in the same pull request.
 
@@ -75,6 +79,10 @@ Choose reviewers by the change:
 | `web/` | Frontend, plus design when the screen changes |
 | Migrations or SQL | Database |
 | Authentication, tenancy, tokens, MCP, WebSocket or request input | Security |
+
+**Small fixes take a shorter route** (owner's decision, 2026-12-15). A small internal fix is one issue, a few files, no contract change, no migration and nothing from the security row above. It gets one developer and one independent reviewer. No summarizer runs for a single reviewer: the integrator posts that reviewer's findings as the round's one review. Everything else in this section still applies. If the fix turns out to touch a security area or to need a migration, it leaves the short route.
+
+**Blockers are decided before the first review.** The brief for the work lists what must be impossible after the change and gives examples that must pass and examples that must fail; reviewers get the same list with their questions. A must-fix states who can cause what harm. A wrong message in an advisory check, a formatting slip or a broken wording rule is corrected, but it does not start another security round. After two failed fixes of the same kind, the thread stops patching and looks at the design again before a third.
 
 The author fixes findings. A reviewer writes to the file supplied in the brief using [[review-report]]. The `review-summarizer` reads the files and submits one GitHub review per round, each finding commented on the line it concerns and the rest in the review's summary (see [[review-report#Posting the review]]), then returns a summary for the orchestrator's decisions. Keep the individual reports outside the repository.
 
@@ -96,6 +104,7 @@ flowchart TD
     Verify --> Owner[Owner tries it and merges]
 ```
 
+- A later round reads the lines changed since the last round and the guarantees they affect. It reads everything again only when the design changed.
 - Allow at most three review rounds per pull request. Add each round's fixes as new commits. Recheck substantial fixes while another round is available.
 - A sizable should-fix that cannot be handled in the slice becomes a labelled issue on the board. Refer to it by title in the review. A must-fix blocks handover. If it remains open after round three, the owner decides whether to fix it or approve a follow-up issue. Carry out that decision before handover.
 - **Security problems are fixed, not filed** (owner's rule, 2026-12-13). A security problem means someone can do today something they must not: read or change another household's or member's data, lock out or take over an account, get past authentication, exhaust the server from outside, or learn a secret. When work finds one, in its own change, in review, or in the code around it, the same thread fixes it before handover: in the same pull request, or in a second pull request from that thread when it would bloat the first. No issue is filed for it, and a fix that only weakens the problem is not finished. The limit of three rounds does not end this work: with a security must-fix still open, the thread keeps going and tells the owner why. A choice that belongs to the owner is asked through the question dialog, never written into an issue as "to be decided".
@@ -103,6 +112,16 @@ flowchart TD
 - Do not split an issue so that a pull request can close it. A partly fixed issue gets a comment saying what was fixed and stays open.
 - Run translation after any change to member-facing text, before QA. For a first translation of a new kind of text, have a separate fluent reviewer read it.
 - QA can exercise flows during development and review. Run the final walkthrough after the last fix, at phone and computer sizes. Request the walkthrough recording once, in that final brief. Keep the recording outside the repository and show it to the owner.
+
+## Cycles that merge without the owner
+
+The owner can order a cycle in which each ticket's thread drives from plan to merge (first used 2026-12-13). The order names the tickets and gives the mandate; it ends with its last ticket and is never carried over to other work.
+
+- **The gate.** `ci` and the browser tests are green on the final head, and every reviewer the change needs has read that head, or the change that leads to it, and says the work is done with no must-fix open. A security change needs the security reviewer to say "closed", not "harder". Then the thread merges and watches `main` until both workflows are green there. One rerun of a known flaky test is allowed and reported; the first result stays visible.
+- **Decisions follow the docs.** The owner trusts a cycle to decide in line with what is already written: [[product]], [[design-brief]], [[tenancy]], this file and the earlier decisions they record. The thread takes the option those docs support and says which sentence it relied on.
+- **A decision the docs do not settle is a gap in the docs.** The thread still takes its recommended option, so the cycle does not stop, and reports it under its own heading: "Decided without a rule". After the cycle the orchestrator turns each of these into a proposed sentence for the doc where it belongs and shows them to the owner in one dialog. The owner confirms or reverses; either way the next cycle finds the answer written down.
+- **Stops.** The thread stops and reports when it cannot finish, cannot get green, `main` is red after its merge, or a fix would need product code that the ticket did not cover. It creates no issue.
+- **The report.** Head and merge commit; the runs; the commit each reviewer read; decisions with the doc sentence behind them; "Decided without a rule"; what was not verified, before the green summary, not after it.
 
 ## Outside contributions
 

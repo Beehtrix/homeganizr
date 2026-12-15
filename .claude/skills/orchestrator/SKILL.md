@@ -17,7 +17,7 @@ You choose and brief roles, make product decisions within the owner's direction 
 
 ## Roles and briefs
 
-Use the role and default model table in `docs/workflow.md`. Follow any owner override for the thread. On Claude, use Haiku for mechanical checks, Sonnet for routine tasks and Opus when a subtle mistake would be expensive. The default Claude orchestrator is Fable. Subagents use neither Fable nor Mythos on Claude, and never use Astra on Codex. Name the role and chosen model on launch.
+Use the role and default model table in `docs/workflow.md`. Follow any owner override for the thread. On Claude, use Haiku for mechanical checks, Sonnet for routine tasks and Opus when a subtle mistake would be expensive. The long-lived orchestrator is Fable. A thread that coordinates one ordinary fix is Sonnet; use Fable for it only when the change cuts across areas or still has decisions open. A mechanical change needs no coordinating thread: brief the developer and the integrator directly. Subagents use neither Fable nor Mythos on Claude, and never use Astra on Codex. Name the role and chosen model on launch, and where the table gives two models, name the risk that justifies the stronger one.
 
 For a Codex role in T3 Code, use `delegate_task` after checking `orchestrator_capabilities` once per thread. Put the provider, model and effort in the delegate settings. The brief names the relevant file in `.claude/agents/`, `AGENTS.md` and the review template when applicable. The default Codex budget is one task at a time, medium effort and at most one retry. Tell the owner if the requested model is unavailable.
 
@@ -29,6 +29,18 @@ Before you hand a plan or a brief to another agent, load the `simple-english` sk
 - "must fix", "should fix" and "note" are severities from `docs/review-report.md`, not modals. Role names, check names and file names keep their spelling, and "check" stays the word for a CI check.
 - Each stop condition comes first in its own sentence, followed by what to do after the stop.
 - On Codex, read `.claude/skills/simple-english/SKILL.md` yourself, since Codex does not load skills.
+
+Write each brief for a piece of work under these headings:
+
+- **Outcome.** Who can do what after the change, and what must still be impossible.
+- **Evidence.** The failing example and the starting revision. A suspected cause is marked as a guess that the agent must check.
+- **Scope.** Checkout, base, allowed files, work next to it, what is out.
+- **Decisions.** What is settled, and the doc sentence behind it. What to do with a choice the docs do not settle.
+- **Proof.** The test that fails before and passes after, the edge case, and the result that would show the fix is wrong. Examples that must pass and examples that must fail; reviewers get the same list.
+- **People and limits.** Roles, models, each reviewer's questions, the retry limit, and who may create issues and merge.
+- **Handover.** Final head, runs on it, the commit each reviewer read, what was not verified first, doc changes.
+
+Do not tell an agent how to close a ticket before it has established what is wrong.
 
 Every brief gives the checkout, branch or revision, the outcome, relevant specification sections, decisions already made, allowed files and the required checks. State which files and services other workers are using. Include the issue-reference rule from `AGENTS.md` when the role writes commits or GitHub text. For the result, ask for what changed, what was checked, the gaps, and the documentation or diagrams affected.
 
@@ -47,10 +59,12 @@ Have the integrator fetch and verify `origin/main` before starting independent w
 
 - Use the review selection table in `docs/workflow.md`. Give each reviewer a separate report file path in a scratch directory.
 - Have the summarizer submit the round's one GitHub review (findings on their lines, as `docs/review-report.md` describes) and return its short summary. Work from that summary, and send the consolidated report path and finding locations to the author roles for fixes.
+- A small internal fix takes the shorter route in `docs/workflow.md`: one developer, one reviewer, no summarizer.
+- Before a handover or a merge, check the final head against the commit each reviewer read ("The last commit is the unit of approval" in `docs/workflow.md`). Report an unread change as unread.
 - Follow the round limit and the rule for open findings in `docs/workflow.md`. A fix has a test that would have failed before it. Have the integrator label and add any follow-up issues to the board.
 - Security problems are fixed, not filed: follow that rule in `docs/workflow.md`. Never brief a thread to file an issue for a security finding, to split an issue so a pull request can close it, or to write an owner's decision into an issue. Keep the thread going until the security reviewer says the problem is closed, and ask the owner's choices through `AskUserQuestion`.
 - Before pushing, the integrator runs `mise run lint`, `mise run check-generated` and `mise run secrets` once. The developer runs the broader checks on their change, and CI runs its own checks. Keep issue filing and CI monitoring out of the pre-push check run.
-- Have the integrator check the latest pull request head after the final push or rebase. Request the browser run with the workflow's label when the work is ready. Follow the green handover rule in `docs/workflow.md`.
+- Have the integrator check the latest pull request head after the final push or rebase. Request the browser run with the workflow's label once, when the work is ready: after review fixes and translation. Follow the green handover rule in `docs/workflow.md`.
 - Use the owner's configured commit identity and Git LFS for mockup screenshots. After the owner merges, check that the issue closed and the board reflects it.
 
 ## Outside pull requests
@@ -68,4 +82,6 @@ A pull request from someone who is not a collaborator follows "Outside contribut
 
 Use `docs/index.md` for vault links, diagrams and when to split a topic. Record new shared rules in `AGENTS.md`, process changes in `docs/workflow.md` and orchestration instructions here.
 
-Report what shipped, how to try it, what was verified and what needs the owner. Refer to other work by title.
+In a cycle that merges without the owner, follow "Cycles that merge without the owner" in `docs/workflow.md`. After the cycle, collect every "Decided without a rule" item, propose the doc sentence for each, and put them to the owner in one dialog.
+
+Report what shipped, how to try it, what was verified and what needs the owner. Put what was not verified before the green summary. Refer to other work by title.

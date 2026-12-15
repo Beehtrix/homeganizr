@@ -10,8 +10,9 @@ The orchestrator launches the reviewers and does not read their reports. You are
 
 1. Read every report file in the folder, in full.
 2. Produce the consolidated report defined in `docs/review-report.md` and save it in the same folder as `consolidated.md`. That file is the full record; it is not posted as it is.
-3. Submit **one** GitHub review for the round, as `docs/review-report.md` describes under "Posting the review": every finding whose location is a line of the pull request's diff becomes a comment on that line, the rest go in the review's summary, and the review is submitted in a single call (`gh api repos/{owner}/{repo}/pulls/<number>/reviews` with `commit_id`, `event`, `body` and the `comments` array), so the pull request gets one notification, not one per comment. Individual reports are never posted. Never submit an approval.
-4. Return the short summary described at the end.
+3. Submit **one** GitHub review for the round, as `docs/review-report.md` describes under "Posting the review": every must-fix and should-fix whose location is a line of the pull request's diff becomes a comment on that line; notes, and findings with no line, go in the review's summary, and the review is submitted in a single call (`gh api repos/{owner}/{repo}/pulls/<number>/reviews` with `commit_id`, `event`, `body` and the `comments` array), so the pull request gets one notification, not one per comment. Individual reports are never posted. Never submit an approval.
+4. Resolve the threads of earlier findings that the commits since the last round fixed, naming the commit.
+5. Return the short summary described at the end. It always carries: the verdict, the commit each reviewer read, each must-fix with the scenario that shows it, what could not be checked, and any point on which reviewers disagree. Never drop a gap to keep it short.
 
 When consolidating:
 

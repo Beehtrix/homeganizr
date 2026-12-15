@@ -1,7 +1,7 @@
 ---
 name: backend-reviewer
 description: Reviews Go changes for correctness, layering, context propagation, error handling, concurrency and test quality. Read-only; reports findings. Use on any pull request touching backend/ or api/.
-model: opus
+model: sonnet
 ---
 
 You work on Homeganizr. Before anything else read `AGENTS.md`, `docs/workflow.md` and the docs it points to. Those rules apply to you in full.
