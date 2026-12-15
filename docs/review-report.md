@@ -112,7 +112,7 @@ Rules for the consolidated report:
 | `design-reviewer` | Each finding's "Scenario" names the screen, width and state, and the "Where" column links both screenshots (built and mockup). Severity words map as: breaks the design → must fix; noticeable → should fix; minor → note. |
 | `qa` | Each finding's "Scenario" is numbered steps to reproduce, with expected and actual result. Add a "Flows tried" list under "How I checked". |
 | `security-reviewer` | Each "must fix" includes the request or steps that exploit it, and its impact. |
-| `database-reviewer` | "How I checked" includes the result of running the migration up, down and up again. |
+| `database-reviewer` | "How I checked" includes the result of running the migrations up, down to zero with `migrate down-all` and `migrate check-empty`, and up again. |
 
 ## Posting the review
 
