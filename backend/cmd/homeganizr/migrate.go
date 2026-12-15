@@ -20,6 +20,8 @@ func newMigrateCmd(level *slog.LevelVar) *cobra.Command {
 	}{
 		{migrate.Up, "Apply all pending migrations"},
 		{migrate.Down, "Revert the latest migration"},
+		{migrate.DownAll, "Revert every migration, down to version zero"},
+		{migrate.CheckEmpty, "Fail unless the database is at version zero with no migration object left"},
 		{migrate.Status, "Show migration status"},
 	} {
 		cmd.AddCommand(&cobra.Command{
