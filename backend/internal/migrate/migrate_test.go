@@ -1255,3 +1255,51 @@ func TestDevicesAreGivenToTheSessionsThatExist(t *testing.T) {
 	run(t, url, migrate.Up)
 	check()
 }
+
+// Every migration is reverted by one action, however many there are, and the
+// check that follows passes only when nothing is left: version zero and no
+// object of the migrations in schema public. One revert step too few leaves it
+// red, and the database migrates up again after a full revert.
+func TestDownAllLeavesAnEmptyDatabase(t *testing.T) {
+	url := testdb.New(t)
+	testdb.AppURL(t, url)
+	ctx := t.Context()
+
+	run(t, url, migrate.Up)
+	for range len(migrations) - 1 {
+		run(t, url, migrate.Down)
+	}
+	// What main's CI loop did: one migration is still applied.
+	lctx, rec := logtest.Context(t, ctx)
+	require.ErrorIs(t, migrate.Run(lctx, cfg(url), migrate.CheckEmpty, io.Discard), migrate.ErrNotEmpty)
+	assert.InDelta(t, 1, rec.One("database not empty after the full revert").Attrs["db_version"], 0)
+	assert.Equal(t, "table public.app_meta", rec.One("object left behind").Str("object"))
+
+	rec = run(t, url, migrate.DownAll)
+	assert.Len(t, rec.Find("migrations rolled back"), 1)
+	run(t, url, migrate.CheckEmpty).One("database is empty: version zero, no object left")
+
+	// Nothing applied: a second full revert is not a fault.
+	run(t, url, migrate.DownAll)
+
+	assert.Len(t, run(t, url, migrate.Up).Find("migration applied"), len(migrations))
+}
+
+// A migration that leaves an object behind, a type here, fails the check
+// although the recorded version is zero.
+func TestCheckEmptyFindsAnObjectLeftBehind(t *testing.T) {
+	url := testdb.New(t)
+	testdb.AppURL(t, url)
+	run(t, url, migrate.Up)
+	run(t, url, migrate.DownAll)
+
+	db, err := migrate.OpenDB(url, migrate.LockTimeout)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(t.Context(), `CREATE TYPE public.left_behind AS ENUM ('a')`)
+	require.NoError(t, err)
+
+	ctx, rec := logtest.Context(t, t.Context())
+	require.ErrorIs(t, migrate.Run(ctx, cfg(url), migrate.CheckEmpty, io.Discard), migrate.ErrNotEmpty)
+	assert.Equal(t, "enum type public.left_behind", rec.One("object left behind").Str("object"))
+}

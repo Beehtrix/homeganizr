@@ -174,9 +174,11 @@ jobs:
       - name: Migrations apply, revert and apply again
         run: |
           mise run migrate
-          # Every migration is reverted, one step per file, down to an empty schema.
+          # Every migration, SQL or Go, is reverted in one command, then the check fails the step unless the
+          # database is at version zero with no object of the migrations left in schema public.
           (cd backend && go build -o "$RUNNER_TEMP/homeganizr" ./cmd/homeganizr)
-          for _ in backend/db/migrations/*.sql; do "$RUNNER_TEMP/homeganizr" migrate down; done
+          "$RUNNER_TEMP/homeganizr" migrate down-all
+          "$RUNNER_TEMP/homeganizr" migrate check-empty
           mise run migrate
       - run: mise run test:go
         env:

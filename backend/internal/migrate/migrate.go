@@ -28,9 +28,15 @@ import (
 type Action string
 
 const (
-	Up     Action = "up"
-	Down   Action = "down" // one step
-	Status Action = "status"
+	Up   Action = "up"
+	Down Action = "down" // one step
+	// DownAll reverts every applied migration, however many there are.
+	DownAll Action = "down-all"
+	// CheckEmpty fails unless the database is back to nothing: version zero
+	// and no object of the migrations left in schema public (see
+	// ErrNotEmpty).
+	CheckEmpty Action = "check-empty"
+	Status     Action = "status"
 )
 
 // LockTimeout is how long a migration statement may wait for a table lock
@@ -96,6 +102,7 @@ const (
 	keyMigrationName    = "migration_name"
 	keyDBVersion        = "db_version"
 	keyPending          = "pending"
+	keyObject           = "object"
 )
 
 // Run executes action against the database at cfg.DatabaseURL. Migrations
@@ -184,6 +191,33 @@ func Run(ctx context.Context, cfg Config, action Action, out io.Writer) error {
 		if err != nil {
 			return failure(ctx, err)
 		}
+	case DownAll:
+		results, err := provider.DownTo(ctx, 0)
+		logResults(ctx, results, err)
+		if err != nil {
+			return failure(ctx, err)
+		}
+		log.LogAttrs(ctx, slog.LevelInfo, "migrations rolled back",
+			slog.Int(observability.KeyCount, len(results)), observability.DurationMS(time.Since(start)))
+	case CheckEmpty:
+		current, err := provider.GetDBVersion(ctx)
+		if err != nil {
+			return fmt.Errorf("read database version: %w", err)
+		}
+		left, err := objectsLeft(ctx, sqlDB)
+		if err != nil {
+			return err
+		}
+		if current != 0 || len(left) > 0 {
+			// One line per leftover: the error text of this module hides
+			// interpolated values, and the names here are the point.
+			log.LogAttrs(ctx, slog.LevelError, "database not empty after the full revert", slog.Int64(keyDBVersion, current), slog.Int(observability.KeyCount, len(left)))
+			for _, o := range left {
+				log.LogAttrs(ctx, slog.LevelError, "object left behind", slog.String(keyObject, o))
+			}
+			return ErrNotEmpty
+		}
+		log.LogAttrs(ctx, slog.LevelInfo, "database is empty: version zero, no object left")
 	case Status:
 		statuses, err := provider.Status(ctx)
 		if err != nil {
