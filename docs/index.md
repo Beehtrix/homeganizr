@@ -16,7 +16,7 @@ This folder is an [Obsidian](https://obsidian.md) vault: open `docs/` as a vault
 | [[mcp\|Model Context Protocol]] | Generated tools and the shared request pipeline. |
 | [[observability\|Observability]] | Operator metrics and the logging standard. |
 | [[translations\|Translations]] | Language selection, formatting and catalogue checks. |
-| [[development\|Local development]] | Tooling, worktrees, tests and secrets. |
+| [[development\|Local development]] | Tooling, worktrees, tests, agent skills and secrets. |
 | [[workflow\|How work is organised]] | Vertical slices, one pull request per slice, agent roles, order of work. |
 | [[review-report\|Review report template]] | The format every reviewing agent must use. |
 | [[deployment\|Deployment]] | What an operator must prepare. |

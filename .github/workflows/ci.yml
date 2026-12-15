@@ -60,6 +60,8 @@ jobs:
 
   secrets:
     # Always runs, documents included: a document or an agent file can hold a leaked secret. Needs nothing, starts at once.
+    # It also runs the one test that has to run for a change to documents and agent files only: the `web` job, which runs
+    # the script tests, is skipped for such a change.
     name: secrets
     runs-on: ubuntu-latest
     steps:
@@ -68,6 +70,8 @@ jobs:
           fetch-depth: 0 # gitleaks scans history
       - uses: ./.github/actions/setup-tools
       - run: mise run secrets
+      - name: Each agent file has the model of the table in docs/workflow.md
+        run: mise exec -- node --test .github/scripts/role-models.test.mjs
 
   checks:
     name: checks

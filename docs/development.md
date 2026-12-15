@@ -99,20 +99,28 @@ Run `git blame --ignore-revs-file .git-blame-ignore-revs -- <path>` to trace lin
 
 ## Agent skills
 
-Skills under `.claude/skills/` are instructions that agents load. Two kinds live there:
+Skills are instructions that agents load. One copy of each skill exists, in `.agents/skills/<name>/`, a folder that Codex and other providers read directly. Claude Code reads `.claude/skills/<name>`, which is a relative symlink to `../../.agents/skills/<name>`. Both the folders and the symlinks are committed. Three kinds of skill live there:
 
 | Skill | Where it comes from |
 |---|---|
-| `orchestrator` | Written here and owned by the orchestrator, like the role files ([[workflow#Agents]]). |
+| `orchestrator` | Written here and owned by the orchestrator ([[workflow#Agents]]). |
+| One skill per role: `backend-dev`, `backend-reviewer`, `database-reviewer`, `design-reviewer`, `docs-checker`, `frontend-dev`, `frontend-reviewer`, `integrator`, `qa`, `review-summarizer`, `security-reviewer`, `translator` | Written here and owned by the orchestrator. Each holds the instructions of the role with the same name ([[workflow#Agents]]). The Claude file `.claude/agents/<role>.md` is thin: it names the role, the model (checked against the table in [[workflow#Models]]) and the tools, preloads the skill, and tells the agent to read `.agents/skills/<role>/SKILL.md` if the skill is not already in its context. A Codex brief names that file. |
 | `simple-english` | A third-party skill from the public repository `AminBlg/SimpleEnglish` (MIT licence). The orchestrator applies its document rules to plans and briefs before it hands them to other agents (owner's decision, 2026-12-13). |
 
-A third-party skill is installed with the `skills` command and pinned in `skills-lock.json` at the repository root. The lock records the source repository, the exact commit and a hash of the installed files. The files themselves are committed too, so a clone needs no install step. The upstream licence text is kept beside the skill's folder, as `.claude/skills/simple-english.LICENSE`, outside the folder so that the lock's hash of the installed files still matches.
+**Our own skills are written in place; third-party skills are installed and pinned.**
 
-- **Restore from the lock:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills install`. It fetches the commit that the lock records, never a newer one.
-- **Add one:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills add <owner>/<repo>@<full commit> --skill <name> --agent claude-code -y`. Project scope is the default; never use the global flag.
+- **Our own skill.** Write `.agents/skills/<name>/SKILL.md` directly, and commit the symlink next to the others: `ln -s ../../.agents/skills/<name> .claude/skills/<name>`. The link is relative and points inside the repository, never at an absolute path or outside it. Do not install our own skills with the `skills` command.
+- **A role skill's `description`** starts with "For an agent launched as the `<role>` role", so that a session that is not that role does not pick the skill up and start doing the role's work.
+- **A third-party skill** is installed with the `skills` command and pinned in `skills-lock.json` at the repository root. The lock records the source repository, the exact commit and a hash of the installed files. The files themselves are committed too, so a clone needs no install step. The command puts the real files in `.agents/skills/<name>/` and the symlink in `.claude/skills/<name>`. The upstream licence text is kept beside the skill's folder, as `.agents/skills/simple-english.LICENSE`, outside the folder so that the lock's hash of the installed files still matches.
+- **Windows** needs symlink support in git (`core.symlinks=true`, which on Windows needs Developer Mode or an elevated shell). Without it, git writes each link as a small text file, and Claude Code does not see the skills.
+
+- **Restore from the lock:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills install`. It fetches the commit that the lock records, never a newer one, and restores the same layout.
+- **Add one:** `DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 mise exec -- npx --yes skills add <owner>/<repo>@<full commit> --skill <name> --agent claude-code --agent codex -y`. Project scope is the default; never use the global flag.
 - **Telemetry:** the command collects usage data unless both variables above are set. Set them on every call.
 
 A skill is text that agents obey, so a third-party skill is untrusted until someone has read it. Before a new skill or an update is committed, the orchestrator reads every file of it at the pinned commit, as it would screen an outside pull request ([[workflow#Outside contributions]]), and only the skill itself is installed: no plugin, no hook, no output style. An update is a new commit in the lock and a diff to read. Do not run `skills update` without that review.
+
+An outside pull request may not change `.agents/` or `.claude/`: both steer agents, so the rules check names them as protected paths ([[workflow#Outside contributions]]).
 
 ## Secrets
 

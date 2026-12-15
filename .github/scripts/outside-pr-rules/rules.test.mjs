@@ -535,6 +535,9 @@ test("protected paths", () => {
     ["web/.config/mise/config.toml", "tooling"],
     [".claude/settings.json", "agent"],
     [".claude/skills/x/SKILL.md", "agent"],
+    [".agents/skills/x/SKILL.md", "agent"],
+    [".agents/skills/x.LICENSE", "agent"],
+    ["web/.agents/skills/x/SKILL.md", "agent"],
     ["AGENTS.md", "agent"],
     ["GEMINI.md", "agent"],
     [".mcp.json", "agent"],
@@ -563,7 +566,7 @@ test("protected paths", () => {
     assert.equal(r.hits[0].group, group, path);
   }
   // names that only look like them are not protected
-  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml", "web/.mcp.json", "web/.tool-versions", "web/mise/config.toml", "backend/mise-tasks/x", "web/src/claude.ts", "docs/claude-notes.md", "web/src/.claudex/a"]) {
+  for (const name of ["docs/agents.md.txt", "web/src/mise.ts", "docs/mise-notes.md", "web/src/claude/a.ts", "docs/AGENT.md", "web/src/premise.toml", "web/.mcp.json", "web/.tool-versions", "web/mise/config.toml", "backend/mise-tasks/x", "web/src/claude.ts", "docs/claude-notes.md", "web/src/.claudex/a", "web/src/.agentsx/a", "docs/agents/a.md", "web/src/agents/a.ts", "docs/.agents.md"]) {
     assert.equal(checkProtected(f(name), "").state, "pass", name);
   }
   // a generated file that changed with the contract is never "pass": it is an open item for a person

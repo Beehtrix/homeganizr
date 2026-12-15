@@ -334,7 +334,7 @@ export function findNumbers(files) {
 
 // ---- Check 4: protected paths ----
 // Files that steer the tools and the agents of the team. .mcp.json, .tool-versions, .gitmodules, mise/config.toml and
-// mise-tasks/ are protected at the root only. AGENTS.md, CLAUDE.md, GEMINI.md and the .claude/ and .codex/ directories are
+// mise-tasks/ are protected at the root only. AGENTS.md, CLAUDE.md, GEMINI.md and the .agents/, .claude/ and .codex/ directories are
 // protected in any directory (a nested instruction file steers the agents that work in that directory), and so are the mise
 // configuration files, .gitattributes (it can fold a file in the review screen), .npmrc, the lock files and the generated files.
 const MISE_FILE_RE = /^\.?mise(\.[\w-]+)*\.toml$/;
@@ -345,7 +345,7 @@ export function protectedGroup(path) {
   const p = path.toLowerCase();
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (p.startsWith(".github/")) return "workflow";
-  if (/(^|\/)\.(claude|codex)\//.test(p) || AGENT_FILE_NAMES.includes(base) || p === ".mcp.json") return "agent";
+  if (/(^|\/)\.(agents|claude|codex)\//.test(p) || AGENT_FILE_NAMES.includes(base) || p === ".mcp.json") return "agent";
   if (p.startsWith(".githooks/") || p.includes("/scripts/") || p.startsWith("scripts/") || p.endsWith(".sh")) return "script";
   if (p.startsWith("mise-tasks/") || p.startsWith(".mise-tasks/")) return "script";
   // Every file that the number check skips by name is protected (a test checks this).

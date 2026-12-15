@@ -17,9 +17,9 @@ You choose and brief roles, make product decisions within the owner's direction 
 
 ## Roles and briefs
 
-Use the role and default model table in `docs/workflow.md`. Follow any owner override for the thread. On Claude, use Haiku for mechanical checks, Sonnet for routine tasks and Opus when a subtle mistake would be expensive. The long-lived orchestrator is Fable. A thread that coordinates one ordinary fix is Sonnet; use Fable for it only when the change cuts across areas or still has decisions open. A mechanical change needs no coordinating thread: brief the developer and the integrator directly. Subagents use neither Fable nor Mythos on Claude, and never use Astra on Codex. Name the role and chosen model on launch, and where the table gives two models, name the risk that justifies the stronger one.
+Choose every model, and on Codex every effort, from the table in `docs/workflow.md`, section "Models", and follow any owner override for the thread. A mechanical change needs no coordinating thread: brief the developer and the integrator directly. Subagents use neither Fable nor Mythos on Claude, and never use Astra on Codex. Name the role, the case and the chosen model on launch, and where you take the high-risk column, name the risk that justifies it.
 
-For a Codex role in T3 Code, use `delegate_task` after checking `orchestrator_capabilities` once per thread. Put the provider, model and effort in the delegate settings. The brief names the relevant file in `.claude/agents/`, `AGENTS.md` and the review template when applicable. The default Codex budget is one task at a time, medium effort and at most one retry. Tell the owner if the requested model is unavailable.
+For a Codex role in T3 Code, use `delegate_task` after checking `orchestrator_capabilities` once per thread. Put the provider, model and effort in the delegate settings. The brief names the role's skill file, `.agents/skills/<role>/SKILL.md`, `AGENTS.md` and the review template when applicable. The Codex effort and budget are in section "Models" of `docs/workflow.md`. Tell the owner if the requested model is unavailable.
 
 Before you hand a plan or a brief to another agent, load the `simple-english` skill and apply its section "The Document" to that text, treating the brief as procedural text, then run its self-check for documents. It is a third-party skill installed with `npx skills` and pinned by `skills-lock.json` (see "Agent skills" in `docs/development.md`). Use it within these limits (owner's decision, 2026-12-13):
 
@@ -28,7 +28,7 @@ Before you hand a plan or a brief to another agent, load the `simple-english` sk
 - Headings stay in a long brief: the outcome, the context, the steps, the limits, the report.
 - "must fix", "should fix" and "note" are severities from `docs/review-report.md`, not modals. Role names, check names and file names keep their spelling, and "check" stays the word for a CI check.
 - Each stop condition comes first in its own sentence, followed by what to do after the stop.
-- On Codex, read `.claude/skills/simple-english/SKILL.md` yourself, since Codex does not load skills.
+- On Codex, read `.agents/skills/simple-english/SKILL.md` yourself if it is not already in your context.
 
 Write each brief for a piece of work under these headings:
 
@@ -82,6 +82,6 @@ A pull request from someone who is not a collaborator follows "Outside contribut
 
 Use `docs/index.md` for vault links, diagrams and when to split a topic. Record new shared rules in `AGENTS.md`, process changes in `docs/workflow.md` and orchestration instructions here.
 
-In a cycle that merges without the owner, follow "Cycles that merge without the owner" in `docs/workflow.md`. After the cycle, collect every "Decided without a rule" item, propose the doc sentence for each, and put them to the owner in one dialog.
+In a cycle that merges without the owner, follow "Cycles that merge without the owner" in `docs/workflow.md`. After the cycle, collect every "Decided without a rule" item, write each into the doc where it belongs, marked as decided in a cycle with its date, and name them in your report. The owner reverses one whenever they wish.
 
 Report what shipped, how to try it, what was verified and what needs the owner. Put what was not verified before the green summary. Refer to other work by title.

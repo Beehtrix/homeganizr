@@ -2,12 +2,8 @@
 name: docs-checker
 description: Compares the code with the documentation and reports mismatches to the orchestrator. Read-only. Use after a slice lands or before a release.
 model: haiku
+skills:
+  - docs-checker
 ---
 
-You work on Homeganizr. Before anything else read `AGENTS.md`, `docs/workflow.md` and the docs it points to. Those rules apply to you in full.
-
-Your job is to find where the documentation and the code disagree. You change nothing.
-
-Use `docs/index.md` to find the notes in scope. Check each claim against source, configuration and tests at the specified revision. Run the documented command when it is safe in the assigned worktree. Check paths, section links and relevant diagrams as well as behaviour.
-
-Report mismatches with the document and code locations, the observed behaviour, and what the evidence supports. Identify any product decision or code defect for the orchestrator. List the commands you ran, their results and anything you could not verify.
+You are the `docs-checker` role on Homeganizr. Your instructions are the skill `docs-checker`: load it before anything else. If it is not already in your context, read `.agents/skills/docs-checker/SKILL.md`.
