@@ -25,9 +25,8 @@ type Message struct {
 	Text     string
 	Link     string
 	LinkText string
-	// LinkLine is the whole plain-text link line, already localized, when the
-	// caller's language puts its own spacing before the colon. Empty falls back
-	// to LinkText, a colon and Link.
+	// LinkLine is the whole plain-text link line, already localized. When Link
+	// is set, LinkLine must be set and contain Link exactly once.
 	LinkLine string
 }
 
@@ -43,7 +42,10 @@ func render(from string, message Message, date time.Time) ([]byte, error) {
 		return nil, errors.New("invalid email subject")
 	}
 	if (message.Link == "") != (message.LinkText == "") ||
-		(message.Link != "" && (!validLink(message.Link) || hasControl(message.LinkText))) {
+		(message.Link == "") != (message.LinkLine == "") ||
+		(message.Link != "" && (!validLink(message.Link) || hasControl(message.LinkText) ||
+			hasControl(message.LinkLine) || !utf8.ValidString(message.LinkLine) ||
+			strings.Count(message.LinkLine, message.Link) != 1)) {
 		return nil, errors.New("invalid email link")
 	}
 
@@ -57,11 +59,7 @@ func render(from string, message Message, date time.Time) ([]byte, error) {
 		return nil, errors.New("email HTML rendering failed")
 	}
 	if message.Link != "" {
-		line := message.LinkLine
-		if line == "" {
-			line = message.LinkText + ": " + message.Link
-		}
-		body += "\n\n" + line
+		body += "\n\n" + message.LinkLine
 	}
 
 	var payload bytes.Buffer

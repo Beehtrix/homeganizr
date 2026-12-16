@@ -20,6 +20,7 @@ func TestRenderMultipart(t *testing.T) {
 		Text:     "<script>alert(1)</script>\r\n. Español & français",
 		Link:     "https://example.test/confirm?token=a&other=b",
 		LinkText: `Ouvrir le lien "<test>"`,
+		LinkLine: "Ouvrir le lien \"<test>\"\u00a0: https://example.test/confirm?token=a&other=b",
 	}
 	date := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	payload, err := render(from, message, date)
@@ -44,7 +45,7 @@ func TestRenderMultipart(t *testing.T) {
 	parts := multipart.NewReader(parsed.Body, params["boundary"])
 
 	plain := readPart(t, parts, "text/plain")
-	require.Equal(t, message.Text+"\r\n\r\n"+message.LinkText+": "+message.Link, plain)
+	require.Equal(t, message.Text+"\r\n\r\n"+message.LinkLine, plain)
 	html := readPart(t, parts, "text/html")
 	require.Contains(t, html, "&lt;script&gt;alert(1)&lt;/script&gt;")
 	require.Contains(t, html, "Español &amp; français")
@@ -69,6 +70,23 @@ func TestRenderRejectsUnsafeHeadersAndLinks(t *testing.T) {
 		{"unsafe link", func(m *Message) { m.Link, m.LinkText = "javascript:alert(1)", "Open" }, "invalid email link"},
 		{"relative link", func(m *Message) { m.Link, m.LinkText = "/confirm", "Open" }, "invalid email link"},
 		{"link without label", func(m *Message) { m.Link = "https://example.test/confirm" }, "invalid email link"},
+		{"link without line", func(m *Message) {
+			m.Link, m.LinkText = "https://example.test/confirm", "Open"
+		}, "invalid email link"},
+		{"line without link", func(m *Message) {
+			m.LinkLine = "Open: https://example.test/confirm"
+		}, "invalid email link"},
+		{"line missing link", func(m *Message) {
+			m.Link, m.LinkText, m.LinkLine = "https://example.test/confirm", "Open", "Open"
+		}, "invalid email link"},
+		{"line repeats link", func(m *Message) {
+			m.Link, m.LinkText = "https://example.test/confirm", "Open"
+			m.LinkLine = "Open: https://example.test/confirm https://example.test/confirm"
+		}, "invalid email link"},
+		{"line newline", func(m *Message) {
+			m.Link, m.LinkText = "https://example.test/confirm", "Open"
+			m.LinkLine = "Open: https://example.test/confirm\nBcc: other@example.test"
+		}, "invalid email link"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			message := example

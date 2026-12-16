@@ -28,11 +28,12 @@ func TestThePasswordResetEmail(t *testing.T) {
 		lasts    string
 		nothing  string
 		linkText string
+		linkLine string
 	}{
-		"english, an hour":    {"en", time.Hour, "Choose a new password for Homeganizr", "expires in 1 hour.", "your password stays as it is.", "Choose a new password"},
-		"french, two hours":   {"fr", 2 * time.Hour, "Choisis un nouveau mot de passe pour Homeganizr", "expire dans 2 heures.", "ton mot de passe reste le même.", "Choisis un nouveau mot de passe"},
-		"spanish, 90 minutes": {"es", 90 * time.Minute, "Elige una contraseña nueva para Homeganizr", "caduca en 90 minutos.", "tu contraseña sigue siendo la misma.", "Elige una contraseña nueva"},
-		"unknown language":    {"de", time.Hour, "Choose a new password for Homeganizr", "expires in 1 hour.", "your password stays as it is.", "Choose a new password"},
+		"english, an hour":    {"en", time.Hour, "Choose a new password for Homeganizr", "expires in 1 hour.", "your password stays as it is.", "Choose a new password", "Choose a new password: https://home.example/reset-password#token=the-token"},
+		"french, two hours":   {"fr", 2 * time.Hour, "Choisis un nouveau mot de passe pour Homeganizr", "expire dans 2 heures.", "ton mot de passe reste le même.", "Choisis un nouveau mot de passe", "Choisis un nouveau mot de passe\u00a0: https://home.example/reset-password#token=the-token"},
+		"spanish, 90 minutes": {"es", 90 * time.Minute, "Elige una contraseña nueva para Homeganizr", "caduca en 90 minutos.", "tu contraseña sigue siendo la misma.", "Elige una contraseña nueva", "Elige una contraseña nueva: https://home.example/reset-password#token=the-token"},
+		"unknown language":    {"de", time.Hour, "Choose a new password for Homeganizr", "expires in 1 hour.", "your password stays as it is.", "Choose a new password", "Choose a new password: https://home.example/reset-password#token=the-token"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &PasswordResetService{mail: &Confirmations{origin: "https://home.example"}, cfg: PasswordResetConfig{Lifetime: c.lifetime}}
@@ -44,6 +45,7 @@ func TestThePasswordResetEmail(t *testing.T) {
 			assert.NotContains(t, m.Text, "ada@example.com", "no typed text in the email")
 			assert.Equal(t, "https://home.example/reset-password#token=the-token", m.Link)
 			assert.Equal(t, c.linkText, m.LinkText)
+			assert.Equal(t, c.linkLine, m.LinkLine)
 		})
 	}
 }
