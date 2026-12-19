@@ -861,7 +861,7 @@ test("the next action takes the saved line away", async () => {
   await waitFor(() => expect(screen.queryByText(/Saved\. It will show on Now/)).toBeNull());
 });
 
-test("the Try again key stays on the page while its retry is on its way (#157)", async () => {
+test("the Try again key stays on the page while its retry is on its way", async () => {
   // A retry puts the read back to "pending", which used to swap the error view for the
   // loading line and drop the keyboard's place on Try again.
   const retry = held(() => json(200, sample));
@@ -883,6 +883,74 @@ test("the Try again key stays on the page while its retry is on its way (#157)",
   expect(document.activeElement).toBe(key);
   act(() => retry.release());
   expect(await screen.findByRole("link", { name: "Take the recycling out" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Now" })).toHaveFocus());
+});
+
+test("Enter on the focused Try again key sends one read for two presses, keeps focus through a second failure, and hands it to the heading on success", async () => {
+  let answers = 0;
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  server = mockSession(sam, {
+    "GET /api/v1/now": async () => {
+      answers += 1;
+      if (answers === 1) return json(404, { code: "not_found", message: "Nothing." });
+      if (answers === 2) {
+        await wait;
+        return json(404, { code: "not_found", message: "Still nothing." });
+      }
+      return json(200, sample);
+    },
+  });
+  const user = userEvent.setup();
+  renderApp("/now");
+  expect(await screen.findByText("Nothing.")).toBeVisible();
+  const key = screen.getByRole("button", { name: "Try again" });
+  key.focus();
+  const reads = count("GET /api/v1/now");
+  await user.keyboard("{Enter}{Enter}");
+  await waitFor(() => expect(count("GET /api/v1/now")).toBe(reads + 1));
+  expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+  expect(key).toHaveFocus();
+  release();
+  expect(await screen.findByText("Still nothing.")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy"));
+  expect(key).toHaveFocus();
+  expect(count("GET /api/v1/now")).toBe(reads + 1);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("link", { name: "Take the recycling out" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Now" })).toHaveFocus());
+  expect(count("GET /api/v1/now")).toBe(reads + 2);
+});
+
+test("with a list shown, a refused refresh keeps Try again focused while its retry is on its way, then hands focus to the heading", async () => {
+  let mode: "ok" | "refuse" | "hold" = "ok";
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  const { user } = await open(sample, (s) => ({
+    "GET /api/v1/now": async () => {
+      if (mode === "refuse") return json(503, { code: "unavailable", message: "Busy." });
+      if (mode === "hold") await wait;
+      return json(200, s.now);
+    },
+  }));
+  const socket = FakeWebSocket.all[0]!;
+  act(() => socket.open());
+  mode = "refuse";
+  act(() => socket.receive({ type: "tasks.changed" }));
+  const key = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("link", { name: "Take the recycling out" })).toBeVisible();
+  key.focus();
+  mode = "hold";
+  await user.click(key);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true"));
+  expect(key).toHaveFocus();
+  const reads = count("GET /api/v1/now");
+  await user.keyboard("{Enter}");
+  expect(count("GET /api/v1/now")).toBe(reads);
+  release();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
+  expect(screen.getByRole("link", { name: "Take the recycling out" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Now" })).toHaveFocus());
 });
 
 test("a failed read says so, with a way to try again", async () => {

@@ -5,7 +5,7 @@ import { useState } from "react";
  * retry of a first read that failed is on its way: a retried read is "pending"
  * again, and swapping the view for the loading line removes the focused "Try
  * again" key under the member. Once the read lands the view goes, and the screen
- * puts focus somewhere that stays (#157).
+ * puts focus somewhere that stays.
  */
 export function useErrorView(isError: boolean, hasData: boolean): boolean {
   const [failedBefore, setFailedBefore] = useState(false);
