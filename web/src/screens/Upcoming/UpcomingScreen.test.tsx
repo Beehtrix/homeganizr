@@ -276,6 +276,30 @@ describe("empty, and a read the server cannot answer", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  test("the Try again key stays on the page while its retry is on its way", async () => {
+    // A retry puts the read back to "pending", which used to swap the error view for the
+    // loading line and drop the keyboard's place on Try again.
+    const retry = held(() => json(200, sample));
+    let fail = true;
+    server = mockSession(sam, {
+      "GET /api/v1/upcoming": () => (fail ? refusal(404, "not_found", "Nothing.") : retry.handler()),
+    });
+    renderApp("/upcoming");
+    expect(await screen.findByText("Nothing.")).toBeVisible();
+    const key = screen.getByRole("button", { name: "Try again" });
+    key.focus();
+    expect(document.activeElement).toBe(key);
+    fail = false;
+    await userEvent.setup().click(key);
+    const busy = screen.getByRole("button", { name: "Try again" });
+    expect(busy).toBeVisible();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(document.activeElement).toBe(key);
+    act(() => retry.release());
+    expect(await screen.findByRole("link", { name: "Vacuum the stairs" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Upcoming" })).toHaveFocus());
+  });
+
   test("a read that failed without the server's words says ours", async () => {
     server = mockSession(sam, {
       "GET /api/v1/upcoming": () => new Response("<html>Bad gateway</html>", { status: 502 }),

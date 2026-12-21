@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEditorLinkState } from "../../tasks/backTarget";
 import { Button } from "../../components/Button/Button";
 import { Chip } from "../../components/Chip/Chip";
@@ -12,10 +13,12 @@ import { FilterPanel } from "../../filters/FilterPanel";
 import { useFilter } from "../../filters/useFilter";
 import { useFormat } from "../../i18n/format";
 import { addDays, dayOfMonth, weeksAfter } from "../../lib/days";
+import { useErrorView } from "../../lib/useErrorView";
 import { useSingleShot } from "../../lib/useSingleShot";
 import { useMe } from "../../session/queries";
 import { PageHead } from "../../shell/PageHead";
 import {
+  taskKeys,
   upcomingKey,
   useBusyOccurrences,
   useUpcoming,
@@ -66,6 +69,7 @@ export function UpcomingScreen() {
   const busy = useBusyOccurrences();
   const area = useRef<HTMLDivElement>(null);
   useFocusRescue(area);
+  const queryClient = useQueryClient();
   const retry = useSingleShot();
   const readMessage = useReadFailure(upcoming);
 
@@ -257,8 +261,18 @@ export function UpcomingScreen() {
     heading.focus({ preventScroll: true });
   }
 
+  const showError = useErrorView(upcoming.isError, Boolean(data));
   const tryAgain = (
-    <Button size="sm" onClick={() => void retry(async () => void (await upcoming.refetch()))}>
+    <Button
+      size="sm"
+      aria-disabled={upcoming.isFetching || undefined}
+      aria-busy={upcoming.isFetching || undefined}
+      onClick={() => {
+        // A read on its way, asked for by this key or by a live signal, is answered by itself: the key is announced as busy.
+        if (queryClient.isFetching({ queryKey: taskKeys.upcoming, exact: true }) > 0) return;
+        void retry(async () => void (await upcoming.refetch()));
+      }}
+    >
       {t("screens.now.retry")}
     </Button>
   );
@@ -286,8 +300,8 @@ export function UpcomingScreen() {
           {noteText ? <p className={styles.note}>{noteText}</p> : null}
         </div>
 
-        {upcoming.isPending ? <p className={styles.hint}>{t("screens.upcoming.loading")}</p> : null}
-        {upcoming.isError && !data ? (
+        {upcoming.isPending && !showError ? <p className={styles.hint}>{t("screens.upcoming.loading")}</p> : null}
+        {showError && !data ? (
           <EmptyState title={readMessage ?? t("screens.upcoming.loadFailed")} action={tryAgain} />
         ) : null}
         {/* A refresh the server refused (while the list is being brought up to date): the list stays, and the reason is said. */}
